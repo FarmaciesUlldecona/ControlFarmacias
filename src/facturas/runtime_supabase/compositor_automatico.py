@@ -105,8 +105,14 @@ def construir_worker_automatico_productivo(
     r20_habilitada: Callable[[], bool] | None = None,
     defectos_37: Callable[[], bool] | None = None,
     r21_habilitada: Callable[[], bool] | None = None,
+    contrato_minimo: Callable[[], str] | None = None,
+    aviso_sin_lector: Callable[[], bool] | None = None,
 ) -> WorkerAutomatico:
-    """Compone el worker de la ruta AUTOMATICA. Solo lo invoca el orquestador nocturno."""
+    """Compone el worker de la ruta AUTOMATICA. Solo lo invoca el orquestador nocturno.
+
+    Migracion 42 (FACTURAS-0): ``contrato_minimo`` (modo del contrato) y ``aviso_sin_lector`` (emisor en los fallos no
+    soportados) se detectan con una sesion de solo lectura; sin deteccion, APAGADO y sin aviso, como antes de la 42.
+    """
     if configuracion.luna_habilitada:
         raise ValueError("LUNA_NO_AUTORIZADA_EN_COMPOSITOR_AUTOMATICO")
     if configuracion.farmacias_habilitadas != ("PIO",):
@@ -116,7 +122,7 @@ def construir_worker_automatico_productivo(
     # R20 (migracion 36), migracion 37 y R21 (39): deteccion con una sesion de solo lectura; sin ella, R20 y R21
     # desactivadas y fallo con la firma de 7 parametros.
     repositorio = RepositorioRuntimeSupabase(cliente, r20_habilitada=r20_habilitada, defectos_37=defectos_37,
-                                             r21_habilitada=r21_habilitada)
+                                             r21_habilitada=r21_habilitada, contrato_minimo=contrato_minimo)
     orquestador = OrquestadorExtraccionProductiva(
         extractor_especifico=ExtractorDocumentalAutorizadoAutomatico(),
         extractor_generico_local=None,
@@ -132,6 +138,7 @@ def construir_worker_automatico_productivo(
         worker_id=worker_id,
         ensamblar_documento=ensamblar_documento_manual,
         lector_autorizado=lector_autorizado_automatico(),
+        aviso_sin_lector=aviso_sin_lector,
     )
     conciliacion = construir_worker_conciliacion(
         repositorio,

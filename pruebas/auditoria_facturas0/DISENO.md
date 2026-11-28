@@ -194,6 +194,150 @@ prueba de mutaciones.
     mismo texto en la misma fila, y eso ya no es una cuestión de literalidad, sino de identidad del documento (SHA
     e identidad de la factura, que se comprueban aparte).
 
+## 0c. Paso 0b: contrato mínimo, aviso y migración 42 implementados (2026-11-28)
+
+Orden de Pio del 2026-11-28. **Solo local: la 42 no está desplegada.** `CONFIRMADO POR TEST` (suite y PostgreSQL 17
+local) y `CONFIRMADO POR MEDICIÓN` (banco del espejo). La referencia `O-…` de Suavinex queda aprobada como se aplicó
+en la simulación (solo con importe ±0,05 y candidato único; nunca `DIFERENCIA`).
+
+### 0c.1 Piezas
+
+- **`src/facturas/certificacion/contrato.py` 1.0.0** (§3), independiente del lector: los cinco controles de F0-3 con
+  sus ocho códigos de fallo (REGLAS_CRITICAS, «Extractores locales»).
+  - Se enchufa en `RepositorioRuntimeSupabase.persistir_documento_automatico`, sobre las facturas autorizadas y
+    antes de la RPC.
+  - El modo sale de `cf_configuracion.contrato_minimo`, leído con una sesión de solo lectura
+    (`lectura_readonly.modo_contrato_minimo`). Sin la 42, si la detección falla o con un valor desconocido →
+    `APAGADO`.
+  - `SOMBRA` deja el resultado en `informe.json` de la noche (`documentos[].contrato_minimo`), sin bloquear ni cambiar
+    el payload.
+  - `BLOQUEANTE`: con un fallo no se llama a la RPC. El motivo (`<CODIGO>: factura …`) es `DEFECTO_DOCUMENTO` de la
+    37, así que el documento va a `REVISION` sin reintentos.
+- **`certificacion/maestro_emisores.py` 1.0.0** (§5.1):
+  - 26 CIF de personas jurídicas, del inventario y de los lectores;
+  - `alliance-local` 1.3.2 `CERTIFICADO` (el único con autoridad);
+  - los lectores registrados `SOMBRA` (`hefame-local` 1.3.0, `suavinex-local` 1.1.0 y los demás);
+  - el resto, `SIN_LECTOR`;
+  - no da autoridad.
+- **`certificacion/emisor.py` 1.0.0** (§4): CIF de la página 1 con su control. Nunca NIF de personas físicas ni NIE.
+  Descarta la farmacia y devuelve `IDENTIFICADO`, `SIN_CIF`, `AMBIGUO` o `SIN_TEXTO`.
+- **Aviso `PROVEEDOR_SIN_LECTOR`** (§4), con `cf_configuracion.aviso_proveedor_sin_lector = true`:
+  - el worker guarda el emisor en el `lector` de la 37 de cada fallo `NO_SOPORTADO`;
+  - la noche añade a `para_revisar` `{tipo, documento_id, cif_emisor, proveedor_maestro, layout_reconocido, motivo}`;
+  - `resumen.txt` lleva una línea por cada `EMISOR_NUEVO`;
+  - la fila de `cf_noches_automaticas` lo admite sin cambio de esquema (`para_revisar` es un array jsonb);
+  - sin IA y sin cambio de estado;
+  - **medición en el espejo** (647 PDF distintos, página 1; `contrato_42\medicion_emisor.json`):
+
+    | Resultado | PDF |
+    |---|---|
+    | Un CIF identificado | 446 |
+    | Ningún CIF válido | 150 |
+    | Varios CIF posibles | 35 |
+    | Sin texto | 16 |
+
+    Hoy, unos 280 saldrían como `EMISOR_NUEVO`, porque el CIF no está en la página 1 o no está en el maestro (por
+    ejemplo, Cofares no tiene CIF en el inventario). Antes de encender el aviso conviene completar el maestro con
+    los CIF que se repiten.
+- **Migración 42** (`sql/migrations/42_cf_contrato_minimo.sql`, rollback y `desplegar_42.py`):
+  - las dos marcas, que nacen `APAGADO` y `false`;
+  - `cf_origen_importe_vencimiento`, solo para el propietario;
+  - el núcleo de normalización de 9 parámetros de la 28 con cuatro cambios marcados `42:`:
+    - `proveedor_cif`;
+    - `FACTURA_DUPLICADO` → `FACTURA`;
+    - `origen_importe`;
+    - `CUADRE_FISCAL_FALLIDO` con `BLOQUEANTE`;
+  - corrección F0-9 de las facturas existentes, con historial `TIPO_DOCUMENTO_CORREGIDO_42`;
+  - sin tablas nuevas, sin `grant` y sin nombrar el rol del sistema;
+  - el rollback vuelve al esquema 41.
+- **`hefame-local` 1.3.0 en sombra:** ya estaba en el registro (la 1.3.0 sustituyó a la 1.2.0 en la misma clase). El
+  puente de sombra lo compara sin errores (12 albaranes `SOLO_LOCAL` en el PDF del repositorio), sin autoridad
+  local ni automática.
+
+### 0c.2 Banco Alliance 1.3.2 con el contrato (no romper Alliance)
+
+94 documentos (13 sin salida del lector, como en el Paso 0a) y 179 facturas. Evidencias:
+`C:\ControlFarmacias\estrategia_facturas\contrato_42\` (`SHA256SUMS.txt`).
+
+- **CIF, tipo, vencimientos y cuadre fiscal: 179/179** (los 179 vencimientos, `NO_APLICA (DERIVADO R14)`).
+- **Total documental: 168/179.** Las **11 rechazadas**, todas `TOTAL_DOCUMENTAL_NO_EXPLICADO`, forman la lista cerrada
+  de `tests/facturas/certificacion/test_contrato_banco_alliance.py`. Cada una tiene su causa documental, con un
+  residuo de 0,12 o menos:
+
+  | Factura | Diferencia | Causa |
+  |---|---|---|
+  | **08005254** | −1,52 | **PACTO COMERCIAL** solo en el resumen fiscal (1,55): **falla, como debe** |
+  | 08016545 | −5,79 | PACTO COMERCIAL solo en el resumen (5,91) |
+  | 08013786 | +981,18 | RAPPEL MENSUAL solo en el resumen (−981,16) |
+  | 08002532 | +1,10 | RAPPEL MENSUAL solo en el resumen (−1,12) |
+  | 08001115 | +16,10 | RAPPEL MENSUAL (−17,84) y una fila CARGO/ABONO DIRECT no promovida (1,82) |
+  | 08010973 | +1.328,35 | RAPPEL MENSUAL (−849,47) y filas NORMAL ACUSTICO / RECOGE CLIENTE no promovidas (−478,80) |
+  | 08016111 | −260,44 | Fila PEDIDO ALVITA no promovida |
+  | 08015655 | +637,31 | Fila NORMAL ACUSTICO no promovida (−637,25) |
+  | 08001585 | −166,65 | Filas CARGO/ABONO DIRECT, DEVOL. MASIVAS y NORMAL no promovidas (166,58) |
+  | 08002058 | −94,31 | Fila NORMAL no promovida (94,34) |
+  | 08014713 | −44,59 | Fila NORMAL no promovida (44,67) |
+
+- **Dos huecos del lector, no del contrato:**
+  1. el PACTO COMERCIAL y el RAPPEL MENSUAL del resumen fiscal no se proyectan como movimiento. El PACTO = `CARGO`
+     ya está decidido para la 1.3.3; el RAPPEL MENSUAL está pendiente;
+  2. las filas con tipo de pedido no certificado (`TIPO_PEDIDO_NO_CERTIFICADO`) no se promueven a albarán.
+- **Consecuencia:** con `SOMBRA` no cambia nada; con `BLOQUEANTE`, esas 11 Alliance irían a `REVISION`. Por la
+  condición de §3.5, **`BLOQUEANTE` no se activa** sin una decisión de Pio sobre los dos huecos.
+
+### 0c.3 Plan de despliegue de la 42 (hoy, antes de las 20:00, con las marcas apagadas)
+
+Requiere confirmación expresa de Pio en el chat. **Antes de nada**, Pio sube el commit: `desplegar_42.py` exige el
+commit en el main del remoto y la noche exige el árbol subido antes de las 22:10.
+
+1. **Preflight READ_ONLY** (`pruebas/auditoria_2at/auditoria_readonly.py`, salida fuera del repositorio con
+   `SHA256SUMS.txt`), con OK de Pio para la lectura:
+   - la 41 presente y la 42 ausente;
+   - sin claims ni `NORMALIZANDO`;
+   - recuento e ids de las facturas `OTRO` con `FACTURA_DUPLICADO` en el JSON (las que corregirá F0-9);
+   - el valor actual de los flags.
+2. **Pio apaga** `normalizacion_automatica` y `conciliacion_automatica` (precondición 5 de `desplegar_42.py`).
+3. **Despliegue:** `python pruebas/auditoria_facturas0/desplegar_42.py <commit> <sha256_lf> <salida.json>`, salida
+   fuera del repositorio. Una transacción con precondiciones, cuerpo y postcondiciones; cualquier error → rollback y
+   parada, nunca reintenta.
+4. **Postcheck READ_ONLY:**
+   - marcas `APAGADO` y `false`;
+   - las facturas previstas en `FACTURA`, con una fila de historial cada una;
+   - ninguna `OTRO` con `FACTURA_DUPLICADO`;
+   - el núcleo con los cambios de la 42;
+   - sin `EXECUTE` nuevo.
+5. **Pio vuelve a encender los flags.** La noche de hoy persiste Alliance con `proveedor_cif`, la columna `FACTURA`
+   y `origen_importe`; el contrato y el aviso siguen apagados, así que no bloquean nada.
+6. **Después, decisión de Pio:**
+   - `aviso_proveedor_sin_lector = true` (solo informa);
+   - `contrato_minimo = 'SOMBRA'` para medir noches;
+   - `BLOQUEANTE` solo tras resolver los dos huecos de §0c.2.
+7. **Vuelta atrás:** el rollback de la 42, que devuelve la columna a `'OTRO'` y quita `origen_importe`.
+
+### 0c.4 Lo que tiene que saber la web sobre `tipo_documento`
+
+- **La columna `facturas.tipo_documento` cambia de valor, no de dominio.** Sigue en {`FACTURA`, `ABONO`,
+  `FACTURA_RECTIFICATIVA`, `OTRO`}.
+  - Las facturas Alliance (`FACTURA_DUPLICADO` en el JSON) pasan de `OTRO` a `FACTURA`, las ya persistidas en el
+    despliegue y las nuevas desde entonces.
+  - `OTRO` queda para los tipos que la RPC no admite, por ejemplo la rectificativa de condiciones comerciales de
+    Cofares.
+  - Un filtro o un recuento por `OTRO` en la web verá menos facturas.
+- **El sentido (cargo o abono), en pagos y en Cashflow, nunca se lee de la columna:** se lee de
+  `datos_extraidos.tipo_documento.valor` (decisión del 2026-11-08), que la 42 no toca. Ahí sigue `FACTURA_DUPLICADO`,
+  y la web puede mostrarlo como «duplicado».
+- **`updated_at`** de las facturas corregidas cambia en el despliegue (trigger de la 08): una lista de «actualizadas
+  recientemente» las mostrará.
+- **Historial:** aparece un evento nuevo, `TIPO_DOCUMENTO_CORREGIDO_42`, uno por factura corregida (origen
+  `MIGRACION`).
+- **`facturas.proveedor_cif`:** se rellena en las facturas persistidas desde la 42, pero no en las anteriores (no se
+  ha pedido rellenarlas).
+- **`facturas_vencimientos.provenance.origen_importe`:**
+  - `LITERAL`: el importe está impreso en el PDF;
+  - `DERIVADO:R14`: el importe es el TOTAL FACTURA, porque Alliance no imprime el del vencimiento;
+  - `null`: sin importe.
+- **Ni RLS ni privilegios cambian.**
+
 ## 1. Estado confirmado de los documentos
 
 Lectura READ_ONLY de `documentos_facturas` (2026-11-27, `transaction_read_only = on`; `lectura_ro\documentos.json`).

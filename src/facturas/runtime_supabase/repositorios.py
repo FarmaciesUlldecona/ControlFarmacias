@@ -130,8 +130,15 @@ class RepositorioRuntimeSupabase:
         r20_habilitada: Callable[[], bool] | None = None,
         defectos_37: Callable[[], bool] | None = None,
         r21_habilitada: Callable[[], bool] | None = None,
+        contrato_minimo: Callable[[], str] | None = None,
     ) -> None:
         self._cliente = cliente
+        # Contrato minimo (FACTURAS-0, migracion 42): el modo lo detecta quien construye el repositorio con una sesion
+        # de solo lectura (``lectura_readonly.modo_contrato_minimo``). Sin deteccion, o si falla, APAGADO (como antes de
+        # la 42). ``ultimo_contrato``: el resultado de la ultima persistencia automatica (SOMBRA o BLOQUEANTE), para el
+        # informe de la noche; nunca se escribe en la BD.
+        self._contrato_minimo = contrato_minimo
+        self.ultimo_contrato: dict | None = None
         # R20 (migracion 36): quien construye el repositorio con una sesion de solo lectura aporta la deteccion
         # (``lectura_readonly.r20_habilitada``: information_schema y, solo si existe, la columna). Sin ella, o si
         # falla, R20 queda desactivada (falla cerrado: la linea sigue SIN_COINCIDENCIA, como sin la 36).
@@ -159,6 +166,17 @@ class RepositorioRuntimeSupabase:
             return self._r21_habilitada() is True
         except Exception:  # noqa: BLE001 - deteccion fallida = R21 desactivada
             return False
+
+    def modo_contrato(self) -> str:
+        from src.facturas.certificacion.contrato import APAGADO, MODOS
+
+        if self._contrato_minimo is None:
+            return APAGADO
+        try:
+            modo = self._contrato_minimo()
+        except Exception:  # noqa: BLE001 - deteccion fallida = contrato apagado (como antes de la 42)
+            return APAGADO
+        return modo if modo in MODOS else APAGADO
 
     def defectos_37(self) -> bool:
         if self._defectos_37 is None:
@@ -320,6 +338,7 @@ class RepositorioRuntimeSupabase:
                 segmentos.append(factura["provenance"]["segment_id"])
         if not segmentos:
             raise ValueError("NINGUNA_FACTURA_AUTORIZABLE_AUTOMATICAMENTE")
+        self._aplicar_contrato(inventario, segmentos)
         self._cliente.rpc("cf_persistir_documento_multifactura", {
             "p_documento_id": documento.documento_id,
             "p_worker_id": worker_id,
@@ -329,6 +348,28 @@ class RepositorioRuntimeSupabase:
             "p_segmentos_autorizados": segmentos,
             "p_disparador": disparador,
         }).execute()
+
+    def _aplicar_contrato(self, inventario: dict, segmentos: list[str]) -> None:
+        """Contrato minimo (FACTURAS-0, migracion 42) sobre las facturas autorizadas, antes de la RPC.
+
+        APAGADO: no se evalua. SOMBRA: se evalua y se guarda en ``ultimo_contrato`` (informe de la noche), sin bloquear
+        ni cambiar el payload. BLOQUEANTE: ademas, con un fallo no se llama a la RPC y el documento pasa a REVISION
+        (``<CODIGO>: ...``, clase DEFECTO_DOCUMENTO de la 37, sin reintentos).
+        """
+        from src.facturas.certificacion.contrato import (
+            APAGADO, BLOQUEANTE, VERSION, evaluar_documento, motivo_bloqueo)
+
+        self.ultimo_contrato = None
+        modo = self.modo_contrato()
+        if modo == APAGADO:
+            return
+        informes = evaluar_documento(inventario, set(segmentos))
+        self.ultimo_contrato = {"modo": modo, "version": VERSION, "cumple": all(i.cumple for i in informes),
+                                "facturas": [i.to_dict() for i in informes]}
+        if modo == BLOQUEANTE:
+            motivo = motivo_bloqueo(informes)
+            if motivo is not None:
+                raise ValueError(motivo)
 
     def fallar_ejecucion(
         self,

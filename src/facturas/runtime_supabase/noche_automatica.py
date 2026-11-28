@@ -454,7 +454,27 @@ def puertas_tareas(info: dict, fecha: dt.date) -> list[str]:
 # --------------------------------------------------------------------------- fases
 
 
+def _repositorio_normalizacion(worker) -> Any:
+    return getattr(getattr(worker, "normalizacion", None), "repositorio", None)
+
+
+def aviso_proveedor_sin_lector(documento_id: str, ejecucion: dict) -> dict:
+    """FACTURAS-0 (migracion 42, DISENO §4): entrada informativa de para_revisar para un documento no soportado. El
+    motivo sale del emisor guardado con el fallo (37) y del maestro de emisores; sin emisor, EMISOR_NUEVO (falla
+    cerrado). Sin IA y sin cambio de estado: el documento sigue en PROVEEDOR_NO_SOPORTADO."""
+    from src.facturas.certificacion.emisor import motivo_aviso
+
+    lector = ejecucion.get("lector") if isinstance(ejecucion.get("lector"), dict) else {}
+    identificacion = lector.get("emisor") if isinstance(lector.get("emisor"), dict) else None
+    motivo, maestro = motivo_aviso(identificacion)
+    return {"tipo": "PROVEEDOR_SIN_LECTOR", "documento_id": documento_id,
+            "cif_emisor": (identificacion or {}).get("cif"),
+            "proveedor_maestro": maestro["proveedor"] if maestro else None,
+            "layout_reconocido": lector.get("layout"), "motivo": motivo}
+
+
 def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin: dt.datetime) -> None:
+    repositorio = _repositorio_normalizacion(worker)
     while len(noche.documentos) < limite:
         if entorno.reloj() >= fin:
             noche.fin_por_limite = True
@@ -465,6 +485,8 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
                 return
             previsto = cola[0][0]
             antes = _documento(lector, previsto)
+        if repositorio is not None and hasattr(repositorio, "ultimo_contrato"):
+            repositorio.ultimo_contrato = None
         reclamado = worker.normalizacion.ejecutar_una()
         with entorno.abrir_lectura() as lector:
             despues = _documento(lector, previsto)
@@ -485,11 +507,17 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
             raise Parada(f"ESTADO_DOCUMENTO_INESPERADO:{previsto}:{estado}")
         registro = {"documento_id": previsto, "estado": estado, "clase": clase, "facturas": despues["facturas"],
                     "intentos": despues["intentos"], "ejecucion": ejecucion}
+        # Migracion 42: resultado del contrato minimo (SOMBRA o BLOQUEANTE) de este documento; solo en el informe.
+        contrato = getattr(repositorio, "ultimo_contrato", None)
+        if contrato is not None:
+            registro["contrato_minimo"] = contrato
         noche.documentos.append(registro)
         if clase == "DEFECTO":
             noche.para_revisar.append({"tipo": "DEFECTO", "documento_id": previsto, "estado": estado,
                                        "intentos": despues["intentos"], "motivo": motivo_defecto(ejecucion),
                                        "ejecucion": ejecucion})
+        elif clase == "NO_SOPORTADO" and cfg.get("aviso_proveedor_sin_lector") is True:
+            noche.para_revisar.append(aviso_proveedor_sin_lector(previsto, ejecucion))
     noche.fin_por_limite = True
 
 
@@ -598,6 +626,10 @@ def _escribir_informe(entorno: Entorno, noche: Noche) -> str:
         f"Conciliadas: {c['conciliadas']}",
         f"Para revisar: {len(noche.para_revisar)}",
         *(f"  - {p['tipo']}: {p.get('numero_factura') or p.get('documento_id')}" for p in noche.para_revisar),
+        # Migracion 42 (DISENO de FACTURAS-0 §4): una linea propia por cada emisor nuevo.
+        *(f"Emisor nuevo: {p.get('cif_emisor') or 'sin CIF identificado'} (documento {p.get('documento_id')})"
+          for p in noche.para_revisar
+          if p.get("tipo") == "PROVEEDOR_SIN_LECTOR" and p.get("motivo") == "EMISOR_NUEVO"),
         f"Cola restante: {noche.cola_restante}",
         f"Postcheck: {noche.postcheck.get('veredicto', 'NO_EJECUTADO')}",
     ]
@@ -807,6 +839,22 @@ def _37_en_bd(conexion) -> bool:
         return defectos_37_en_bd(lector)
 
 
+def _contrato_en_bd(conexion) -> str:
+    """Migracion 42 (FACTURAS-0): modo del contrato minimo; sin la 42, APAGADO."""
+    from .lectura_readonly import modo_contrato_minimo, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return modo_contrato_minimo(lector)
+
+
+def _aviso_en_bd(conexion) -> bool:
+    """Migracion 42 (FACTURAS-0): marca del aviso PROVEEDOR_SIN_LECTOR; sin la 42, false."""
+    from .lectura_readonly import aviso_sin_lector_habilitado, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return aviso_sin_lector_habilitado(lector)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2 or argv[0] not in MODOS:
         raise SystemExit("uso: python -m src.facturas.runtime_supabase.noche_automatica <SOMBRA|REAL> <dir>")
@@ -829,7 +877,9 @@ def main(argv: list[str]) -> int:
             # (catalogo).
             construir_worker=lambda cfg: construir_worker_automatico_productivo(
                 cliente, cfg, WORKER_BASE, trabajo, r20_habilitada=lambda: _r20_en_bd(conexion),
-                defectos_37=lambda: _37_en_bd(conexion), r21_habilitada=lambda: _r21_en_bd(conexion)),
+                defectos_37=lambda: _37_en_bd(conexion), r21_habilitada=lambda: _r21_en_bd(conexion),
+                # Migracion 42: contrato minimo y aviso PROVEEDOR_SIN_LECTOR (sin la 42: APAGADO y sin aviso).
+                contrato_minimo=lambda: _contrato_en_bd(conexion), aviso_sin_lector=lambda: _aviso_en_bd(conexion)),
             directorio_informes=directorio,
         )
         return ejecutar_noche(argv[0], entorno)

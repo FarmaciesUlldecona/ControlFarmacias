@@ -223,6 +223,8 @@ MIGRACION_40 = MIG / "40_cf_cashflow_prevision.sql"
 ROLLBACK_40 = MIG / "40_cf_cashflow_prevision.rollback.sql"
 MIGRACION_41 = MIG / "41_cf_trabajadores_guardias_estado.sql"
 ROLLBACK_41 = MIG / "41_cf_trabajadores_guardias_estado.rollback.sql"
+MIGRACION_42 = MIG / "42_cf_contrato_minimo.sql"
+ROLLBACK_42 = MIG / "42_cf_contrato_minimo.rollback.sql"
 
 
 # Norma de Pio (2BN-D): todo ensayo de despliegue se hace con un rol que imita al postgres de Supabase. Alli postgres
@@ -566,7 +568,7 @@ VARIANTES = ("16", "17", "16_rollback", "18", "17_rollback", "19", "20", "20_rol
              "23", "23_rollback", "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback",
              "30", "30_rollback", "31", "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback",
              "35", "35_rollback", "36", "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback",
-             "40", "40_rollback", "41", "41_rollback")
+             "40", "40_rollback", "41", "41_rollback", "42", "42_rollback")
 
 
 def construir_plantilla(contenedor: str, variante: str) -> str:
@@ -599,6 +601,7 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
     40 (H7b, prevision de Cashflow): 39 + migracion 40 aplicada dos veces (como postgres); 40_rollback: 40 + rollback.
     41 (TA4-2, guardias por asignar y estado): 40 + migracion 41 aplicada dos veces (como postgres); 41_rollback: 41 +
     rollback.
+    42 (FACTURAS-0, contrato minimo): 41 + migracion 42 aplicada dos veces (como postgres); 42_rollback: 42 + rollback.
     Idempotente: si la plantilla ya existe en el contenedor, se reutiliza.
     """
     assert variante in VARIANTES
@@ -610,7 +613,7 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                     "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback", "30", "30_rollback", "31",
                     "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback", "35", "35_rollback", "36",
                     "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback", "40", "40_rollback", "41",
-                    "41_rollback"):
+                    "41_rollback", "42", "42_rollback"):
         nombre = f"cf_plantilla_{variante}"
         base = construir_plantilla(contenedor, {"19": "18", "20": "19", "20_rollback": "20",
                                                  "21": "20", "21_rollback": "21",
@@ -633,7 +636,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "38": "37", "38_rollback": "38",
                                                  "39": "38", "39_rollback": "39",
                                                  "40": "39", "40_rollback": "40",
-                                                 "41": "40", "41_rollback": "41"}[variante])
+                                                 "41": "40", "41_rollback": "41",
+                                                 "42": "41", "42_rollback": "42"}[variante])
         cerrar_sesiones(contenedor, base)  # createdb -T exige que nadie este conectado al origen
         _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", base, nombre)
         pg = _Pg(contenedor, nombre)
@@ -749,8 +753,13 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
         elif variante == "41":
             pg.sql(MIGRACION_41.read_text(encoding="utf-8"))
             pg.sql(MIGRACION_41.read_text(encoding="utf-8"))
-        else:
+        elif variante == "41_rollback":
             pg.sql(ROLLBACK_41.read_text(encoding="utf-8"))
+        elif variante == "42":
+            pg.sql(MIGRACION_42.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_42.read_text(encoding="utf-8"))
+        else:
+            pg.sql(ROLLBACK_42.read_text(encoding="utf-8"))
         cerrar_sesiones(contenedor, nombre)
         return nombre
     assert variante in VARIANTES

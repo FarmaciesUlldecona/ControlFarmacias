@@ -49,6 +49,16 @@ MOTIVOS_DEFECTO_DOCUMENTO = frozenset({
     # Lista B: identidad de farmacia.
     "FARMACIA_DOCUMENTO_NO_DEMOSTRABLE",
     "FARMACIA_DOCUMENTO_CONTRADICTORIA",
+    # Contrato minimo (FACTURAS-0, migracion 42; solo con contrato_minimo = BLOQUEANTE): un PDF no cambia al
+    # reintentar, asi que va directo a REVISION (DISENO de FACTURAS-0 §3.4).
+    "CIF_EMISOR_NO_CERTIFICADO",
+    "TIPO_DOCUMENTO_NO_ADMITIDO",
+    "SIGNO_INCOHERENTE_CON_TIPO",
+    "VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA",
+    "VENCIMIENTOS_NO_CUADRAN",
+    "CUADRE_FISCAL",
+    "TOTAL_DOCUMENTAL_NO_EXPLICADO",
+    "TOTAL_DOCUMENTAL_NO_EVALUABLE",
 })
 
 # Lista C (almacenamiento, D1 y D5): TRANSITORIO, con reintentos y espera (R3).

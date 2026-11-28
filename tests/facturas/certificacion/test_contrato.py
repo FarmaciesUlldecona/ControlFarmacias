@@ -1,0 +1,214 @@
+"""Contrato minimo (FACTURAS-0, Paso 0b; DISENO de FACTURAS-0 §3, decisiones de Pio F0-3 y F0-8 y orden del
+2026-11-28): los cinco controles sobre facturas sinteticas, el origen del importe y el texto del fallo para la 37."""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from src.facturas.certificacion import contrato as c
+from src.facturas.runtime_supabase.clasificacion_fallos import DEFECTO_DOCUMENTO, clasificar_fallo
+
+R14 = "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO"
+
+
+def _campo(valor, literal=None, regla=None):
+    return {"valor": valor, "literal": str(literal if literal is not None else valor),
+            "evidencia": [{"pagina": 1, "literal": str(literal if literal is not None else valor),
+                           "ubicacion": {"regla": regla}}]}
+
+
+def _factura(**cambios):
+    f = {
+        "numero_factura": _campo("08000001"),
+        "tipo_documento": _campo("FACTURA_DUPLICADO"),
+        "proveedor": {"nif": _campo("A50004324")},
+        "totales": {"total": _campo("100.00")},
+        "vencimientos": [{"orden": 1, "fecha": _campo({"iso": "2026-12-05"}), "importe": _campo("100.00", regla=R14)}],
+        "validaciones": [{"codigo": "CUADRE_TOTAL", "resultado": "OK"}, {"codigo": "TRAMO_1_IVA", "resultado": "OK"},
+                         {"codigo": "TRAMO_1_RE", "resultado": "NO_EVALUABLE"}],
+        "albaranes": [{"sentido": "CARGO", "importe_total": _campo("80.02")},
+                      {"sentido": "CARGO", "importe_total": _campo("30.00")}],
+        "movimientos_comerciales": [{"sentido": "ABONO", "importe": _campo("-10.00")}],
+        "provenance": {"segment_id": "paginas-1-2"},
+    }
+    f.update(cambios)
+    return f
+
+
+def _codigos(factura, lector="alliance-local"):
+    return [x["codigo"] for x in c.evaluar_factura(factura, lector).fallos]
+
+
+def test_factura_alliance_cumple_con_r14_fuera_de_los_cuadres_y_redondeo_documental():
+    informe = c.evaluar_factura(_factura(), "alliance-local")
+    assert informe.cumple, informe.fallos
+    assert informe.controles["vencimientos"]["resultado"] == "NO_APLICA (DERIVADO R14)"
+    assert informe.controles["vencimientos"]["origenes"] == ["DERIVADO:R14"]
+    assert informe.controles["tipo_documento"] == {"resultado": "OK", "tipo": "FACTURA_DUPLICADO",
+                                                   "columna": "FACTURA"}
+    documental = informe.controles["total_documental"]
+    assert (documental["resultado"], documental["diferencia"], documental["tolerancia"]) == ("OK", "0.02", "0.03")
+    assert informe.controles["cif_emisor"]["proveedor_maestro"] == "ALLIANCE HEALTHCARE"
+
+
+@pytest.mark.parametrize("nif, lector, motivo", [
+    (None, "alliance-local", "SIN_CIF"),
+    ("A50004325", "alliance-local", "FORMATO_NO_VALIDO"),
+    ("12345678Z", "alliance-local", "FORMATO_NO_VALIDO"),
+    ("A08000010", "alliance-local", "EMISOR_FUERA_DEL_MAESTRO"),
+    ("F30004444", "alliance-local", "LECTOR_DISTINTO_DEL_MAESTRO"),
+    ("A50004324", "hefame-local", "LECTOR_DISTINTO_DEL_MAESTRO"),
+])
+def test_cif_emisor_no_certificado(nif, lector, motivo):
+    from src.facturas.certificacion.emisor import cif_valido
+
+    if motivo == "EMISOR_FUERA_DEL_MAESTRO":
+        assert cif_valido(nif)
+    factura = _factura(proveedor={"nif": _campo(nif) if nif else None})
+    informe = c.evaluar_factura(factura, lector)
+    assert [x["codigo"] for x in informe.fallos] == [c.CIF_EMISOR_NO_CERTIFICADO]
+    assert informe.fallos[0]["motivo"] == motivo
+
+
+def test_cif_fuera_de_su_literal():
+    factura = _factura(proveedor={"nif": _campo("A50004324", literal="B03074093")})
+    assert c.evaluar_factura(factura, "alliance-local").fallos[0]["motivo"] == "CIF_FUERA_DE_SU_LITERAL"
+
+
+def test_cif_con_prefijo_es_y_separadores_en_el_literal():
+    factura = _factura(proveedor={"nif": _campo("F30004444", literal="CIF: ES-F30004444")})
+    assert c.evaluar_factura(factura, "hefame-local").cumple
+
+
+@pytest.mark.parametrize("tipo, total, codigo", [
+    ("OTRO", "100.00", c.TIPO_DOCUMENTO_NO_ADMITIDO),
+    (None, "100.00", c.TIPO_DOCUMENTO_NO_ADMITIDO),
+    ("ABONO", "100.00", c.SIGNO_INCOHERENTE_CON_TIPO),
+])
+def test_tipo_documento(tipo, total, codigo):
+    factura = _factura(tipo_documento=_campo(tipo) if tipo else None)
+    assert codigo in _codigos(factura)
+
+
+def test_abono_con_total_negativo_cumple():
+    factura = _factura(tipo_documento=_campo("ABONO"), totales={"total": _campo("-10.00")}, vencimientos=[],
+                       albaranes=[], movimientos_comerciales=[{"sentido": "ABONO", "importe": _campo("-10.00")}])
+    informe = c.evaluar_factura(factura, "alliance-local")
+    assert informe.cumple, informe.fallos
+    assert informe.controles["vencimientos"]["resultado"] == "NO_APLICA"
+
+
+def test_vencimientos_literales_cuadran_al_centimo():
+    venc = [{"importe": _campo("60.00")}, {"importe": _campo("40.00")}]
+    informe = c.evaluar_factura(_factura(vencimientos=venc), "alliance-local")
+    assert informe.controles["vencimientos"]["resultado"] == "OK" and informe.cumple
+    venc[1]["importe"] = _campo("39.99")
+    assert _codigos(_factura(vencimientos=venc)) == [c.VENCIMIENTOS_NO_CUADRAN]
+
+
+def test_vencimiento_con_importe_nulo_no_certifica_pero_no_bloquea():
+    venc = [{"importe": _campo("60.00")}, {"importe": None}]
+    informe = c.evaluar_factura(_factura(vencimientos=venc), "alliance-local")
+    assert informe.cumple and informe.controles["vencimientos"]["resultado"] == "NO_CERTIFICADO"
+
+
+def test_vencimiento_derivado_sin_regla_aprobada():
+    venc = [{"importe": _campo("100.00", regla="IMPORTE_DEDUCIDO")}]
+    assert _codigos(_factura(vencimientos=venc)) == [c.VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA]
+
+
+@pytest.mark.parametrize("codigo", ["CUADRE_TOTAL", "TRAMO_2_IVA", "TRAMO_4_RE"])
+def test_cuadre_fiscal_en_fallo(codigo):
+    factura = _factura()
+    factura["validaciones"].append({"codigo": codigo, "resultado": "FALLO"})
+    informe = c.evaluar_factura(factura, "alliance-local")
+    assert [x["codigo"] for x in informe.fallos] == [c.CUADRE_FISCAL]
+    assert informe.fallos[0]["controles"] == [codigo]
+
+
+def test_fallos_no_fiscales_o_no_evaluables_no_son_cuadre_fiscal():
+    factura = _factura()
+    factura["validaciones"] += [{"codigo": "VENCIMIENTOS", "resultado": "FALLO"},
+                                {"codigo": "TRAMO_3_IVA", "resultado": "NO_EVALUABLE"}]
+    assert c.evaluar_factura(factura, "alliance-local").cumple
+
+
+def test_total_documental_no_explicado_con_la_tolerancia_f0_8():
+    factura = _factura(albaranes=[{"sentido": "CARGO", "importe_total": _campo("81.52")},
+                                  {"sentido": "CARGO", "importe_total": _campo("30.00")}])
+    informe = c.evaluar_factura(factura, "alliance-local")
+    assert [x["codigo"] for x in informe.fallos] == [c.TOTAL_DOCUMENTAL_NO_EXPLICADO]
+    assert informe.fallos[0] == {"codigo": c.TOTAL_DOCUMENTAL_NO_EXPLICADO, "diferencia": "1.52",
+                                 "tolerancia": "0.03"}
+
+
+def test_tolerancia_documental_con_tope_de_050():
+    albaranes = [{"sentido": "CARGO", "importe_total": _campo("1.00")} for _ in range(99)]
+    albaranes.append({"sentido": "CARGO", "importe_total": _campo("1.50")})
+    factura = _factura(albaranes=albaranes, movimientos_comerciales=[])
+    informe = c.evaluar_factura(factura, "alliance-local")
+    assert informe.controles["total_documental"]["tolerancia"] == "0.50"
+    assert informe.cumple
+    albaranes[-1] = {"sentido": "CARGO", "importe_total": _campo("1.51")}
+    assert _codigos(_factura(albaranes=albaranes, movimientos_comerciales=[])) == [c.TOTAL_DOCUMENTAL_NO_EXPLICADO]
+
+
+def test_signo_por_sentido_aunque_el_lector_lo_traiga_positivo():
+    factura = _factura(movimientos_comerciales=[{"sentido": "ABONO", "importe": _campo("10.00")}])
+    assert c.evaluar_factura(factura, "alliance-local").cumple
+
+
+@pytest.mark.parametrize("cambio", ["sin_sentido", "sin_importe", "sin_filas", "sin_total"])
+def test_total_documental_no_evaluable_falla_cerrado(cambio):
+    factura = _factura()
+    if cambio == "sin_sentido":
+        factura["albaranes"][0]["sentido"] = None
+    elif cambio == "sin_importe":
+        factura["movimientos_comerciales"][0]["importe"] = None
+    elif cambio == "sin_filas":
+        factura.update(albaranes=[], movimientos_comerciales=[])
+    else:
+        factura["totales"] = {"total": None}
+        factura["vencimientos"] = []
+    assert c.TOTAL_DOCUMENTAL_NO_EVALUABLE in _codigos(factura)
+
+
+def test_evaluar_documento_solo_segmentos_autorizados_y_lector_del_documento():
+    otra = _factura(numero_factura=_campo("08000002"), provenance={"segment_id": "paginas-3-3"},
+                    tipo_documento=_campo("OTRO"))
+    documento = {"metadata_tecnica": {"documento": {"layout": "alliance-local"}}, "facturas": [_factura(), otra]}
+    assert [i.factura for i in c.evaluar_documento(documento)] == ["08000001", "08000002"]
+    [informe] = c.evaluar_documento(documento, {"paginas-1-2"})
+    assert informe.lector == "alliance-local" and informe.cumple
+    assert c.motivo_bloqueo(c.evaluar_documento(documento)).startswith(
+        "TIPO_DOCUMENTO_NO_ADMITIDO: factura 08000002; contrato 1.0.0;")
+    assert c.motivo_bloqueo(c.evaluar_documento(documento, {"paginas-1-2"})) is None
+
+
+def test_no_modifica_la_factura():
+    factura = _factura()
+    copia = copy.deepcopy(factura)
+    c.evaluar_factura(factura, "alliance-local")
+    assert factura == copia
+
+
+@pytest.mark.parametrize("codigo", sorted(c.CODIGOS_FALLO))
+def test_cada_fallo_del_contrato_es_defecto_del_documento_en_la_37(codigo):
+    assert clasificar_fallo("ValueError", f"{codigo}: factura 08000001; contrato 1.0.0; {{}}") == DEFECTO_DOCUMENTO
+
+
+def test_motivo_bloqueo_lista_los_demas_fallos():
+    factura = _factura(tipo_documento=_campo("OTRO"))
+    factura["validaciones"].append({"codigo": "CUADRE_TOTAL", "resultado": "FALLO"})
+    motivo = c.motivo_bloqueo([c.evaluar_factura(factura, "alliance-local")])
+    assert motivo.startswith("TIPO_DOCUMENTO_NO_ADMITIDO: factura 08000001;") and motivo.endswith("ademas CUADRE_FISCAL")
+
+
+def test_el_contrato_no_depende_de_los_lectores():
+    from pathlib import Path
+
+    for modulo in ("contrato.py", "emisor.py", "maestro_emisores.py"):
+        importaciones = [l for l in (Path(c.__file__).parent / modulo).read_text(encoding="utf-8").splitlines()
+                         if l.startswith(("from ", "import "))]
+        assert importaciones and not any("motor_local" in l or "runtime_supabase" in l for l in importaciones)

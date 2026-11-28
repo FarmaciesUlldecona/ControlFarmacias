@@ -142,7 +142,8 @@ En la primera pasada fallaron además estas causas, todas corregidas:
 - **Tolerancias:** 0,05 por línea y R11 en la factura.
 - **Lectura aplicada en la simulación**, porque la referencia es el pedido (§3b): la referencia casa solo con importe
   dentro de 0,05 y candidato único; si no da ninguno, se sigue por importe, y nunca produce `DIFERENCIA`. El número
-  de albarán sí identifica el albarán: con candidato único fuera de 0,05, `DIFERENCIA`. **Confirmar con Pio.**
+  de albarán sí identifica el albarán: con candidato único fuera de 0,05, `DIFERENCIA`. **Confirmada por Pio
+  (2026-11-28): la referencia casa solo con importe ±0,05 y candidato único; nunca `DIFERENCIA`.**
 - `NO IMPLEMENTADO` en la conciliación productiva (`runtime_supabase/conciliacion.py`): la ruta propia de Suavinex
   llegará con su hito, como F0-7 de HEFAME.
 
@@ -172,6 +173,6 @@ reservas ni facturas Suavinex persistidas. Importe de cada línea = Σ líneas �
 
 ## 6. Pendientes de Pio
 
-1. Confirmar la lectura de la regla de referencia de §5.1.
+1. ~~Confirmar la lectura de la regla de referencia de §5.1~~: confirmada por Pio el 2026-11-28.
 2. La certificación y la autoridad, que siguen el criterio de la fábrica: decisión de Pio y versión exacta.
 3. La ruta de conciliación de Suavinex en el código (hito propio).

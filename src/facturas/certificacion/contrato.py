@@ -1,0 +1,274 @@
+"""Contrato minimo obligatorio (FACTURAS-0, Paso 0b; DISENO de FACTURAS-0 §3, decisiones de Pio F0-3 y F0-8 y orden
+del 2026-11-28).
+
+Comprobador independiente del lector: no importa nada de ``motor_local/adaptadores``; solo lee la salida normalizada
+(el documento que se va a persistir). Se ejecuta despues de los validadores actuales y antes de la RPC de persistencia.
+Cinco controles por factura; cada uno da un codigo de fallo que lleva el documento a ``REVISION`` (clase
+``DEFECTO_DOCUMENTO`` de la 37) cuando el contrato es ``BLOQUEANTE``:
+
+1. ``CIF_EMISOR_NO_CERTIFICADO``: el CIF del emisor (``proveedor.nif``) tiene formato de CIF valido, aparece en su
+   literal y esta en el maestro de emisores asociado al lector que lo ha leido.
+2. ``TIPO_DOCUMENTO_NO_ADMITIDO`` / ``SIGNO_INCOHERENTE_CON_TIPO``: el tipo pertenece a {FACTURA, FACTURA_DUPLICADO,
+   ABONO, FACTURA_RECTIFICATIVA}; un ``ABONO`` tiene total <= 0.
+3. ``VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA`` / ``VENCIMIENTOS_NO_CUADRAN``: cada importe de vencimiento es LITERAL o
+   DERIVADO por una regla aprobada (solo R14). La suma = total al centimo solo con importes LITERAL; con R14 el
+   control queda ``NO_APLICA (DERIVADO R14)``, fuera de los cuadres; con un importe nulo, ``NO_CERTIFICADO`` (no
+   bloquea: la factura no certifica sus vencimientos).
+4. ``CUADRE_FISCAL``: ningun ``CUADRE_TOTAL`` ni ``TRAMO_*`` en ``FALLO`` (tolerancia de siempre, 0,01).
+5. ``TOTAL_DOCUMENTAL_NO_EXPLICADO`` / ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: albaranes (``importe_total``) + movimientos
+   (``importe``), con signo por sentido, = total, con tolerancia ``min(0,01 x filas; 0,50)`` (F0-8).
+
+Nunca modifica el documento. El modo (``APAGADO``, ``SOMBRA``, ``BLOQUEANTE``) lo decide quien lo llama
+(``cf_configuracion.contrato_minimo``, migracion 42).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from .emisor import cif_valido
+from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
+
+VERSION = "1.0.0"
+
+APAGADO = "APAGADO"
+SOMBRA = "SOMBRA"
+BLOQUEANTE = "BLOQUEANTE"
+MODOS = frozenset({APAGADO, SOMBRA, BLOQUEANTE})
+
+TIPOS_ADMITIDOS = frozenset({"FACTURA", "FACTURA_DUPLICADO", "ABONO", "FACTURA_RECTIFICATIVA"})
+REGLA_R14 = "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO"
+REGLAS_VENCIMIENTO_APROBADAS = {REGLA_R14: "R14"}
+CODIGOS_FISCALES = ("CUADRE_TOTAL",)
+PREFIJO_TRAMO = "TRAMO_"
+TOLERANCIA_POR_FILA = Decimal("0.01")
+TOLERANCIA_TOPE = Decimal("0.50")
+CENT = Decimal("0.01")
+
+# Codigos de fallo (motivos del fallo en la 37: el primero va delante de los dos puntos del detalle).
+CIF_EMISOR_NO_CERTIFICADO = "CIF_EMISOR_NO_CERTIFICADO"
+TIPO_DOCUMENTO_NO_ADMITIDO = "TIPO_DOCUMENTO_NO_ADMITIDO"
+SIGNO_INCOHERENTE_CON_TIPO = "SIGNO_INCOHERENTE_CON_TIPO"
+VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA = "VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA"
+VENCIMIENTOS_NO_CUADRAN = "VENCIMIENTOS_NO_CUADRAN"
+CUADRE_FISCAL = "CUADRE_FISCAL"
+TOTAL_DOCUMENTAL_NO_EXPLICADO = "TOTAL_DOCUMENTAL_NO_EXPLICADO"
+TOTAL_DOCUMENTAL_NO_EVALUABLE = "TOTAL_DOCUMENTAL_NO_EVALUABLE"
+CODIGOS_FALLO = frozenset({
+    CIF_EMISOR_NO_CERTIFICADO, TIPO_DOCUMENTO_NO_ADMITIDO, SIGNO_INCOHERENTE_CON_TIPO,
+    VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA, VENCIMIENTOS_NO_CUADRAN, CUADRE_FISCAL,
+    TOTAL_DOCUMENTAL_NO_EXPLICADO, TOTAL_DOCUMENTAL_NO_EVALUABLE,
+})
+
+
+@dataclass
+class InformeContrato:
+    factura: str | None
+    lector: str | None
+    fallos: list[dict[str, Any]] = field(default_factory=list)
+    controles: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def cumple(self) -> bool:
+        return not self.fallos
+
+    def fallar(self, codigo: str, **detalle: Any) -> None:
+        assert codigo in CODIGOS_FALLO
+        self.fallos.append({"codigo": codigo, **detalle})
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"factura": self.factura, "lector": self.lector, "cumple": self.cumple, "fallos": self.fallos,
+                "controles": self.controles, "version": VERSION}
+
+
+def _valor(campo: Any) -> Any:
+    return campo.get("valor") if isinstance(campo, dict) else None
+
+
+def _decimal(campo: Any) -> Decimal | None:
+    valor = _valor(campo)
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        numero = Decimal(str(valor))
+    except InvalidOperation:
+        return None
+    return numero if numero.is_finite() else None
+
+
+def _reglas(campo: Any) -> list[str]:
+    if not isinstance(campo, dict):
+        return []
+    reglas = []
+    for evidencia in campo.get("evidencia") or []:
+        ubicacion = evidencia.get("ubicacion") if isinstance(evidencia, dict) else None
+        regla = ubicacion.get("regla") if isinstance(ubicacion, dict) else None
+        if regla:
+            reglas.append(str(regla))
+    return reglas
+
+
+def origen_importe(vencimiento: dict) -> str | None:
+    """``LITERAL``, ``DERIVADO:R14``, ``DERIVADO:<regla>`` o ``None`` sin importe (lo mismo que la RPC de la 42)."""
+    importe = vencimiento.get("importe")
+    if _valor(importe) is None:
+        return None
+    reglas = _reglas(importe)
+    if not reglas:
+        return "LITERAL"
+    if REGLA_R14 in reglas:
+        return "DERIVADO:R14"
+    return f"DERIVADO:{reglas[0]}"
+
+
+def _cif(informe: InformeContrato, factura: dict) -> None:
+    campo = (factura.get("proveedor") or {}).get("nif")
+    valor = _valor(campo)
+    cif = normalizar_cif(valor) if valor else None
+    entrada = emisor_del_maestro(cif) if cif else None
+    literal = normalizar_cif(campo.get("literal") or "") if isinstance(campo, dict) else ""
+    motivo = None
+    if not cif:
+        motivo = "SIN_CIF"
+    elif not cif_valido(cif):
+        motivo = "FORMATO_NO_VALIDO"
+    elif cif not in literal:
+        motivo = "CIF_FUERA_DE_SU_LITERAL"
+    elif entrada is None:
+        motivo = "EMISOR_FUERA_DEL_MAESTRO"
+    elif entrada.lector != informe.lector:
+        motivo = "LECTOR_DISTINTO_DEL_MAESTRO"
+    informe.controles["cif_emisor"] = {"resultado": "OK" if motivo is None else "FALLO", "cif": cif,
+                                       "proveedor_maestro": entrada.proveedor if entrada else None,
+                                       "motivo": motivo}
+    if motivo is not None:
+        informe.fallar(CIF_EMISOR_NO_CERTIFICADO, motivo=motivo)
+
+
+def _tipo(informe: InformeContrato, factura: dict, total: Decimal | None) -> None:
+    tipo = str(_valor(factura.get("tipo_documento")) or "").strip().upper()
+    if tipo not in TIPOS_ADMITIDOS:
+        informe.controles["tipo_documento"] = {"resultado": "FALLO", "tipo": tipo or None}
+        informe.fallar(TIPO_DOCUMENTO_NO_ADMITIDO, tipo=tipo or None)
+        return
+    coherente = not (tipo == "ABONO" and (total is None or total > 0))
+    informe.controles["tipo_documento"] = {"resultado": "OK" if coherente else "FALLO", "tipo": tipo,
+                                           "columna": "FACTURA" if tipo == "FACTURA_DUPLICADO" else tipo}
+    if not coherente:
+        informe.fallar(SIGNO_INCOHERENTE_CON_TIPO, tipo=tipo, total=None if total is None else str(total))
+
+
+def _vencimientos(informe: InformeContrato, factura: dict, total: Decimal | None) -> None:
+    vencimientos = [v for v in factura.get("vencimientos") or [] if isinstance(v, dict)]
+    origenes = [origen_importe(v) for v in vencimientos]
+    control: dict[str, Any] = {"origenes": origenes}
+    informe.controles["vencimientos"] = control
+    no_aprobadas = [o for o in origenes if o and o.startswith("DERIVADO:") and o != "DERIVADO:R14"]
+    if no_aprobadas:
+        control["resultado"] = "FALLO"
+        informe.fallar(VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA, origenes=no_aprobadas)
+        return
+    if not vencimientos:
+        control["resultado"] = "NO_APLICA"
+        return
+    if any(o is None for o in origenes):
+        control["resultado"] = "NO_CERTIFICADO"
+        return
+    if any(o == "DERIVADO:R14" for o in origenes):
+        control["resultado"] = "NO_APLICA (DERIVADO R14)"
+        return
+    importes = [_decimal(v.get("importe")) for v in vencimientos]
+    suma = sum(importes, Decimal("0"))
+    control.update(suma=str(suma), total=None if total is None else str(total))
+    if total is None or suma.quantize(CENT) != total.quantize(CENT):
+        control["resultado"] = "FALLO"
+        informe.fallar(VENCIMIENTOS_NO_CUADRAN, suma=str(suma), total=None if total is None else str(total))
+        return
+    control["resultado"] = "OK"
+
+
+def _fiscal(informe: InformeContrato, factura: dict) -> None:
+    fallos = [v.get("codigo") for v in factura.get("validaciones") or []
+              if isinstance(v, dict) and v.get("resultado") == "FALLO"
+              and (v.get("codigo") in CODIGOS_FISCALES or str(v.get("codigo") or "").startswith(PREFIJO_TRAMO))]
+    informe.controles["cuadre_fiscal"] = {"resultado": "FALLO" if fallos else "OK", "controles_en_fallo": fallos}
+    if fallos:
+        informe.fallar(CUADRE_FISCAL, controles=fallos)
+
+
+def _con_signo(importe: Decimal, sentido: Any) -> Decimal | None:
+    if sentido == "CARGO":
+        return abs(importe)
+    if sentido == "ABONO":
+        return -abs(importe)
+    return None
+
+
+def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) -> None:
+    filas: list[tuple[str, Decimal | None]] = []
+    for albaran in factura.get("albaranes") or []:
+        importe = _decimal(albaran.get("importe_total"))
+        filas.append(("albaran", None if importe is None else _con_signo(importe, albaran.get("sentido"))))
+    for movimiento in factura.get("movimientos_comerciales") or []:
+        importe = _decimal(movimiento.get("importe"))
+        filas.append(("movimiento", None if importe is None else _con_signo(importe, movimiento.get("sentido"))))
+    n = len(filas)
+    tolerancia = min(TOLERANCIA_POR_FILA * n, TOLERANCIA_TOPE)
+    control: dict[str, Any] = {"filas": n, "tolerancia": str(tolerancia)}
+    informe.controles["total_documental"] = control
+    sin_importe = sum(1 for _, v in filas if v is None)
+    if total is None or n == 0 or sin_importe:
+        control.update(resultado="NO_EVALUABLE", filas_sin_importe_o_sentido=sin_importe,
+                       total=None if total is None else str(total))
+        informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, filas_sin_importe_o_sentido=sin_importe)
+        return
+    suma = sum((v for _, v in filas), Decimal("0"))
+    diferencia = suma - total
+    control.update(suma=str(suma), total=str(total), diferencia=str(diferencia))
+    if abs(diferencia) > tolerancia:
+        control["resultado"] = "FALLO"
+        informe.fallar(TOTAL_DOCUMENTAL_NO_EXPLICADO, diferencia=str(diferencia), tolerancia=str(tolerancia))
+        return
+    control["resultado"] = "OK"
+
+
+def evaluar_factura(factura: dict, lector: str | None) -> InformeContrato:
+    """Los cinco controles sobre una factura normalizada leida por ``lector`` (``adapter_id`` del motor local)."""
+    informe = InformeContrato(factura=_valor(factura.get("numero_factura")), lector=lector)
+    total = _decimal((factura.get("totales") or {}).get("total"))
+    _cif(informe, factura)
+    _tipo(informe, factura, total)
+    _vencimientos(informe, factura, total)
+    _fiscal(informe, factura)
+    _documental(informe, factura, total)
+    return informe
+
+
+def lector_del_documento(documento: dict) -> str | None:
+    """``adapter_id`` del lector que produjo el documento (``metadata_tecnica.documento.layout``)."""
+    meta = (documento.get("metadata_tecnica") or {}).get("documento") or {}
+    return meta.get("layout")
+
+
+def evaluar_documento(documento: dict, segmentos: set[str] | None = None) -> list[InformeContrato]:
+    """Contrato de cada factura del documento (solo las de ``segmentos`` si se indican)."""
+    lector = lector_del_documento(documento)
+    informes = []
+    for factura in documento.get("facturas") or []:
+        if segmentos is not None and (factura.get("provenance") or {}).get("segment_id") not in segmentos:
+            continue
+        informes.append(evaluar_factura(factura, lector))
+    return informes
+
+
+def motivo_bloqueo(informes: list[InformeContrato]) -> str | None:
+    """Texto del fallo para la 37 (``<CODIGO>: ...``) con el primer fallo, o ``None`` si todas cumplen."""
+    for informe in informes:
+        if informe.fallos:
+            primero = informe.fallos[0]
+            resto = ", ".join(f["codigo"] for f in informe.fallos[1:])
+            detalle = {k: v for k, v in primero.items() if k != "codigo"}
+            return (f"{primero['codigo']}: factura {informe.factura}; contrato {VERSION}; {detalle}"
+                    + (f"; ademas {resto}" if resto else ""))
+    return None

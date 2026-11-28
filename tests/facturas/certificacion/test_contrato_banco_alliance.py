@@ -1,0 +1,99 @@
+"""Contrato minimo sobre el banco Alliance 1.3.2 (FACTURAS-0, Paso 0b; orden de Pio del 2026-11-28: «no romper
+Alliance: banco de 94 documentos con la lista cerrada de rechazos esperados; 08005254 debe fallar por el PACTO
+COMERCIAL»). Cadena oficial en memoria (motor local + puente multifactura), sin red. Usa el espejo local de PDF; se
+salta si no esta. Evidencia: C:\\ControlFarmacias\\estrategia_facturas\\contrato_42\\ (SHA256SUMS.txt).
+
+Las 11 facturas que el contrato rechaza son todas TOTAL_DOCUMENTAL_NO_EXPLICADO, con causa documental explicada (el
+residuo, tras sumar lo que falta, es de 0,12 o menos):
+- PACTO COMERCIAL o RAPPEL MENSUAL solo en el resumen fiscal, sin movimiento (el lector 1.3.2 no lo proyecta);
+- filas de albaran que el lector no promueve (TIPO_PEDIDO_NO_CERTIFICADO: ALVITA, NORMAL ACUSTICO, NORMAL, DEVOL.
+  MASIVAS, CARGO/ABONO DIRECT, RECOGE CLIENTE).
+"""
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+ESPEJO = Path(r"C:\GoogleDrive\FACTURES PIO")
+PACTO = "PACTO_COMERCIAL_SOLO_EN_EL_RESUMEN"
+RAPPEL = "RAPPEL_MENSUAL_SOLO_EN_EL_RESUMEN"
+NO_PROMOVIDAS = "FILAS_NO_PROMOVIDAS_TIPO_PEDIDO_NO_CERTIFICADO"
+RECHAZOS_ESPERADOS = {
+    "08005254": ("-1.52", (PACTO,)),
+    "08016545": ("-5.79", (PACTO,)),
+    "08013786": ("981.18", (RAPPEL,)),
+    "08002532": ("1.10", (RAPPEL,)),
+    "08001115": ("16.10", (RAPPEL, NO_PROMOVIDAS)),
+    "08010973": ("1328.35", (RAPPEL, NO_PROMOVIDAS)),
+    "08016111": ("-260.44", (NO_PROMOVIDAS,)),
+    "08015655": ("637.31", (NO_PROMOVIDAS,)),
+    "08001585": ("-166.65", (NO_PROMOVIDAS,)),
+    "08002058": ("-94.31", (NO_PROMOVIDAS,)),
+    "08014713": ("-44.59", (NO_PROMOVIDAS,)),
+}
+
+
+@pytest.fixture(scope="module")
+def banco():
+    if not ESPEJO.exists():
+        pytest.skip("espejo local de PDF no disponible")
+    import pypdfium2 as pdfium
+
+    from src.facturas.certificacion import contrato as c
+    from src.facturas.motor_local.backend.pdfium import BackendPdfium
+    from src.facturas.motor_local.servicio import MotorDocumentoLocal
+    from src.facturas.runtime_supabase.multifactura import adaptar_resultado_local
+
+    vistos, documentos, sin_salida, facturas = set(), 0, 0, []
+    for pdf in sorted(p for p in ESPEJO.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"):
+        datos = pdf.read_bytes()
+        sha = hashlib.sha256(datos).hexdigest()
+        if sha in vistos:
+            continue
+        vistos.add(sha)
+        doc = pdfium.PdfDocument(datos)
+        try:
+            texto = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+        finally:
+            doc.close()
+        if "A50004324" not in texto.upper():
+            continue
+        documentos += 1
+        local = MotorDocumentoLocal(BackendPdfium()).extraer(pdf)
+        if local.documento.get("layout") != "alliance-local":
+            sin_salida += 1  # con el CIF de Alliance en el texto pero sin factura Alliance (como el banco 0a)
+            continue
+        normalizado = json.loads(json.dumps(adaptar_resultado_local(local), ensure_ascii=False, default=str))
+        facturas.extend(c.evaluar_documento(normalizado))
+    return documentos, sin_salida, facturas
+
+
+def test_banco_alliance_completo(banco):
+    documentos, sin_salida, facturas = banco
+    assert (documentos, sin_salida, len(facturas)) == (94, 13, 179)
+    assert sum(f.cumple for f in facturas) == 168
+
+
+def test_lista_cerrada_de_rechazos_esperados(banco):
+    _, _, facturas = banco
+    rechazadas = {f.factura: f.fallos for f in facturas if not f.cumple}
+    assert set(rechazadas) == set(RECHAZOS_ESPERADOS)
+    for numero, fallos in rechazadas.items():
+        diferencia, _causas = RECHAZOS_ESPERADOS[numero]
+        assert [x["codigo"] for x in fallos] == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"], numero
+        assert fallos[0]["diferencia"] == diferencia, numero
+    assert "08005254" in rechazadas and PACTO in RECHAZOS_ESPERADOS["08005254"][1]
+
+
+def test_alliance_no_rompe_los_otros_cuatro_controles(banco):
+    _, _, facturas = banco
+    resultados = collections.Counter(
+        (f.controles["cif_emisor"]["resultado"], f.controles["tipo_documento"]["resultado"],
+         f.controles["vencimientos"]["resultado"], f.controles["cuadre_fiscal"]["resultado"]) for f in facturas)
+    assert resultados == {("OK", "OK", "NO_APLICA (DERIVADO R14)", "OK"): 179}
+    assert {f.controles["tipo_documento"]["tipo"] for f in facturas} == {"FACTURA_DUPLICADO"}
+    assert {f.controles["cif_emisor"]["cif"] for f in facturas} == {"A50004324"}

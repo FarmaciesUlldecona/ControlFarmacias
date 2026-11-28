@@ -1,0 +1,94 @@
+"""Identificador de emisor y maestro de emisores (FACTURAS-0, Paso 0b; DISENO de FACTURAS-0 §4 y §5.1, orden de Pio
+del 2026-11-28). Sin datos de personas: solo CIF de personas juridicas; los NIF de personas fisicas no se recogen."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
+from src.facturas.certificacion import emisor as e
+from src.facturas.certificacion.maestro_emisores import (
+    CERTIFICADO, ESTADOS, MAESTRO_EMISORES, SIN_LECTOR, SOMBRA, emisor, normalizar_cif)
+from src.facturas.motor_local.adaptadores.registro import entrada_por_adapter_id
+from src.facturas.runtime_supabase.compositor_automatico import AUTORIDAD_COMPOSITOR_AUTOMATICO
+
+ROOT = Path(__file__).resolve().parents[3]
+PDF_HEFAME = ROOT / "pruebas/facturas/documentos/2o_gold_standard/HEFAME VTO 5.8.26 PIO.pdf"
+PDF_SUAVINEX = ROOT / "pruebas/facturas/documentos/SUAVINEX VTO 15.8.26 PIO.pdf"
+
+
+def test_maestro_cif_validos_estados_y_lectores_registrados():
+    assert all(e.cif_valido(cif) and entrada.cif == cif for cif, entrada in MAESTRO_EMISORES.items())
+    assert {x.estado for x in MAESTRO_EMISORES.values()} <= ESTADOS
+    for entrada in MAESTRO_EMISORES.values():
+        if entrada.estado == SIN_LECTOR:
+            assert entrada.lector is None
+        else:
+            assert entrada_por_adapter_id(entrada.lector) is not None, entrada
+
+
+def test_solo_el_lector_con_autoridad_esta_certificado():
+    certificados = {(x.lector, x.version) for x in MAESTRO_EMISORES.values() if x.estado == CERTIFICADO}
+    assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.2")}
+
+
+def test_hefame_y_suavinex_en_sombra_con_su_version():
+    assert (emisor("F30004444").lector, emisor("F30004444").version, emisor("F30004444").estado) == \
+        ("hefame-local", "1.3.0", SOMBRA)
+    assert (emisor("ESB03074093").lector, emisor("B-03074093").version) == ("suavinex-local", "1.1.0")
+    for cif, entrada in (("F30004444", "hefame-local"), ("B03074093", "suavinex-local")):
+        assert entrada_por_adapter_id(entrada).version == emisor(cif).version
+
+
+def test_la_farmacia_no_esta_en_el_maestro_ni_se_identifica_como_emisor():
+    for autoridad in AUTORIDADES_DOCUMENTALES_FARMACIA.values():
+        assert normalizar_cif(autoridad.nif) not in MAESTRO_EMISORES
+        assert e.identificar_en_texto(f"Cliente {autoridad.nif}").estado == e.SIN_CIF
+
+
+@pytest.mark.parametrize("cif, valido", [
+    ("A50004324", True), ("B03074093", True), ("F30004444", True), ("A50004325", False),
+    ("P0800000B", True), ("P08000002", False), ("B0307409A", False), ("12345678Z", False), ("X1234567L", False),
+])
+def test_control_del_cif(cif, valido):
+    assert e.cif_valido(cif) is valido
+
+
+@pytest.mark.parametrize("texto, estado, cif", [
+    ("ALLIANCE HEALTHCARE A50004324", e.IDENTIFICADO, "A50004324"),
+    ("Suavinex CIF ESB03074093", e.IDENTIFICADO, "B03074093"),
+    ("HPLUS B-30462451", e.IDENTIFICADO, "B30462451"),
+    ("Transporte A08000010 y proveedor F30004444", e.IDENTIFICADO, "F30004444"),
+    ("Uno A08000010 y otro A08000028", e.AMBIGUO, None),
+    ("Dos del maestro A50004324 y F30004444", e.AMBIGUO, None),
+    ("Persona fisica 12345678Z", e.SIN_CIF, None),
+    ("Control mal A50004325", e.SIN_CIF, None),
+    ("   ", e.SIN_TEXTO, None),
+    (None, e.SIN_TEXTO, None),
+])
+def test_identificar_en_texto(texto, estado, cif):
+    resultado = e.identificar_en_texto(texto)
+    assert (resultado.estado, resultado.cif) == (estado, cif)
+
+
+def test_identifica_hefame_y_suavinex_en_sus_pdf():
+    assert e.identificar_emisor(PDF_HEFAME).to_dict() == {"estado": e.IDENTIFICADO, "cif": "F30004444",
+                                                          "candidatos": 1, "version": e.VERSION}
+    assert e.identificar_emisor(PDF_SUAVINEX).cif == "B03074093"
+
+
+@pytest.mark.parametrize("identificacion, motivo, proveedor", [
+    (None, e.MOTIVO_EMISOR_NUEVO, None),
+    ({"estado": "NO_DISPONIBLE", "cif": None}, e.MOTIVO_EMISOR_NUEVO, None),
+    ({"estado": e.SIN_TEXTO, "cif": None}, e.MOTIVO_SIN_TEXTO, None),
+    ({"estado": e.SIN_CIF, "cif": None}, e.MOTIVO_EMISOR_NUEVO, None),
+    ({"estado": e.IDENTIFICADO, "cif": "A08000010"}, e.MOTIVO_EMISOR_NUEVO, None),
+    ({"estado": e.IDENTIFICADO, "cif": "B09900341"}, e.MOTIVO_SIN_LECTOR, "KENVUE"),
+    ({"estado": e.IDENTIFICADO, "cif": "F30004444"}, e.MOTIVO_LECTOR_SIN_AUTORIDAD, "HEFAME"),
+    ({"estado": e.IDENTIFICADO, "cif": "A50004324"}, e.MOTIVO_LECTOR_SIN_AUTORIDAD, "ALLIANCE HEALTHCARE"),
+])
+def test_motivo_del_aviso(identificacion, motivo, proveedor):
+    obtenido, maestro = e.motivo_aviso(identificacion)
+    assert obtenido == motivo and obtenido in e.MOTIVOS
+    assert (maestro or {}).get("proveedor") == proveedor

@@ -41,7 +41,12 @@ LISTA_C = ("SHA256_NO_COINCIDE", "SHA256_REGISTRADO_INVALIDO", "OBJETO_STORAGE_V
 # --------------------------------------------------------------------------- clasificacion (§2.1, D5)
 
 def test_listas_de_la_decision_d5():
-    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B)
+    # Migracion 42 (FACTURAS-0): los fallos del contrato minimo (solo con contrato_minimo = BLOQUEANTE) se suman a las
+    # listas A y B: un PDF no cambia al reintentar.
+    from src.facturas.certificacion.contrato import CODIGOS_FALLO
+
+    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO
+    assert len(CODIGOS_FALLO) == 8
     assert cf.MOTIVOS_ALMACENAMIENTO == frozenset(LISTA_C)
     assert len(LISTA_A) == 15 and len(LISTA_B) == 2 and len(LISTA_C) == 6
     assert not cf.MOTIVOS_DEFECTO_DOCUMENTO & cf.MOTIVOS_ALMACENAMIENTO
