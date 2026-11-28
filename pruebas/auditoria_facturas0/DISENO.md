@@ -219,8 +219,11 @@ en la simulación (solo con importe ±0,05 y candidato único; nunca `DIFERENCIA
   - los lectores registrados `SOMBRA` (`hefame-local` 1.3.0, `suavinex-local` 1.1.0 y los demás);
   - el resto, `SIN_LECTOR`;
   - no da autoridad.
-- **`certificacion/emisor.py` 1.0.0** (§4): CIF de la página 1 con su control. Nunca NIF de personas físicas ni NIE.
-  Descarta la farmacia y devuelve `IDENTIFICADO`, `SIN_CIF`, `AMBIGUO` o `SIN_TEXTO`.
+- **`certificacion/emisor.py` 1.1.0** (§4): CIF con su control, en la página 1 o, si en ella no hay ninguno, en las
+  siguientes (1.1.0, orden de Pio del 2026-11-28), con separadores (`F-08-173395`, `B-83.608.604`). Nunca NIF de
+  personas físicas ni NIE. Descarta la farmacia y devuelve `IDENTIFICADO`, `SIN_CIF`, `AMBIGUO` o `SIN_TEXTO`, con
+  la página. Con la 1.1.0, de los 150 sin CIF del espejo quedan 81 (HEFAME 24 y Cofares 22, sin CIF del emisor en la
+  capa de texto).
 - **Aviso `PROVEEDOR_SIN_LECTOR`** (§4), con `cf_configuracion.aviso_proveedor_sin_lector = true`:
   - el worker guarda el emisor en el `lector` de la 37 de cada fallo `NO_SOPORTADO`;
   - la noche añade a `para_revisar` `{tipo, documento_id, cif_emisor, proveedor_maestro, layout_reconocido, motivo}`;

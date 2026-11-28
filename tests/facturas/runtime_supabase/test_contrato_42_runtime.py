@@ -186,7 +186,8 @@ def _worker(aviso, motivo="PROVEEDOR_NO_SOPORTADO_AUTOMATICO", pdf=PDF_HEFAME):
 def test_con_el_aviso_el_no_soportado_guarda_el_emisor():
     lector = _worker(lambda: True)
     assert lector == {**AUTORIZADO, "layout": "hefame-local",
-                      "emisor": {"estado": "IDENTIFICADO", "cif": "F30004444", "candidatos": 1, "version": "1.0.0"}}
+                      "emisor": {"estado": "IDENTIFICADO", "cif": "F30004444", "candidatos": 1, "pagina": 1,
+                                 "version": "1.1.0"}}
 
 
 @pytest.mark.parametrize("aviso", [None, lambda: False, _rota])

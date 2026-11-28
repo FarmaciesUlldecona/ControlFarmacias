@@ -63,6 +63,11 @@ def test_control_del_cif(cif, valido):
     ("Uno A08000010 y otro A08000028", e.AMBIGUO, None),
     ("Dos del maestro A50004324 y F30004444", e.AMBIGUO, None),
     ("Persona fisica 12345678Z", e.SIN_CIF, None),
+    # 1.1.0 (orden de Pio, 2026-11-28): separadores entre los digitos y antes del control.
+    ("GAVA C.I.F. F-08-173395", e.IDENTIFICADO, "F08173395"),
+    ("C.I.F. : B-83.608.604", e.IDENTIFICADO, "B83608604"),
+    ("CIF. ES/B05284906", e.IDENTIFICADO, "B05284906"),
+    ("Telefono 938630450 y CP 08850", e.SIN_CIF, None),
     ("Control mal A50004325", e.SIN_CIF, None),
     ("   ", e.SIN_TEXTO, None),
     (None, e.SIN_TEXTO, None),
@@ -74,7 +79,7 @@ def test_identificar_en_texto(texto, estado, cif):
 
 def test_identifica_hefame_y_suavinex_en_sus_pdf():
     assert e.identificar_emisor(PDF_HEFAME).to_dict() == {"estado": e.IDENTIFICADO, "cif": "F30004444",
-                                                          "candidatos": 1, "version": e.VERSION}
+                                                          "candidatos": 1, "pagina": 1, "version": "1.1.0"}
     assert e.identificar_emisor(PDF_SUAVINEX).cif == "B03074093"
 
 
@@ -92,3 +97,13 @@ def test_motivo_del_aviso(identificacion, motivo, proveedor):
     obtenido, maestro = e.motivo_aviso(identificacion)
     assert obtenido == motivo and obtenido in e.MOTIVOS
     assert (maestro or {}).get("proveedor") == proveedor
+
+
+def test_110_busca_mas_alla_de_la_pagina_1_solo_si_en_ella_no_hay_cif():
+    assert e.identificar_en_paginas([None, "sin nada", "Emisor A50004324"]) ==         e.IdentificacionEmisor(e.IDENTIFICADO, "A50004324", 1, 3)
+    assert e.identificar_en_paginas(["Emisor F30004444", "Otro A50004324"]).cif == "F30004444"
+    ambiguo = e.identificar_en_paginas(["A08000010 y A08000028", "F30004444"])
+    assert (ambiguo.estado, ambiguo.pagina) == (e.AMBIGUO, 1)
+    assert e.identificar_en_paginas(["texto", "mas texto"]).estado == e.SIN_CIF
+    assert e.identificar_en_paginas([None, "  "]).estado == e.SIN_TEXTO
+    assert e.identificar_en_paginas([]).estado == e.SIN_TEXTO

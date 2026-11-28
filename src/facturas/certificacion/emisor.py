@@ -1,16 +1,19 @@
 """Identificador de emisor (FACTURAS-0, Paso 0b; DISENO de FACTURAS-0 §4, DECISION DE PIO del 2026-11-28).
 
-Independiente de los lectores: no importa nada de ``motor_local/adaptadores``. Lee el texto de la pagina 1 del PDF con
-``pypdfium2`` y busca CIF validos (con su digito o letra de control) de personas juridicas. Descarta los de la farmacia
+Independiente de los lectores: no importa nada de ``motor_local/adaptadores``. Lee el texto del PDF con ``pypdfium2``,
+primero la pagina 1 y, si en ella no hay ningun CIF valido, las siguientes por orden (1.1.0, orden de Pio del
+2026-11-28: Cofares y HEFAME no lo imprimen en la pagina 1), y busca CIF validos (con su digito o letra de control) de personas juridicas. Descarta los de la farmacia
 (``barrera_farmacia.AUTORIDADES_DOCUMENTALES_FARMACIA``) y **nunca** recoge NIF de personas fisicas ni NIE: los datos de
 personas no salen en ningun registro ni informe.
 
 Resultado: el CIF del emisor o ``None`` con su estado:
 
 - ``IDENTIFICADO``: un unico CIF valido (o un unico CIF del maestro entre varios);
-- ``SIN_CIF``: hay texto pero ningun CIF valido;
-- ``AMBIGUO``: varios CIF validos y ninguno, o mas de uno, del maestro;
-- ``SIN_TEXTO``: la pagina 1 no tiene texto (PDF escaneado).
+- ``SIN_CIF``: hay texto pero ningun CIF valido en ninguna pagina;
+- ``AMBIGUO``: varios CIF validos en la primera pagina que tiene alguno, y ninguno, o mas de uno, del maestro;
+- ``SIN_TEXTO``: ninguna pagina tiene texto (PDF escaneado).
+
+Formatos admitidos (1.1.0): ``A50004324``, ``ESB03074093``, ``B-30462451``, ``F-08-173395``, ``B-83.608.604``.
 
 Solo informa (aviso ``PROVEEDOR_SIN_LECTOR`` de la noche): nunca decide autoridad ni estado de un documento.
 """
@@ -24,7 +27,7 @@ from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 
 from .maestro_emisores import MAESTRO_EMISORES, SIN_LECTOR, emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 IDENTIFICADO = "IDENTIFICADO"
 SIN_CIF = "SIN_CIF"
@@ -38,8 +41,10 @@ MOTIVO_EMISOR_NUEVO = "EMISOR_NUEVO"
 MOTIVO_SIN_TEXTO = "SIN_TEXTO"
 MOTIVOS = frozenset({MOTIVO_SIN_LECTOR, MOTIVO_LECTOR_SIN_AUTORIDAD, MOTIVO_EMISOR_NUEVO, MOTIVO_SIN_TEXTO})
 
-# Letra + 7 digitos + control (digito o letra), con ``ES`` delante y separadores opcionales (``B-30462451``).
-_RE_CIF = re.compile(r"(?<![A-Z0-9])(?:ES[\s.\-]?)?([ABCDEFGHJNPQRSUVW])[\s.\-]?(\d{7})([0-9A-J])(?![A-Z0-9])")
+# Letra + 7 digitos + control (digito o letra), con ``ES`` delante y separadores opcionales: tras la letra (espacio,
+# punto o guion) y entre los digitos o antes del control (punto o guion: ``F-08-173395``, ``B-83.608.604``).
+_RE_CIF = re.compile(r"(?<![A-Z0-9])(?:ES[\s.\-/]?)?([ABCDEFGHJNPQRSUVW])[\s.\-]?((?:\d[.\-]?){6}\d)[.\-]?([0-9A-J])"
+                     r"(?![A-Z0-9])")
 _LETRAS_CONTROL = "JABCDEFGHI"
 _CONTROL_SOLO_LETRA = frozenset("NPQRSW")
 _CONTROL_SOLO_DIGITO = frozenset("ABEH")
@@ -68,9 +73,11 @@ class IdentificacionEmisor:
     estado: str
     cif: str | None
     candidatos: int
+    pagina: int | None = None
 
     def to_dict(self) -> dict:
-        return {"estado": self.estado, "cif": self.cif, "candidatos": self.candidatos, "version": VERSION}
+        return {"estado": self.estado, "cif": self.cif, "candidatos": self.candidatos, "pagina": self.pagina,
+                "version": VERSION}
 
 
 def identificar_en_texto(texto: str | None) -> IdentificacionEmisor:
@@ -79,7 +86,7 @@ def identificar_en_texto(texto: str | None) -> IdentificacionEmisor:
     propios = _propios()
     encontrados: list[str] = []
     for m in _RE_CIF.finditer(texto.upper()):
-        cif = "".join(m.groups())
+        cif = m.group(1) + re.sub(r"[^0-9]", "", m.group(2)) + m.group(3)
         if cif_valido(cif) and cif not in propios and cif not in encontrados:
             encontrados.append(cif)
     if not encontrados:
@@ -92,22 +99,36 @@ def identificar_en_texto(texto: str | None) -> IdentificacionEmisor:
     return IdentificacionEmisor(AMBIGUO, None, len(encontrados))
 
 
-def texto_pagina_1(ruta_pdf: str | Path) -> str | None:
+def textos_por_pagina(ruta_pdf: str | Path) -> list[str | None]:
     import pypdfium2 as pdfium
 
     documento = pdfium.PdfDocument(str(ruta_pdf))
     try:
-        if len(documento) < 1:
-            return None
-        pagina = documento[0]
-        texto = pagina.get_textpage().get_text_range()
-        return texto or None
+        return [documento[i].get_textpage().get_text_range() or None for i in range(len(documento))]
     finally:
         documento.close()
 
 
+def texto_pagina_1(ruta_pdf: str | Path) -> str | None:
+    textos = textos_por_pagina(ruta_pdf)
+    return textos[0] if textos else None
+
+
+def identificar_en_paginas(textos: list[str | None]) -> IdentificacionEmisor:
+    """La pagina 1 decide si tiene algun CIF valido; si no, la primera pagina siguiente que lo tenga."""
+    hay_texto = False
+    for numero, texto in enumerate(textos, 1):
+        resultado = identificar_en_texto(texto)
+        if resultado.estado == SIN_TEXTO:
+            continue
+        hay_texto = True
+        if resultado.estado != SIN_CIF:
+            return IdentificacionEmisor(resultado.estado, resultado.cif, resultado.candidatos, numero)
+    return IdentificacionEmisor(SIN_CIF if hay_texto else SIN_TEXTO, None, 0)
+
+
 def identificar_emisor(ruta_pdf: str | Path) -> IdentificacionEmisor:
-    return identificar_en_texto(texto_pagina_1(ruta_pdf))
+    return identificar_en_paginas(textos_por_pagina(ruta_pdf))
 
 
 def motivo_aviso(identificacion: dict | None) -> tuple[str, dict | None]:
