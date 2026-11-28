@@ -139,6 +139,13 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_41_y_segundo_intento_revierte",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_41_es_de_solo_lectura",
         "test_postcondiciones_en_la_plantilla_41"),
+    # 42-D (2026-11-28): contrato minimo y aviso de proveedor sin lector (FACTURAS-0, Paso 0b) desplegados en produccion.
+    "test_integracion_pg17_42_contrato.py": (
+        "test_rollback_42_devuelve_exactamente_el_esquema_41",
+        "test_rollback_quita_el_origen_de_los_vencimientos_persistidos_con_la_42",
+        "test_ensayo_completo_despliegue_42_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_42_es_de_solo_lectura",
+        "test_postcondiciones_en_la_plantilla_42"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del
