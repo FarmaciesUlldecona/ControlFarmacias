@@ -51,10 +51,11 @@ class WorkerNormalizacion:
             return False
 
     def _emisor(self, ruta) -> dict:
-        from src.facturas.certificacion.emisor import identificar_emisor
+        # Por texto y, si no da un CIF, por reconocimiento del lector registrado (orden de Pio del 2026-11-28).
+        from src.facturas.certificacion.emisor_por_lector import identificar
 
         try:
-            return identificar_emisor(ruta).to_dict()
+            return identificar(ruta)
         except Exception as exc:  # noqa: BLE001 - el aviso solo informa: nunca cambia el fallo
             return {"estado": "NO_DISPONIBLE", "cif": None, "error": type(exc).__name__}
 

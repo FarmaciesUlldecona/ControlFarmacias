@@ -107,3 +107,71 @@ def test_110_busca_mas_alla_de_la_pagina_1_solo_si_en_ella_no_hay_cif():
     assert e.identificar_en_paginas(["texto", "mas texto"]).estado == e.SIN_CIF
     assert e.identificar_en_paginas([None, "  "]).estado == e.SIN_TEXTO
     assert e.identificar_en_paginas([]).estado == e.SIN_TEXTO
+
+
+# --------------------------------------------------------------------------- emisor por reconocimiento del lector
+# Orden de Pio (2026-11-28): si un lector registrado (tambien en sombra) reconoce el PDF por su contenido, el emisor es su
+# proveedor y el CIF sale del maestro; el nombre del fichero no cuenta (R13).
+
+from src.facturas.certificacion import emisor_por_lector as epl  # noqa: E402
+
+
+class _Reconoce:
+    def __init__(self, estado, puntuacion):
+        self.estado, self.puntuacion = estado, puntuacion
+
+
+def _registro(monkeypatch, entradas):
+    from src.facturas.motor_local.adaptadores import registro
+
+    class _Entrada:
+        def __init__(self, adapter_id, proveedor, estado, puntuacion):
+            self.adapter_id = adapter_id
+            self.proveedor = type("P", (), {"value": proveedor})()
+            self._r = _Reconoce(estado, puntuacion)
+
+        def crear(self):
+            r = self._r
+            return type("A", (), {"reconocer": lambda _s, _d: r})()
+
+    monkeypatch.setattr(registro, "REGISTRO_ADAPTADORES_LOCALES",
+                        tuple(_Entrada(*x) for x in entradas))
+
+
+def test_lector_unico_con_la_mejor_puntuacion(monkeypatch):
+    _registro(monkeypatch, [("hefame-local", "HEFAME", "RECONOCIDO", 90), ("cofares-local", "COFARES", "RECONOCIDO", 50),
+                            ("otro", "OTRO", "NO_RECONOCIDO", 99)])
+    assert epl.lector_que_reconoce(object()) == ("hefame-local", "HEFAME")
+    _registro(monkeypatch, [("a", "A", "RECONOCIDO", 90), ("b", "B", "RECONOCIDO", 90)])
+    assert epl.lector_que_reconoce(object()) is None
+    _registro(monkeypatch, [("a", "A", "NO_RECONOCIDO", 90)])
+    assert epl.lector_que_reconoce(object()) is None
+
+
+def test_cif_del_lector_sale_del_maestro():
+    assert epl.cif_del_lector("hefame-local") == "F30004444"
+    assert epl.cif_del_lector("suavinex-local") == "B03074093"
+    assert epl.cif_del_lector("cofares-local") is None
+
+
+def test_identificar_por_texto_primero_y_por_lector_despues(monkeypatch):
+    assert epl.identificar(PDF_HEFAME)["estado"] == e.IDENTIFICADO
+    monkeypatch.setattr(e, "identificar_emisor", lambda ruta: e.IdentificacionEmisor(e.SIN_CIF, None, 0))
+    monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: ("hefame-local", "HEFAME"))
+    r = epl.identificar(PDF_HEFAME)
+    assert (r["estado"], r["cif"], r["lector"], r["estado_texto"]) == (epl.IDENTIFICADO_POR_LECTOR, "F30004444",
+                                                                      "hefame-local", e.SIN_CIF)
+    assert e.motivo_aviso(r)[0] == e.MOTIVO_LECTOR_SIN_AUTORIDAD
+    monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: ("cofares-local", "COFARES"))
+    r = epl.identificar(PDF_HEFAME)
+    assert (r["estado"], r["cif"]) == (epl.LECTOR_SIN_CIF_EN_MAESTRO, None)
+    assert e.motivo_aviso(r) == (e.MOTIVO_LECTOR_SIN_AUTORIDAD, {"proveedor": "COFARES", "lector": "cofares-local",
+                                                                "estado": None})
+    monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: None)
+    assert epl.identificar(PDF_HEFAME)["estado"] == e.SIN_CIF
+
+
+def test_el_nombre_del_fichero_no_cuenta(tmp_path, monkeypatch):
+    copia = tmp_path / "HEFAME COFARES SUAVINEX.pdf"
+    copia.write_bytes(PDF_SUAVINEX.read_bytes())
+    assert epl.identificar(copia)["cif"] == "B03074093"

@@ -140,6 +140,11 @@ def motivo_aviso(identificacion: dict | None) -> tuple[str, dict | None]:
         return MOTIVO_EMISOR_NUEVO, None
     if identificacion.get("estado") == SIN_TEXTO:
         return MOTIVO_SIN_TEXTO, None
+    # Emisor por reconocimiento del lector (``emisor_por_lector``, orden de Pio del 2026-11-28): lo reconoce un lector
+    # registrado cuyo proveedor no tiene CIF en el maestro: hay lector, pero sin autoridad.
+    if identificacion.get("estado") == "LECTOR_SIN_CIF_EN_MAESTRO" and identificacion.get("lector"):
+        return MOTIVO_LECTOR_SIN_AUTORIDAD, {"proveedor": identificacion.get("proveedor_lector"),
+                                             "lector": identificacion.get("lector"), "estado": None}
     entrada = emisor_del_maestro(identificacion.get("cif"))
     if entrada is None:
         return MOTIVO_EMISOR_NUEVO, None
