@@ -61,6 +61,10 @@ class ConfiguracionRuntime:
     tolerancia_suelo: Decimal = Decimal("0.0500")
     tolerancia_por_albaran: Decimal = Decimal("0.0100")
     tolerancia_tope: Decimal = Decimal("0.5000")
+    # Migracion 42 (FACTURAS-0): modo del contrato minimo que la noche leyo en su sesion de puertas (None si no lo
+    # conoce). Con BLOQUEANTE configurado, una deteccion posterior fallida o distinta para la noche (decision de Pio
+    # del 2026-11-28): nunca vuelve a APAGADO en silencio.
+    contrato_minimo_configurado: str | None = None
 
     def __post_init__(self) -> None:
         if min(self.tolerancia_conciliacion, self.tolerancia_suelo, self.tolerancia_por_albaran,

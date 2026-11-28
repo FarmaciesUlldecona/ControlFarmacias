@@ -473,6 +473,25 @@ def aviso_proveedor_sin_lector(documento_id: str, ejecucion: dict) -> dict:
             "layout_reconocido": lector.get("layout"), "motivo": motivo}
 
 
+def _exigir_contrato_determinable(repositorio, antes_de_reclamar: bool) -> None:
+    """Fallo cerrado del contrato minimo (decision de Pio del 2026-11-28): con BLOQUEANTE configurado en las puertas,
+    antes de cada claim se vuelve a detectar el modo y, si no se puede leer o no es BLOQUEANTE, la noche para sin
+    reclamar. Despues del claim, si la persistencia lo vio asi (el documento no se persistio), la noche tambien para."""
+    from src.facturas.certificacion.contrato import BLOQUEANTE
+
+    from .repositorios import ContratoMinimoNoDeterminable
+
+    if repositorio is None or getattr(repositorio, "contrato_configurado", None) != BLOQUEANTE:
+        return
+    if antes_de_reclamar:
+        try:
+            repositorio.modo_contrato()
+        except ContratoMinimoNoDeterminable as exc:
+            raise Parada(f"{exc}; antes de reclamar") from exc
+    elif getattr(repositorio, "contrato_no_determinable", False):
+        raise Parada("CONTRATO_MINIMO_NO_DETERMINABLE: configurado BLOQUEANTE; durante la persistencia")
+
+
 def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin: dt.datetime) -> None:
     repositorio = _repositorio_normalizacion(worker)
     while len(noche.documentos) < limite:
@@ -487,7 +506,9 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
             antes = _documento(lector, previsto)
         if repositorio is not None and hasattr(repositorio, "ultimo_contrato"):
             repositorio.ultimo_contrato = None
+        _exigir_contrato_determinable(repositorio, antes_de_reclamar=True)
         reclamado = worker.normalizacion.ejecutar_una()
+        _exigir_contrato_determinable(repositorio, antes_de_reclamar=False)
         with entorno.abrir_lectura() as lector:
             despues = _documento(lector, previsto)
             op = _operacion(lector)
@@ -693,7 +714,9 @@ def ejecutar_noche(modo: str, entorno: Entorno) -> int:
                 tolerancia_conciliacion=Decimal(str(cfg["tolerancia_conciliacion"])),
                 tolerancia_suelo=Decimal(str(cfg["conciliacion_tolerancia_suelo"])),
                 tolerancia_por_albaran=Decimal(str(cfg["conciliacion_tolerancia_por_albaran"])),
-                tolerancia_tope=Decimal(str(cfg["conciliacion_tolerancia_tope"])))
+                tolerancia_tope=Decimal(str(cfg["conciliacion_tolerancia_tope"])),
+                # Migracion 42 (decision de Pio del 2026-11-28): el modo leido en la sesion de las puertas.
+                contrato_minimo_configurado=cfg.get("contrato_minimo"))
             worker = entorno.construir_worker(configuracion)
             if configuracion.normalizacion_automatica:
                 _fase_normalizacion(entorno, noche, worker, docs, fin)

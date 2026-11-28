@@ -241,3 +241,75 @@ def test_resumen_con_una_linea_por_emisor_nuevo(tmp_path):
     assert "Emisor nuevo: sin CIF identificado (documento d2)" in resumen
     assert not any("d3)" in l and l.startswith("Emisor nuevo") for l in resumen)
     assert "  - PROVEEDOR_SIN_LECTOR: d3" in resumen
+
+
+# --------------------------------------------------------------------------- fallo cerrado con BLOQUEANTE configurado
+# Decision de Pio del 2026-11-28: si la lectura de la marca falla con BLOQUEANTE configurado, la noche para; nunca
+# vuelve a APAGADO en silencio.
+
+from src.facturas.runtime_supabase.repositorios import ContratoMinimoNoDeterminable  # noqa: E402
+
+
+@pytest.mark.parametrize("deteccion, detalle", [
+    (None, "SIN_DETECCION"), (_rota, "DETECCION_FALLIDA:RuntimeError"), (lambda: "OTRO", "MODO_DESCONOCIDO"),
+    (lambda: "APAGADO", "detectado APAGADO"), (lambda: "SOMBRA", "detectado SOMBRA")])
+def test_con_bloqueante_configurado_nunca_vuelve_a_apagado(deteccion, detalle):
+    repositorio = RepositorioRuntimeSupabase(None, contrato_minimo=deteccion, contrato_configurado="BLOQUEANTE")
+    with pytest.raises(ContratoMinimoNoDeterminable, match=f"CONTRATO_MINIMO_NO_DETERMINABLE: .*{detalle}"):
+        repositorio.modo_contrato()
+    assert repositorio.contrato_no_determinable is True
+
+
+@pytest.mark.parametrize("configurado", [None, "APAGADO", "SOMBRA"])
+def test_sin_bloqueante_configurado_la_deteccion_fallida_sigue_siendo_apagado(configurado):
+    repositorio = RepositorioRuntimeSupabase(None, contrato_minimo=_rota, contrato_configurado=configurado)
+    assert repositorio.modo_contrato() == "APAGADO" and repositorio.contrato_no_determinable is False
+
+
+def test_con_bloqueante_configurado_y_detectado_sigue():
+    repositorio = RepositorioRuntimeSupabase(None, contrato_minimo=lambda: "BLOQUEANTE",
+                                             contrato_configurado="BLOQUEANTE")
+    assert repositorio.modo_contrato() == "BLOQUEANTE" and repositorio.contrato_no_determinable is False
+
+
+def test_la_persistencia_no_llama_a_la_rpc_si_el_modo_no_es_determinable(normalizado):
+    cliente = _Cliente()
+    repositorio = RepositorioRuntimeSupabase(cliente, contrato_minimo=_rota, contrato_configurado="BLOQUEANTE")
+    resultado = ResultadoExtraccionProductiva(valores={}, campos_pendientes=(), pasos=(), uso_luna=None,
+                                              incidencias=(), documento_normalizado=copy.deepcopy(normalizado))
+    with pytest.raises(ContratoMinimoNoDeterminable):
+        repositorio.persistir_documento_automatico(DOC, resultado, "h", "w#1", "AUTOMATICO", "k")
+    assert cliente.llamadas == [] and repositorio.contrato_no_determinable is True
+
+
+def test_el_compositor_pasa_el_modo_configurado_al_repositorio(tmp_path):
+    from src.facturas.runtime_supabase.compositor_automatico import construir_worker_automatico_productivo
+    from src.facturas.runtime_supabase.modelos import ConfiguracionRuntime
+
+    for configurado in (None, "SOMBRA", "BLOQUEANTE"):
+        worker = construir_worker_automatico_productivo(
+            object(), ConfiguracionRuntime(contrato_minimo_configurado=configurado), "w", tmp_path,
+            contrato_minimo=lambda: "BLOQUEANTE")
+        assert worker.normalizacion.repositorio.contrato_configurado == configurado
+
+
+def test_la_noche_para_antes_de_reclamar_y_despues_de_persistir():
+    con_fallo = RepositorioRuntimeSupabase(None, contrato_minimo=_rota, contrato_configurado="BLOQUEANTE")
+    with pytest.raises(na.Parada, match="CONTRATO_MINIMO_NO_DETERMINABLE: .*antes de reclamar"):
+        na._exigir_contrato_determinable(con_fallo, antes_de_reclamar=True)
+    with pytest.raises(na.Parada, match="durante la persistencia"):
+        na._exigir_contrato_determinable(con_fallo, antes_de_reclamar=False)
+    bien = RepositorioRuntimeSupabase(None, contrato_minimo=lambda: "BLOQUEANTE", contrato_configurado="BLOQUEANTE")
+    na._exigir_contrato_determinable(bien, antes_de_reclamar=True)
+    na._exigir_contrato_determinable(bien, antes_de_reclamar=False)
+    for repositorio in (None, object(), RepositorioRuntimeSupabase(None, contrato_minimo=_rota,
+                                                                   contrato_configurado="SOMBRA")):
+        na._exigir_contrato_determinable(repositorio, antes_de_reclamar=True)
+        na._exigir_contrato_determinable(repositorio, antes_de_reclamar=False)
+
+
+def test_la_noche_toma_el_modo_de_su_sesion_de_puertas():
+    import inspect
+
+    fuente = inspect.getsource(na.ejecutar_noche)
+    assert 'contrato_minimo_configurado=cfg.get("contrato_minimo")' in fuente

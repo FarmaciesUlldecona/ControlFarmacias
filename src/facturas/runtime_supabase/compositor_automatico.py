@@ -122,7 +122,8 @@ def construir_worker_automatico_productivo(
     # R20 (migracion 36), migracion 37 y R21 (39): deteccion con una sesion de solo lectura; sin ella, R20 y R21
     # desactivadas y fallo con la firma de 7 parametros.
     repositorio = RepositorioRuntimeSupabase(cliente, r20_habilitada=r20_habilitada, defectos_37=defectos_37,
-                                             r21_habilitada=r21_habilitada, contrato_minimo=contrato_minimo)
+                                             r21_habilitada=r21_habilitada, contrato_minimo=contrato_minimo,
+                                             contrato_configurado=configuracion.contrato_minimo_configurado)
     orquestador = OrquestadorExtraccionProductiva(
         extractor_especifico=ExtractorDocumentalAutorizadoAutomatico(),
         extractor_generico_local=None,

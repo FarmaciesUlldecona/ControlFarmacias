@@ -36,6 +36,11 @@ from .conciliacion import (
 PAGINA_LECTURA = 1000
 
 
+class ContratoMinimoNoDeterminable(RuntimeError):
+    """Con el contrato minimo BLOQUEANTE configurado, su modo no se pudo leer o no coincide (migracion 42, decision de
+    Pio del 2026-11-28): la noche para; nunca se sigue con el contrato apagado en silencio."""
+
+
 def _ahora_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -131,8 +136,13 @@ class RepositorioRuntimeSupabase:
         defectos_37: Callable[[], bool] | None = None,
         r21_habilitada: Callable[[], bool] | None = None,
         contrato_minimo: Callable[[], str] | None = None,
+        contrato_configurado: str | None = None,
     ) -> None:
         self._cliente = cliente
+        # Fallo cerrado (decision de Pio del 2026-11-28): el modo que la noche leyo en sus puertas. Con BLOQUEANTE, la
+        # deteccion nunca vuelve a APAGADO en silencio (``modo_contrato``).
+        self.contrato_configurado = contrato_configurado
+        self.contrato_no_determinable = False
         # Contrato minimo (FACTURAS-0, migracion 42): el modo lo detecta quien construye el repositorio con una sesion
         # de solo lectura (``lectura_readonly.modo_contrato_minimo``). Sin deteccion, o si falla, APAGADO (como antes de
         # la 42). ``ultimo_contrato``: el resultado de la ultima persistencia automatica (SOMBRA o BLOQUEANTE), para el
@@ -168,15 +178,28 @@ class RepositorioRuntimeSupabase:
             return False
 
     def modo_contrato(self) -> str:
-        from src.facturas.certificacion.contrato import APAGADO, MODOS
+        """Modo del contrato minimo. Sin BLOQUEANTE configurado, una deteccion ausente, fallida o desconocida es
+        APAGADO (como antes de la 42). Con BLOQUEANTE configurado (``contrato_configurado``, leido por la noche en su
+        sesion de puertas), cualquiera de esas, o un modo detectado distinto, levanta ``ContratoMinimoNoDeterminable``
+        y deja ``contrato_no_determinable`` a True: la noche para (decision de Pio del 2026-11-28)."""
+        from src.facturas.certificacion.contrato import APAGADO, BLOQUEANTE, MODOS
 
+        exigido = self.contrato_configurado == BLOQUEANTE
+        motivo = None
         if self._contrato_minimo is None:
-            return APAGADO
-        try:
-            modo = self._contrato_minimo()
-        except Exception:  # noqa: BLE001 - deteccion fallida = contrato apagado (como antes de la 42)
-            return APAGADO
-        return modo if modo in MODOS else APAGADO
+            modo, motivo = APAGADO, "SIN_DETECCION"
+        else:
+            try:
+                modo = self._contrato_minimo()
+            except Exception as exc:  # noqa: BLE001 - sin BLOQUEANTE: contrato apagado (como antes de la 42)
+                modo, motivo = APAGADO, f"DETECCION_FALLIDA:{type(exc).__name__}"
+            if modo not in MODOS:
+                modo, motivo = APAGADO, motivo or f"MODO_DESCONOCIDO:{modo!r}"
+        if exigido and (motivo is not None or modo != BLOQUEANTE):
+            self.contrato_no_determinable = True
+            raise ContratoMinimoNoDeterminable(
+                f"CONTRATO_MINIMO_NO_DETERMINABLE: configurado BLOQUEANTE; {motivo or 'detectado ' + modo}")
+        return modo
 
     def defectos_37(self) -> bool:
         if self._defectos_37 is None:
