@@ -13,21 +13,23 @@ mismo resultado sobre el banco de regresion saneado (296 lecturas: 268 AUTO_OK y
 Validadores (por factura), con sus decisiones de Pio:
 - CAMPOS: numero, fecha y total presentes y legibles. El numero se guarda tal como esta impreso;
 - EMISOR_CIF: CIF impreso con digito de control valido (o NIF de persona con su letra);
-- DESTINATARIO: el NIF transcrito es el de PIO (``barrera_farmacia``). Otra titular falla cerrado;
+- DESTINATARIO: el NIF transcrito es el de PIO (``barrera_farmacia``). Otra titular falla cerrado; si llegan la
+  clasificacion y el NIF y no coinciden, REVISION;
 - TRAMO: por tramo, base x %IVA = cuota con 0,01 por linea (y la RE igual). Un % no impreso se deduce de cuota/base
   si da un unico tipo legal (IVA 4/10/21; RE 0,5/1,4/5,2): procedencia ``DERIVADO:TIPO``;
 - RE_CORRESPONDE: la RE de cada tramo es la de su IVA (21 -> 5,2; 10 -> 1,4; 4 -> 0,5). Se admite el 21 % sin RE;
 - SUMA_TRAMOS: suma de (base + cuota + cuota RE) [+ retencion CF] = total con min(0,01 x tramos; 0,50);
 - VENCIMIENTOS: suma = total a pagar o total (0,01); o R14 (un unico vencimiento con fecha y sin importe impreso:
   ``OK_R14``, el importe es el total y se marca ``DERIVADO:R14``; con mas de uno sin importe, no certifica); o los
-  vencimientos comunes de un documento con varias facturas (suma del documento = suma de totales);
+  vencimientos comunes de un documento con varias facturas (suma del documento = suma de totales:
+  ``OK_VENCIMIENTO_COMUN``, que no es R14; en la medicion v2 salia como OK_R14);
 - RETENCION_CF: retencion de Fedefarma CF (DECISION DE PIO, 2026-11-29): 19 % de los intereses (el tramo exento),
   con el signo contrario, fuera del cuadre del IVA. Solo se aplica si la lectura trae ``retencion_capital_social``:
   sin ese dato no se deduce del descuadre (falla cerrado en SUMA_TRAMOS, como en la medicion v2). Una retencion en
   otra factura que no sea una CF de Fedefarma falla cerrado;
 - TEXTO: si se pasa la capa de texto del PDF, el numero y la fecha aparecen en ella; sin texto, ``NO_APLICA``;
 - DUDAS_LECTURA: ``dudas_lectura`` bloquean; ``notas`` no bloquean (solo se cuentan).
-AUTO_OK = todos OK (``OK_R14`` y ``NO_APLICA`` cuentan como OK). Si no, REVISION con sus causas.
+AUTO_OK = todos OK (``OK_R14``, ``OK_VENCIMIENTO_COMUN`` y ``NO_APLICA`` cuentan como OK). Si no, REVISION con sus causas.
 """
 from __future__ import annotations
 
@@ -39,7 +41,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -48,7 +50,7 @@ RE_DE_IVA = {Decimal("21"): Decimal("5.2"), Decimal("10"): Decimal("1.4"), Decim
 TOPE_TOLERANCIA_SUMA = Decimal("0.50")
 CIF_FEDEFARMA = "F08173395"
 PCT_RETENCION_CF = Decimal("19")
-RESULTADOS_OK = ("OK", "OK_R14", "NO_APLICA")
+RESULTADOS_OK = ("OK", "OK_R14", "OK_VENCIMIENTO_COMUN", "NO_APLICA")
 # Esquema antiguo (una sola lista «dudas»): bloquea solo lo que dice que el dato no se lee con seguridad.
 DUDA_LECTURA_RE = re.compile(r"(?i)borros|no (es )?segur|lectura no segura|podr[ií]a ser|ilegible|tenue|desva[ií]d|cortad|"
                              r"no se lee|dif[ií]cil de leer|dudos|no queda claro|sin poder atribuir|casi invisible")
@@ -119,9 +121,17 @@ def clasificar_destinatario(nif: Any) -> str:
 
 
 def validar_destinatario(f: dict) -> str:
-    """OK si el destinatario es PIO; si no, su clasificacion (falla cerrado). Acepta el banco saneado (sin NIF)."""
-    c = f["destinatario_clasificacion"] if "destinatario_clasificacion" in f else clasificar_destinatario(
-        f.get("destinatario_nif"))
+    """OK si el destinatario es PIO; si no, su clasificacion (falla cerrado). Acepta el banco saneado (sin NIF).
+
+    2.1.0 (orden de Pio, 2026-11-29): si la lectura trae la clasificacion y tambien el NIF, se comparan; si no
+    coinciden, ``CLASIFICACION_DISCREPA`` (REVISION)."""
+    tiene_nif = bool(compacto(f.get("destinatario_nif")))
+    if "destinatario_clasificacion" in f:
+        c = f["destinatario_clasificacion"]
+        if tiene_nif and clasificar_destinatario(f.get("destinatario_nif")) != c:
+            return "CLASIFICACION_DISCREPA"
+    else:
+        c = clasificar_destinatario(f.get("destinatario_nif"))
     return "OK" if c == "PIO" else c
 
 
@@ -239,7 +249,8 @@ def validar_suma_tramos(suma: Decimal, n_tramos: int, total: Decimal | None, ret
 
 
 def validar_vencimientos(f: dict, doc_facturas: Sequence[dict] = ()) -> str:
-    """Vencimientos = total a pagar o total (0,01), o R14 (OK_R14), o vencimientos comunes del documento."""
+    """Vencimientos = total a pagar o total (0,01), o R14 (OK_R14), o vencimientos comunes del documento
+    (OK_VENCIMIENTO_COMUN: la suma de los vencimientos del documento = la suma de sus totales)."""
     total, pagar = num(f.get("total_factura")), num(f.get("total_a_pagar"))
     vs = f.get("vencimientos") or []
     venc = [num(x.get("importe")) for x in vs]
@@ -252,7 +263,8 @@ def validar_vencimientos(f: dict, doc_facturas: Sequence[dict] = ()) -> str:
     tot_doc = sum((num(g.get("total_factura")) or 0) for g in doc_facturas)
     venc_doc = {(x.get("fecha"), x.get("importe")) for g in doc_facturas for x in (g.get("vencimientos") or [])}
     suma_doc = sum((num(i) or 0) for _, i in venc_doc)
-    return "OK_R14" if len(doc_facturas) > 1 and abs(suma_doc - tot_doc) <= C else "DESCUADRE"
+    # 2.1.0 (orden de Pio): no es R14; nombre propio, distinto de OK_R14.
+    return "OK_VENCIMIENTO_COMUN" if len(doc_facturas) > 1 and abs(suma_doc - tot_doc) <= C else "DESCUADRE"
 
 
 def validar_campos(f: dict) -> str:

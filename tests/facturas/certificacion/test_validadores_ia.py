@@ -81,10 +81,14 @@ def test_vencimientos_igual_al_total_o_r14():
 
 
 def test_vencimientos_comunes_de_un_documento_con_varias_facturas():
-    a = lectura(numero="A1", total_factura="126,20", vencimientos=[{"fecha": "10-07-2026", "importe": "200,00"}])
-    b = lectura(numero="A2", total_factura="73,80", vencimientos=[{"fecha": "10-07-2026", "importe": "200,00"}],
-                tramos=[{"base": "60,00", "pct_iva": "21", "cuota_iva": "12,60", "pct_re": "5,2", "cuota_re": "1,20"}])
-    assert [r["validadores"]["VENCIMIENTOS"] for r in v.validar_documento([a, b])] == ["OK_R14", "OK_R14"]
+    # Dos facturas (126,20 + 75,72) con un vencimiento comun impreso de 201,92 en cada una.
+    a = lectura(numero="A1", total_factura="126,20", vencimientos=[{"fecha": "10-07-2026", "importe": "201,92"}])
+    b = lectura(numero="A2", total_factura="75,72", vencimientos=[{"fecha": "10-07-2026", "importe": "201,92"}],
+                tramos=[{"base": "60,00", "pct_iva": "21", "cuota_iva": "12,60", "pct_re": "5,2", "cuota_re": "3,12"}])
+    rs = v.validar_documento([a, b])
+    assert [r["validadores"]["VENCIMIENTOS"] for r in rs] == ["OK_VENCIMIENTO_COMUN"] * 2  # no es R14
+    assert all(r["resultado"] == "AUTO_OK" and "DERIVADO:R14" not in r["procedencia"] for r in rs)
+    assert v.validar_documento([a])[0]["validadores"]["VENCIMIENTOS"] == "DESCUADRE"  # una sola factura: no aplica
 
 
 def _cf(**cambios):
@@ -122,6 +126,17 @@ def test_destinatario_otra_titular_y_ausente_fallan_cerrado():
     assert v.validar_factura(lectura(destinatario_nif="B00000000"))["causas"] == ["DESTINATARIO:OTRO"]
     r = v.validar_factura({**lectura(), "destinatario_clasificacion": "PIO"})
     assert r["validadores"]["DESTINATARIO"] == "OK"
+
+
+def test_clasificacion_y_nif_se_comparan():
+    assert v.validar_factura({**lectura(destinatario_nif=None), "destinatario_clasificacion": "PIO"})[
+        "validadores"]["DESTINATARIO"] == "OK"  # sin NIF (banco saneado): vale la clasificacion
+    r = v.validar_factura({**lectura(destinatario_nif="B00000000"), "destinatario_clasificacion": "PIO"})
+    assert r["causas"] == ["DESTINATARIO:CLASIFICACION_DISCREPA"] and r["resultado"] == "REVISION"
+    r = v.validar_factura({**lectura(), "destinatario_clasificacion": "OTRO"})  # NIF de PIO, clasificada OTRO
+    assert r["causas"] == ["DESTINATARIO:CLASIFICACION_DISCREPA"]
+    r = v.validar_factura({**lectura(destinatario_nif="B00000000"), "destinatario_clasificacion": "OTRO"})
+    assert r["causas"] == ["DESTINATARIO:OTRO"]  # coinciden: falla cerrado por otra titular
 
 
 def test_dudas_lectura_bloquean_y_notas_no():

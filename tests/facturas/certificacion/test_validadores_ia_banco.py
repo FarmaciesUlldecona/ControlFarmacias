@@ -7,6 +7,9 @@ cambiado, el test FALLA (no se salta). Sin datos de personas: el banco ya esta s
 
 El validador TEXTO necesita la capa de texto del PDF; aqui no se lee ningun PDF (TEXTO = NO_APLICA). En la medicion
 las 296 dieron TEXTO OK, asi que las causas no cambian; se compara el resto de validadores.
+Desde la 2.1.0, los vencimientos comunes de un documento con varias facturas salen como OK_VENCIMIENTO_COMUN; en la
+medicion salian como OK_R14. Para comparar se traduce el nombre nuevo al de la medicion (no es una causa: las causas
+no cambian), y un test aparte fija que esas facturas no son R14 de verdad (traen importes impresos).
 """
 from __future__ import annotations
 
@@ -59,6 +62,8 @@ def _huella(sha, f, r):
     from src.facturas.certificacion.validadores_ia import num
     total = num(f.get("total_factura"))
     v = {k: x for k, x in r["validadores"].items() if k != "TEXTO"}
+    if v.get("VENCIMIENTOS") == "OK_VENCIMIENTO_COMUN":
+        v["VENCIMIENTOS"] = "OK_R14"  # nombre de la medicion v2
     return (sha, f.get("numero"), str(total) if total is not None else None, r["resultado"], tuple(r["causas"]),
             json.dumps(v, sort_keys=True), tuple(r["derivado_tipo"]))
 
@@ -88,3 +93,22 @@ def test_la_cf_sin_retencion_transcrita_sigue_en_revision(comparacion):
     _, nuestro = comparacion
     (r,) = [r for _, f, r in nuestro if f.get("numero") == "CF26-005132"]
     assert r["causas"] == ["SUMA_TRAMOS:DESCUADRE"] and "RETENCION_CF" not in r["validadores"]
+
+
+def test_vencimiento_comun_no_es_r14(comparacion):
+    """Las que la medicion daba OK_R14 se reparten: R14 de verdad (un vencimiento sin importe) o vencimiento comun."""
+    from src.facturas.certificacion.validadores_ia import num
+    ref, nuestro = comparacion
+    comunes = [f for _, f, r in nuestro if r["validadores"]["VENCIMIENTOS"] == "OK_VENCIMIENTO_COMUN"]
+    r14 = [f for _, f, r in nuestro if r["validadores"]["VENCIMIENTOS"] == "OK_R14"]
+    assert len(comunes) + len(r14) == sum(f["validadores"]["VENCIMIENTOS"] == "OK_R14" for f in ref)
+    assert all(len(f["vencimientos"]) == 1 and num(f["vencimientos"][0]["importe"]) is None for f in r14)
+    assert all(all(num(x.get("importe")) is not None for x in f["vencimientos"]) for f in comunes)
+    assert all("DERIVADO:R14" not in r["procedencia"] for _, _, r in nuestro
+               if r["validadores"]["VENCIMIENTOS"] == "OK_VENCIMIENTO_COMUN")
+
+
+def test_banco_saneado_sin_nif_no_discrepa(comparacion):
+    """El banco solo trae la clasificacion (sin NIF): la comparacion de la 2.1.0 no cambia nada."""
+    _, nuestro = comparacion
+    assert not any(r["validadores"]["DESTINATARIO"] == "CLASIFICACION_DISCREPA" for _, _, r in nuestro)
