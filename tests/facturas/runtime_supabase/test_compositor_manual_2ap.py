@@ -414,12 +414,25 @@ def test_autoridad_sin_puente_certificado_no_se_concede(monkeypatch):
     (HEFAME, "PROVEEDOR_NO_SOPORTADO_MANUAL"),
     (NO_RECONOCIDO, "PROVEEDOR_NO_RECONOCIDO"),
     (PENDIENTE_OCR, "REQUIERE_OCR_O_LUNA_NO_AUTORIZADO"),
-    (ERROR_MOTOR, "EXTRACCION_LOCAL_ERROR"),
+    # cofares-local 2.2.0 (Pio, 2026-11-29): este Cofares sin TOTAL DEVOLUCIONES ya no hace caer al lector
+    # (StopIteration en la 2.1.0); se lee y, sin autoridad, falla cerrado como no soportado.
+    (ERROR_MOTOR, "PROVEEDOR_NO_SOPORTADO_MANUAL"),
 ])
 def test_proveedor_no_habilitado_falla_cerrado(pdf, motivo):
     resultado = ExtractorDocumentalAutorizado().extraer(_pdf(pdf), CAMPOS_REQUERIDOS_MANUAL)
     assert dict(resultado.valores) == {}
     assert resultado.provenance["motivo"] == motivo
+
+
+def test_error_del_motor_local_falla_cerrado():
+    class MotorQueFalla:
+        def extraer(self, ruta_pdf):
+            raise RuntimeError("fallo del motor")
+
+    resultado = ExtractorDocumentalAutorizado(crear_motor=MotorQueFalla).extraer(_pdf(ERROR_MOTOR),
+                                                                               CAMPOS_REQUERIDOS_MANUAL)
+    assert dict(resultado.valores) == {}
+    assert resultado.provenance == {"motivo": "EXTRACCION_LOCAL_ERROR", "error": "RuntimeError"}
 
 
 # --------------------------------------------------------------------------

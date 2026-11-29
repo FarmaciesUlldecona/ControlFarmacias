@@ -60,7 +60,7 @@ def test_adaptacion_39_preserva_evidencia_sha_bbox_bases_y_sentido_null():
         ubicacion = adaptado.numero.evidencia[0].ubicacion
         assert ubicacion["sha_documento"] == documento.sha_documento
         assert ubicacion["bbox"] and ubicacion["fila_literal"]
-        assert ubicacion["adaptador"] == "cofares-local" and ubicacion["version_adaptador"] == "2.1.0"
+        assert ubicacion["adaptador"] == "cofares-local" and ubicacion["version_adaptador"] == "2.2.0"
         assert adaptado.importe_base.evidencia[0].ubicacion["bases_componentes"] == original.bases
 
 

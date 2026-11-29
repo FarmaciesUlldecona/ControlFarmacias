@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any
 
 from ...clasificacion_documental import clasificar_factura_por_contenido
@@ -14,6 +15,48 @@ from .base import AdaptadorBase, Reconocimiento
 
 FACTURA_RE = re.compile(r"^\d{8,12}$")
 NIF_RE = re.compile(r"^(?:[A-Z]\d{8}|\d{8}[A-Z])$", re.I)
+
+# 2.2.0 (DECISION DE PIO, 2026-11-29): en COFARES_SUMINISTROS_V1 las lineas TOTAL DEVOLUCIONES, Serv Integral
+# Distribucion y Domiciliacion bancaria son opcionales; una ausente solo vale 0 si la factura cuadra sin ella
+# (SUBTOTAL = TOTAL ALBARANES + devoluciones, columna a columna, y Total Bases = bases del SUBTOTAL + cargos presentes).
+LINEAS_OPCIONALES_SUMINISTROS = (
+    ("TOTAL DEVOLUCIONES", "DEVOLUCION_MERCANCIA"),
+    ("SERV INTEGRAL DISTRIBUCI", "SERVICIO"),
+    ("DOMICILIACI", "SERVICIO"),
+)
+ELEMENTO_OBLIGATORIO_AUSENTE = "COFARES_ELEMENTO_OBLIGATORIO_AUSENTE"
+LINEAS_AUSENTES_VALOR_CERO = "COFARES_LINEAS_AUSENTES_VALOR_CERO"
+LINEAS_AUSENTES_SIN_CUADRE = "COFARES_LINEAS_AUSENTES_SIN_CUADRE"
+
+
+class ElementoCofaresAusente(ValueError):
+    """Falta un elemento obligatorio del layout (antes salia un ``StopIteration`` sin codigo)."""
+
+    codigo = ELEMENTO_OBLIGATORIO_AUSENTE
+
+    def __init__(self, elemento: str) -> None:
+        super().__init__(f"{ELEMENTO_OBLIGATORIO_AUSENTE}:{elemento}")
+        self.elemento = elemento
+
+
+CENT = Decimal("0.01")
+
+
+def _sin_decimal(valor):
+    if isinstance(valor, Decimal):
+        return str(valor)
+    if isinstance(valor, list):
+        return [_sin_decimal(v) for v in valor]
+    if isinstance(valor, dict):
+        return {k: _sin_decimal(v) for k, v in valor.items()}
+    return valor
+
+
+def _exigir(iterable, elemento: str):
+    """Primer elemento de ``iterable`` o ``ElementoCofaresAusente`` (nunca ``StopIteration``)."""
+    for valor in iterable:
+        return valor
+    raise ElementoCofaresAusente(elemento)
 
 
 def documentar_sentido_decision_funcional_pio_cofares(
@@ -59,7 +102,9 @@ class AdaptadorCofares(AdaptadorBase):
     """Extractor conservador de los layouts COFARES auditados."""
 
     id = "cofares-local"
-    version = "2.1.0"
+    # 2.2.0 (DECISION DE PIO, 2026-11-29): lineas opcionales de LINEAS_OPCIONALES_SUMINISTROS (valen 0 solo si la
+    # factura cuadra sin ellas) y codigo propio ELEMENTO_OBLIGATORIO_AUSENTE en lugar del StopIteration. Sin autoridad.
+    version = "2.2.0"
     capacidades = {
         "segmentacion": "SOPORTADO_MONOPAGINA_MULTILAYOUT",
         "cabecera": "SOPORTADO_NULLS_DOCUMENTALES",
@@ -123,7 +168,10 @@ class AdaptadorCofares(AdaptadorBase):
     def extraer_albaranes(self, documento, segmentos):
         if self.reconocer(documento).estado != "RECONOCIDO" or self._layout(documento) != "COFARES_SUMINISTROS_V1":
             return []
-        return self._albaranes(documento, documento.paginas[0])
+        try:
+            return self._albaranes(documento, documento.paginas[0])
+        except ElementoCofaresAusente:
+            return []  # la factura lleva la incidencia bloqueante ELEMENTO_OBLIGATORIO_AUSENTE (``_factura``)
 
     def extraer_movimientos(self, documento, segmentos):
         f = self._primera(documento, segmentos)
@@ -146,13 +194,26 @@ class AdaptadorCofares(AdaptadorBase):
         layout = self._layout(documento)
         if layout is None:
             return self._desconocido(documento, segmento)
-        cabecera = self._cabecera(documento, pagina, layout)
-        impuestos = self._fiscalidad(documento, pagina)
-        albaranes = self._albaranes(documento, pagina) if layout == "COFARES_SUMINISTROS_V1" else []
-        movimientos = self._movimientos(documento, pagina, layout)
-        vencimientos = self._vencimientos(documento, pagina, cabecera)
-        otros = self._otros(documento, pagina, cabecera, layout)
-        incidencias = [
+        try:
+            cabecera = self._cabecera(documento, pagina, layout)
+            impuestos = self._fiscalidad(documento, pagina)
+            albaranes = self._albaranes(documento, pagina) if layout == "COFARES_SUMINISTROS_V1" else []
+            ausentes: list[str] = []
+            movimientos = self._movimientos(documento, pagina, layout, ausentes)
+            vencimientos = self._vencimientos(documento, pagina, cabecera)
+            otros = self._otros(documento, pagina, cabecera, layout)
+        except ElementoCofaresAusente as exc:
+            return self._desconocido(documento, segmento, {
+                "codigo": ELEMENTO_OBLIGATORIO_AUSENTE, "elemento": exc.elemento, "layout": layout,
+                "bloqueante": True})
+        incidencias_ausentes = []
+        if ausentes:
+            cuadre = self._cuadre_sin_ausentes(cabecera, movimientos, otros, ausentes)
+            otros.append({"tipo": "LINEAS_AUSENTES", "lineas": ausentes, "cuadre": cuadre})
+            incidencias_ausentes.append(
+                {"codigo": LINEAS_AUSENTES_VALOR_CERO, "lineas": ausentes, "bloqueante": False} if cuadre["cuadra"]
+                else {"codigo": LINEAS_AUSENTES_SIN_CUADRE, "lineas": ausentes, "cuadre": cuadre, "bloqueante": True})
+        incidencias = incidencias_ausentes + [
             {"codigo": "PROVEEDOR_NIF_NO_DOCUMENTADO", "bloqueante": False},
             {"codigo": "PROVEEDOR_DIRECCION_NO_DOCUMENTADA", "bloqueante": False},
             {"codigo": "MONEDA_NO_DOCUMENTADA", "bloqueante": False},
@@ -183,11 +244,11 @@ class AdaptadorCofares(AdaptadorBase):
         }
 
     def _cabecera(self, documento, pagina, layout):
-        nline = next(l for l in pagina.lineas if l.bbox.y0 < 50 and any(FACTURA_RE.fullmatch(p.texto) for p in l.palabras))
-        numero = next(p for p in nline.palabras if FACTURA_RE.fullmatch(p.texto))
+        nline = _exigir((l for l in pagina.lineas if l.bbox.y0 < 50 and any(FACTURA_RE.fullmatch(p.texto) for p in l.palabras)), "LINEA_NUMERO_FACTURA")
+        numero = _exigir((p for p in nline.palabras if FACTURA_RE.fullmatch(p.texto)), "NUMERO_FACTURA")
         cliente = self._linea(pagina, "CLIENTE:")
-        codigo = next(p for p in cliente.palabras if p.texto.isdigit())
-        nif = next(p for p in cliente.palabras if NIF_RE.fullmatch(p.texto))
+        codigo = _exigir((p for p in cliente.palabras if p.texto.isdigit()), "CODIGO_CLIENTE")
+        nif = _exigir((p for p in cliente.palabras if NIF_RE.fullmatch(p.texto)), "NIF_CLIENTE")
         izquierdas = sorted((l for l in pagina.lineas if cliente.orden < l.orden and l.bbox.x1 < 200), key=lambda l: l.orden)
         nombre, direccion = izquierdas[0], izquierdas[1:3]
         direccion_words = [p for l in direccion for p in l.palabras]
@@ -285,10 +346,17 @@ class AdaptadorCofares(AdaptadorBase):
         for i, fila in enumerate(salida, 1): fila.orden = i
         return salida
 
-    def _movimientos(self, documento, pagina, layout):
+    def _movimientos(self, documento, pagina, layout, ausentes=None):
         if layout == "COFARES_SUMINISTROS_V1":
-            specs = (("TOTAL DEVOLUCIONES", "DEVOLUCION_MERCANCIA"), ("SERV INTEGRAL DISTRIBUCI", "SERVICIO"), ("DOMICILIACI", "SERVICIO"))
-            filas = [(self._linea(pagina, frag), cat) for frag, cat in specs]
+            filas = []
+            for frag, cat in LINEAS_OPCIONALES_SUMINISTROS:
+                linea = self._linea_opcional(pagina, frag)
+                if linea is not None:
+                    filas.append((linea, cat))
+                elif ausentes is not None:
+                    ausentes.append(frag)
+                else:
+                    raise ElementoCofaresAusente(frag)
         else:
             filas = []
             for linea in pagina.lineas:
@@ -395,19 +463,19 @@ class AdaptadorCofares(AdaptadorBase):
         if layout == "COFARES_SUMINISTROS_V1":
             cabecera = self._linea(pagina, "F.PEDIDO")
             lado = zonas_relativas(pagina.ancho, cabecera.palabras)[0]
-            total = next(p for p in lado if normalizar_texto(p.texto) == "TOTAL")
-            sr = next(p for p in lado if normalizar_texto(p.texto) == "SR")
-            reducido = next(p for p in lado if normalizar_texto(p.texto) == "R")
-            normal = next(p for p in lado if normalizar_texto(p.texto) == "N")
+            total = _exigir((p for p in lado if normalizar_texto(p.texto) == "TOTAL"), "CABECERA_TOTAL")
+            sr = _exigir((p for p in lado if normalizar_texto(p.texto) == "SR"), "CABECERA_SR")
+            reducido = _exigir((p for p in lado if normalizar_texto(p.texto) == "R"), "CABECERA_R")
+            normal = _exigir((p for p in lado if normalizar_texto(p.texto) == "N"), "CABECERA_N")
             anclas = {
                 "TOTAL": self._centro(total), "BASE_SR": self._centro(sr),
                 "BASE_R": self._centro(reducido), "BASE_N": self._centro(normal),
             }
         else:
-            cabecera = next(l for l in pagina.lineas if "SR" in normalizar_texto(l.texto) and "RE" in normalizar_texto(l.texto) and l.bbox.y0 < 200)
+            cabecera = _exigir((l for l in pagina.lineas if "SR" in normalizar_texto(l.texto) and "RE" in normalizar_texto(l.texto) and l.bbox.y0 < 200), "CABECERA_LIQUIDACIONES")
             lado = zonas_relativas(pagina.ancho, cabecera.palabras)[0]
-            sr = next(p for p in lado if normalizar_texto(p.texto) == "SR")
-            reducido = next(p for p in lado if normalizar_texto(p.texto) == "R")
+            sr = _exigir((p for p in lado if normalizar_texto(p.texto) == "SR"), "CABECERA_SR")
+            reducido = _exigir((p for p in lado if normalizar_texto(p.texto) == "R"), "CABECERA_R")
             normales = [p for p in lado if normalizar_texto(p.texto) == "N"]
             base, calculo = lado[0], lado[1]
             n_sin_re = lado[lado.index(normales[1]):]
@@ -427,12 +495,12 @@ class AdaptadorCofares(AdaptadorBase):
         return salida
 
     def _columnas_compras_mensuales(self, pagina, linea, cantidades):
-        cabecera = next(l for l in pagina.lineas if "T. BASES" in normalizar_texto(l.texto))
+        cabecera = _exigir((l for l in pagina.lineas if "T. BASES" in normalizar_texto(l.texto)), "CABECERA_T_BASES")
         lado = zonas_relativas(pagina.ancho, cabecera.palabras)[1]
-        t_indice = next(i for i, p in enumerate(lado) if normalizar_texto(p.texto) == "T.")
-        sr = next(p for p in lado if normalizar_texto(p.texto) == "SR")
-        reducido = next(p for p in lado if normalizar_texto(p.texto) == "R")
-        normal = next(p for p in lado if normalizar_texto(p.texto) == "N")
+        t_indice = _exigir((i for i, p in enumerate(lado) if normalizar_texto(p.texto) == "T."), "CABECERA_T")
+        sr = _exigir((p for p in lado if normalizar_texto(p.texto) == "SR"), "CABECERA_SR")
+        reducido = _exigir((p for p in lado if normalizar_texto(p.texto) == "R"), "CABECERA_R")
+        normal = _exigir((p for p in lado if normalizar_texto(p.texto) == "N"), "CABECERA_N")
         anclas = {
             "T_BASES": (lado[t_indice].bbox.x0 + lado[t_indice + 1].bbox.x1) / 2,
             "BASE_SR": self._centro(sr), "BASE_R": self._centro(reducido),
@@ -474,9 +542,52 @@ class AdaptadorCofares(AdaptadorBase):
         return None
 
     @staticmethod
-    def _linea(pagina, fragmento):
+    def _linea_opcional(pagina, fragmento):
         objetivo = normalizar_texto(fragmento)
-        return next(l for l in pagina.lineas if objetivo in normalizar_texto(l.texto))
+        return next((l for l in pagina.lineas if objetivo in normalizar_texto(l.texto)), None)
+
+    @classmethod
+    def _linea(cls, pagina, fragmento):
+        linea = cls._linea_opcional(pagina, fragmento)
+        if linea is None:
+            raise ElementoCofaresAusente(f"LINEA:{fragmento}")
+        return linea
+
+    @staticmethod
+    def _cuadre_sin_ausentes(cabecera, movimientos, otros, ausentes):
+        """2.2.0: las lineas ausentes valen 0 solo si la factura cuadra sin ellas, al centimo.
+
+        1. SUBTOTAL = TOTAL ALBARANES + TOTAL DEVOLUCIONES (0 si falta), columna a columna (total, SR, R, N).
+        2. Total Bases = bases SR + R + N del SUBTOTAL + bases de los cargos de servicio presentes."""
+        def dec(v):
+            return Decimal(str(v)).quantize(CENT)
+
+        def fila(tipo):
+            x = next((o for o in otros if o.get("tipo") == tipo), None)
+            return [dec(v["valor"]) for v in x["valores_documentales"]] if x else None
+
+        total_albaranes, subtotal = fila("TOTAL_ALBARANES"), fila("SUBTOTAL_SUMINISTROS")
+        devoluciones = next((m for m in movimientos if m["categoria"] == "DEVOLUCION_MERCANCIA"), None)
+        dev = [dec(v["valor"]) for v in devoluciones["valores_documentales"]] if devoluciones else None
+        cargos = [m for m in movimientos if m["categoria"] == "SERVICIO"]
+        base_total = (cabecera.get("base_imponible_total") or {}).get("valor")
+        out = {"total_albaranes": total_albaranes, "subtotal": subtotal, "devoluciones": dev,
+               "cargos_presentes": [m["descripcion_literal"]["valor"] for m in cargos],
+               "base_imponible_total": None if base_total is None else str(dec(base_total)), "cuadra": False}
+        if total_albaranes is None or subtotal is None or len(total_albaranes) != 4 or len(subtotal) != 4 \
+                or base_total is None or (dev is not None and len(dev) != 4) \
+                or any((m.get("base") or {}).get("valor") is None for m in cargos):
+            out["motivo"] = "NO_EVALUABLE"
+            return _sin_decimal(out)
+        dev = dev or [Decimal("0.00")] * 4
+        uno = all(subtotal[i] == total_albaranes[i] + dev[i] for i in range(4))
+        bases = sum(subtotal[1:], Decimal("0")) + sum((dec(m["base"]["valor"]) for m in cargos), Decimal("0"))
+        dos = bases == dec(base_total)
+        out.update(subtotal_igual_albaranes_mas_devoluciones=uno, bases_calculadas=bases,
+                   total_bases_igual=dos, cuadra=uno and dos)
+        if not out["cuadra"]:
+            out["motivo"] = "SUBTOTAL_DISTINTO" if not uno else "TOTAL_BASES_DISTINTO"
+        return _sin_decimal(out)
 
     @staticmethod
     def _despues(linea, etiqueta):
@@ -502,5 +613,7 @@ class AdaptadorCofares(AdaptadorBase):
         return ComponenteConciliacion(concepto, round(sum(c["valor"] for c in campos), 2), "SIGNOS_DOCUMENTALES_CONSERVADOS", "fiscalidad", ev[0].pagina, ev)
 
     @staticmethod
-    def _desconocido(documento, segmento):
+    def _desconocido(documento, segmento, incidencia=None):
+        if incidencia is not None:  # 2.2.0: layout conocido pero falta un elemento obligatorio (antes StopIteration)
+            return {"segmento": {"sha_documento": documento.sha_documento, "paginas": segmento.paginas}, "layout": incidencia["layout"], "cabecera": {}, "albaranes": [], "movimientos": [], "impuestos": [], "vencimientos": [], "otros": [], "clasificacion_documental": {"tipo": "TIPO_NO_DEMOSTRADO", "mercancia_demostrada": False, "gasto_servicio_demostrado": False, "requiere_revision": True, "regla": "CONTENIDO_DOCUMENTAL_ALBARANES_Y_MOVIMIENTOS_V1"}, "controles_conciliacion": [], "incidencias": [incidencia]}
         return {"segmento": {"sha_documento": documento.sha_documento, "paginas": segmento.paginas}, "layout": None, "cabecera": {}, "albaranes": [], "movimientos": [], "impuestos": [], "vencimientos": [], "otros": [], "clasificacion_documental": {"tipo": "TIPO_NO_DEMOSTRADO", "mercancia_demostrada": False, "gasto_servicio_demostrado": False, "requiere_revision": True, "regla": "CONTENIDO_DOCUMENTAL_ALBARANES_Y_MOVIMIENTOS_V1"}, "controles_conciliacion": [], "incidencias": [{"codigo": "LAYOUT_DESCONOCIDO", "estado": "NO_APLICABLE", "bloqueante": True}]}
