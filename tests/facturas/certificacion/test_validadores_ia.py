@@ -1,0 +1,151 @@
+"""Validadores v2 de la lectura con IA: funciones puras, sin conectar (orden de Pio, 2026-11-29, noche).
+
+Lecturas sinteticas, sin datos de personas. El NIF de PIO sale de ``barrera_farmacia``; nunca se escribe aqui.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
+from src.facturas.certificacion import validadores_ia as v
+
+NIF_PIO = AUTORIDADES_DOCUMENTALES_FARMACIA["PIO"].nif
+
+
+def lectura(**cambios):
+    f = {"numero": "VN2605-0000001", "fecha": "10-06-2026", "emisor_cif": "F08173395", "destinatario_nif": NIF_PIO,
+         "tramos": [{"base": "100,00", "pct_iva": "21", "cuota_iva": "21,00", "pct_re": "5,2", "cuota_re": "5,20"}],
+         "total_factura": "126,20", "total_a_pagar": None, "vencimientos": [{"fecha": "10-07-2026", "importe": "126,20"}],
+         "dudas_lectura": [], "notas": []}
+    f.update(cambios)
+    return f
+
+
+def test_lectura_correcta_auto_ok():
+    r = v.validar_factura(lectura())
+    assert r["resultado"] == "AUTO_OK" and r["causas"] == [] and r["validadores"]["TEXTO"] == "NO_APLICA"
+
+
+def test_num_formatos_impresos():
+    assert v.num("1.234,56") == Decimal("1234.56") and v.num("1,234.56") == Decimal("1234.56")
+    assert v.num("10,03-") == Decimal("-10.03") and v.num("21%") == Decimal("21") and v.num("") is None
+
+
+def test_cuadre_por_tramo_con_tolerancia_por_linea():
+    ok = [{"base": "33,33", "pct_iva": "21", "cuota_iva": "7,01", "pct_re": None, "cuota_re": None}]  # 6,9993 -> 7,00
+    assert v.validar_tramos(ok)["TRAMO"] == "OK"
+    mal = [{"base": "33,33", "pct_iva": "21", "cuota_iva": "7,02", "pct_re": None, "cuota_re": None}]
+    assert v.validar_tramos(mal)["TRAMO"] == "DESCUADRE"
+
+
+def test_derivado_tipo_unico_legal():
+    t = [{"base": "100,00", "pct_iva": None, "cuota_iva": "10,00", "pct_re": None, "cuota_re": "1,40"}]
+    r = v.validar_tramos(t)
+    assert r["TRAMO"] == "OK" and r["RE_CORRESPONDE"] == "OK" and r["derivado_tipo"] == ["IVA:10", "RE:1.4"]
+    f = v.validar_factura(lectura(tramos=t, total_factura="111,40", vencimientos=[{"fecha": "10-07-2026", "importe": "111,40"}]))
+    assert f["resultado"] == "AUTO_OK" and "DERIVADO:TIPO" in f["procedencia"]
+
+
+def test_tipo_no_legal_no_se_deduce():
+    t = [{"base": "100,00", "pct_iva": None, "cuota_iva": "7,00", "pct_re": None, "cuota_re": None}]
+    assert v.validar_tramos(t)["TRAMO"] == "SIN_PCT_IVA"
+
+
+def test_re_que_no_corresponde_y_21_sin_re():
+    t = [{"base": "100,00", "pct_iva": "10", "cuota_iva": "10,00", "pct_re": "5,2", "cuota_re": "5,20"}]
+    assert v.validar_tramos(t)["RE_CORRESPONDE"] == "RE_NO_CORRESPONDE"
+    t = [{"base": "100,00", "pct_iva": "4", "cuota_iva": "4,00", "pct_re": "0,5", "cuota_re": "0,50"},
+         {"base": "10,00", "pct_iva": "21", "cuota_iva": "2,10", "pct_re": None, "cuota_re": None}]
+    assert v.validar_tramos(t)["RE_CORRESPONDE"] == "OK"
+    t[1] = {"base": "10,00", "pct_iva": "10", "cuota_iva": "1,00", "pct_re": None, "cuota_re": None}
+    assert v.validar_tramos(t)["RE_CORRESPONDE"] == "RE_FALTA"
+
+
+def test_suma_de_tramos_igual_al_total():
+    assert v.validar_factura(lectura(total_factura="126,21", vencimientos=[{"fecha": "10-07-2026", "importe": "126,21"}]))[
+        "validadores"]["SUMA_TRAMOS"] == "OK"  # 0,01 x 1 tramo
+    r = v.validar_factura(lectura(total_factura="126,30", vencimientos=[{"fecha": "10-07-2026", "importe": "126,30"}]))
+    assert r["causas"] == ["SUMA_TRAMOS:DESCUADRE"]
+    assert v.validar_suma_tramos(Decimal("100"), 80, Decimal("100.60")) == "DESCUADRE"  # tope 0,50
+
+
+def test_vencimientos_igual_al_total_o_r14():
+    assert v.validar_vencimientos(lectura()) == "OK"
+    r14 = lectura(vencimientos=[{"fecha": "10-07-2026", "importe": None}])
+    r = v.validar_factura(r14)
+    assert r["validadores"]["VENCIMIENTOS"] == "OK_R14" and "DERIVADO:R14" in r["procedencia"] and r["resultado"] == "AUTO_OK"
+    dos = lectura(vencimientos=[{"fecha": "10-07-2026", "importe": None}, {"fecha": "10-08-2026", "importe": None}])
+    assert v.validar_factura(dos)["causas"] == ["VENCIMIENTOS:IMPORTE_ILEGIBLE"]  # mas de uno sin importe: no certifica
+    assert v.validar_vencimientos(lectura(vencimientos=[])) == "AUSENTES"
+    assert v.validar_vencimientos(lectura(vencimientos=[{"fecha": "10-07-2026", "importe": "100,00"}])) == "DESCUADRE"
+
+
+def test_vencimientos_comunes_de_un_documento_con_varias_facturas():
+    a = lectura(numero="A1", total_factura="126,20", vencimientos=[{"fecha": "10-07-2026", "importe": "200,00"}])
+    b = lectura(numero="A2", total_factura="73,80", vencimientos=[{"fecha": "10-07-2026", "importe": "200,00"}],
+                tramos=[{"base": "60,00", "pct_iva": "21", "cuota_iva": "12,60", "pct_re": "5,2", "cuota_re": "1,20"}])
+    assert [r["validadores"]["VENCIMIENTOS"] for r in v.validar_documento([a, b])] == ["OK_R14", "OK_R14"]
+
+
+def _cf(**cambios):
+    base = {"numero": "CF26-000001", "emisor_cif": "F08173395",
+            "tramos": [{"base": "-213,73", "pct_iva": "0,00", "cuota_iva": "0,00", "pct_re": None, "cuota_re": None}],
+            "total_factura": "-173,12", "vencimientos": [{"fecha": "05-07-2026", "importe": "-173,12"}]}
+    return lectura(**{**base, **cambios})
+
+
+def test_retencion_cf_19_por_ciento_fuera_del_iva():
+    r = v.validar_factura(_cf(retencion_capital_social="40,61"))
+    assert r["validadores"]["RETENCION_CF"] == "OK" and r["validadores"]["SUMA_TRAMOS"] == "OK" and r["resultado"] == "AUTO_OK"
+
+
+def test_retencion_cf_mal_falla_cerrado():
+    # El total cuadra con la retencion transcrita, pero no es el 19 % de los intereses.
+    r = v.validar_factura(_cf(retencion_capital_social="40,70", total_factura="-173,03",
+                              vencimientos=[{"fecha": "05-07-2026", "importe": "-173,03"}]))
+    assert r["causas"] == ["RETENCION_CF:NO_ES_EL_19"]
+
+
+def test_retencion_cf_sin_transcribir_no_se_deduce():
+    r = v.validar_factura(_cf())
+    assert r["causas"] == ["SUMA_TRAMOS:DESCUADRE"] and "RETENCION_CF" not in r["validadores"]
+
+
+def test_retencion_fuera_de_una_cf_de_fedefarma_falla_cerrado():
+    r = v.validar_factura(_cf(retencion_capital_social="40,61", numero="VN26-000001"))
+    assert "RETENCION_CF:RETENCION_NO_ADMITIDA" in r["causas"]
+
+
+def test_destinatario_otra_titular_y_ausente_fallan_cerrado():
+    # La barrera solo conoce a PIO: cualquier otra titular sale como OTRO y falla cerrado.
+    assert v.validar_factura(lectura(destinatario_nif=None))["causas"] == ["DESTINATARIO:AUSENTE"]
+    assert v.validar_factura(lectura(destinatario_nif="B00000000"))["causas"] == ["DESTINATARIO:OTRO"]
+    r = v.validar_factura({**lectura(), "destinatario_clasificacion": "PIO"})
+    assert r["validadores"]["DESTINATARIO"] == "OK"
+
+
+def test_dudas_lectura_bloquean_y_notas_no():
+    assert v.validar_factura(lectura(dudas_lectura=["total"]))["causas"] == ["DUDAS_LECTURA:DUDAS_LECTURA"]
+    r = v.validar_factura(lectura(notas=["una nota"]))
+    assert r["resultado"] == "AUTO_OK" and r["notas"] == 1
+    viejo = {k: x for k, x in lectura().items() if k not in ("dudas_lectura", "notas")}
+    assert v.dudas_y_notas({**viejo, "dudas": ["el total es ilegible", "lleva sello"]}) == (["el total es ilegible"], ["lleva sello"])
+
+
+def test_campos_y_emisor():
+    assert v.validar_factura(lectura(numero=None))["validadores"]["CAMPOS"] == "FALLO"
+    assert v.validar_factura(lectura(emisor_cif="F08173396"))["validadores"]["EMISOR_CIF"] == "INVALIDO"
+    assert v.validar_factura(lectura(emisor_cif=None))["validadores"]["EMISOR_CIF"] == "AUSENTE"
+
+
+def test_texto_si_se_pasa():
+    assert v.validar_texto(lectura(), "FACTURA VN2605-0000001 DATA 10/06/2026") == "OK"
+    assert v.validar_texto(lectura(), "FACTURA VN2605-0000002 DATA 10/06/2026") == "NUMERO_NO_EN_TEXTO"
+    assert v.validar_texto(lectura(), "FACTURA VN2605-0000001 DATA 11/06/2026") == "FECHA_NO_EN_TEXTO"
+
+
+def test_funciones_puras_no_modifican_la_lectura():
+    f = lectura()
+    copia = {k: (list(x) if isinstance(x, list) else x) for k, x in f.items()}
+    v.validar_factura(f)
+    assert f == copia
