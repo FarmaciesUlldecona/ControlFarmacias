@@ -26,7 +26,7 @@ CATEGORIAS = ("IVA_0", "IVA_4", "IVA_10", "IVA_21")
 
 class AdaptadorFedefarma(AdaptadorBase):
     id = "fedefarma-local"
-    version = "1.3.0"
+    version = "1.3.1"
     capacidades = {
         "segmentacion": "SOPORTADO_MULTIFACTURA_DETERMINISTA",
         "cabecera": "SOPORTADO",
@@ -48,10 +48,12 @@ class AdaptadorFedefarma(AdaptadorBase):
             "paginacion_interna": texto.count("PAGINA 1 1") >= 3 or texto.count("PAGINA 1 - 1") >= 3,
             "texto_nativo": all(p.palabras for p in documento.paginas),
         }
+        # 1.3.1 (orden de Pio, 2026-11-29): la decena de mercancía sin «DETALL ABONAMENTS» y la factura suelta sin
+        # página de resumen también se reconocen. Las señales (y su puntuación) no cambian; solo la condición.
+        mercancia_sin_abonaments = "DATA ALBARA" in texto and "LIQUID FACTURA" in texto
         completas = (
             comprobaciones["identidad_legal"]
-            and comprobaciones["resumen_multidocumento"]
-            and (comprobaciones["layout_mercancia"] or comprobaciones["layout_servicios"])
+            and (comprobaciones["layout_mercancia"] or mercancia_sin_abonaments or comprobaciones["layout_servicios"])
             and comprobaciones["texto_nativo"]
         )
         indicios = comprobaciones["identidad_legal"] or comprobaciones["resumen_multidocumento"]
@@ -81,7 +83,7 @@ class AdaptadorFedefarma(AdaptadorBase):
             try:
                 if "DATA ALBARA" in normal and "LIQUID FACTURA" in normal:
                     salida.append(self._factura_mercancia(documento, pagina, segmento))
-                elif "ARTICLE DESCRIPCIO" in normal and "CONDICIONS DE COBRAMENT" in normal and len(paginas) == 1:
+                elif "ARTICLE DESCRIPCIO" in normal and "CONDICIONS DE COBRAMENT" in normal:  # 1.3.1: también en varias páginas
                     salida.append(self._factura_servicio(documento, pagina, segmento))
                 else:
                     salida.append(self._factura_layout_desconocido(documento.sha_documento, segmento, "LAYOUT_DESCONOCIDO"))
@@ -413,7 +415,9 @@ class AdaptadorFedefarma(AdaptadorBase):
         factura_linea = next(l for l in pagina.lineas if any(FACTURA_RE.fullmatch(p.texto) for p in l.palabras))
         numero = next(p for p in factura_linea.palabras if FACTURA_RE.fullmatch(p.texto))
         fechas = palabras_fecha(factura_linea)
-        fecha = fechas[0] if layout == "FEDEFARMA_MERCANCIA_RESUMEN_FISCAL" else fechas[1]
+        # 1.3.1: variante de servicio sin «DATA IMPRESIO» (dos fechas: factura y valor).
+        sin_impresion = layout == "FEDEFARMA_SERVICIO_LINEA" and self._servicio_sin_impresion(pagina)
+        fecha = fechas[0] if layout == "FEDEFARMA_MERCANCIA_RESUMEN_FISCAL" or sin_impresion else fechas[1]
         tipo_linea = next(
             l for l in pagina.lineas
             if any(normalizar_texto(p.texto) == "FACTURA" for p in l.palabras)
@@ -433,8 +437,14 @@ class AdaptadorFedefarma(AdaptadorBase):
         proveedor_nif = next(p for p in proveedor_linea.palabras if p.texto == "F-08-173395")
         proveedor_name = proveedor_linea.palabras[:3]
         proveedor_address = proveedor_linea.palabras[3:-2]
-        total_linea = self._linea(pagina, "LIQUID FACTURA") if layout == "FEDEFARMA_MERCANCIA_RESUMEN_FISCAL" else self._linea(pagina, "TOTAL FACTURA")
-        total_word, total = palabras_importe(total_linea)[-1]
+        if layout == "FEDEFARMA_MERCANCIA_RESUMEN_FISCAL":
+            total_linea = self._linea(pagina, "LIQUID FACTURA")
+            total_word, total = palabras_importe(total_linea)[-1]
+        else:
+            # 1.3.1: «TOTFACT» en la variante de dos páginas; el total es el primer importe de la línea (la variante sin
+            # fecha de impresión repite base y cuota detrás, con tres decimales).
+            total_linea = self._linea_opcional(pagina, "TOTAL FACTURA") or self._linea(pagina, "TOTFACT")
+            total_word, total = palabras_importe(total_linea)[0]
         moneda = None
         if layout == "FEDEFARMA_SERVICIO_LINEA":
             divisa_linea = next(l for l in pagina.lineas if "EUR" in [p.texto for p in l.palabras])
@@ -445,7 +455,7 @@ class AdaptadorFedefarma(AdaptadorBase):
         codigo_farmacia = self._valor_despues_etiqueta(pagina, "FARMACIA")
         ruta = self._valor_despues_etiqueta(pagina, "RUTA") or self._palabra_opcional(pagina, r"\d{6}")
         zona = self._palabra_opcional(pagina, r"REUS")
-        fecha_impresion = fechas[0] if layout == "FEDEFARMA_SERVICIO_LINEA" else None
+        fecha_impresion = fechas[0] if layout == "FEDEFARMA_SERVICIO_LINEA" and not sin_impresion else None
         return {
             "proveedor": {
                 "nombre": self.campo_documentado(documento, " ".join(p.texto for p in proveedor_name), proveedor_name, proveedor_linea, "cabecera", "proveedor_nombre", "RAZON_SOCIAL_PIE"),
@@ -738,6 +748,15 @@ class AdaptadorFedefarma(AdaptadorBase):
         linea = next(l for l in pagina.lineas if any(re.fullmatch(r"\d{4}\.\d{2}\.\d{5}", p.texto) for p in l.palabras))
         articulo = next(p for p in linea.palabras if re.fullmatch(r"\d{4}\.\d{2}\.\d{5}", p.texto))
         importes = palabras_importe(linea)
+        if len(importes) < 3 and self._servicio_sin_impresion(pagina):
+            # 1.3.1: variante sin fecha de impresión: «1 UNI 255,00 21,000 255,00» (cantidad entera y % con tres
+            # decimales). Cantidad = palabra antes de UNI; precio, % y neto, los tres importes de después.
+            flexibles = self._importes_flexibles(linea)
+            uni = next(i for i, p in enumerate(linea.palabras) if normalizar_texto(p.texto) == "UNI")
+            cantidad = linea.palabras[uni - 1]
+            if len(flexibles) != 3 or not re.fullmatch(r"\d+(?:,\d+)?", cantidad.texto):
+                raise ValueError("FEDEFARMA_SERVICIO_LINEA_NO_DEMOSTRABLE")
+            importes = [(cantidad, self._decimal(cantidad.texto)), *flexibles]
         descripcion = [p for p in linea.palabras if articulo.bbox.x1 < p.bbox.x0 < importes[0][0].bbox.x0]
         continuaciones = self.lineas_continuacion_columna(
             pagina.lineas, linea, x0=articulo.bbox.x1, x1=importes[0][0].bbox.x0, salto_maximo=12.0,
@@ -790,7 +809,9 @@ class AdaptadorFedefarma(AdaptadorBase):
             return self._impuestos_servicio_general(documento, pagina)
         linea = next(l for l in pagina.lineas if "NACIONAL ORDINARIO" in normalizar_texto(l.texto))
         importes = palabras_importe(linea)
-        sin_recargo = [p for p in linea.palabras if normalizar_texto(p.texto).strip("()") in {"SIN", "RECARGO"}]
+        if len(importes) < 3 and self._servicio_sin_impresion(pagina):  # 1.3.1: solo en esa variante
+            importes = self._importes_flexibles(linea)
+        sin_recargo =[p for p in linea.palabras if normalizar_texto(p.texto).strip("()") in {"SIN", "RECARGO"}]
         return [{
             "orden": 1,
             "categoria_base": self.campo_documentado(documento, "NACIONAL_ORDINARIO_SIN_RECARGO", linea.palabras[:-3], linea, "fiscalidad", "categoria_base", "DESCRIPCION_FISCAL"),
@@ -838,7 +859,10 @@ class AdaptadorFedefarma(AdaptadorBase):
         else:
             linea = next(l for l in pagina.lineas if "RECIBO DOMICILIADO BANCO" in normalizar_texto(l.texto))
         fecha = palabras_fecha(linea)[0]
-        importe, valor = palabras_importe(linea)[0]
+        importes = palabras_importe(linea)
+        if not importes and self._servicio_sin_impresion(pagina):  # 1.3.1: «308,550», solo en esa variante
+            importes = self._importes_flexibles(linea)
+        importe, valor = importes[0]
         medio = [p for p in linea.palabras if p.bbox.x1 < fecha.bbox.x0]
         return [{
             "orden": 1,
@@ -849,6 +873,8 @@ class AdaptadorFedefarma(AdaptadorBase):
 
     def _otros_servicio(self, documento, pagina):
         factura = next(l for l in pagina.lineas if any(FACTURA_RE.fullmatch(p.texto) for p in l.palabras))
+        if self._servicio_sin_impresion(pagina):
+            return self._otros_servicio_sin_impresion(documento, pagina, factura)
         comerciales = next(l for l in pagina.lineas if any(p.texto == "EUR" for p in l.palabras))
         fechas = palabras_fecha(factura)
         importes = [p for p in comerciales.palabras if re.fullmatch(r"-?\d+,\d{3}", p.texto)]
@@ -866,6 +892,32 @@ class AdaptadorFedefarma(AdaptadorBase):
         restantes = comerciales.palabras[comerciales.palabras.index(delegacion) + 1:]
         if restantes:
             salida[0]["estado_comercial"] = self.campo_documentado(documento, " ".join(p.texto for p in restantes), restantes, comerciales, "otros", "estado_comercial", "LITERAL_COMERCIAL_ADICIONAL")
+        salida.extend(self._aviso_scrap(documento, pagina))
+        return salida
+
+    def _otros_servicio_sin_impresion(self, documento, pagina, factura):
+        """1.3.1: condiciones comerciales de la variante sin fecha de impresión: la fila de la factura trae
+        «número fecha EUR PORTS fecha_valor» y los descuentos van en la fila bajo «DESCOMPTE P.INMEDIAT»."""
+        fechas = palabras_fecha(factura)
+        cabecera_descuentos = self._linea(pagina, "DESCOMPTE P.INMEDIAT")
+        comerciales = next(l for l in pagina.lineas if l.orden > cabecera_descuentos.orden
+                           and len([p for p in l.palabras if re.fullmatch(r"-?\d+,\d{3}", p.texto)]) == 2)
+        importes = [p for p in comerciales.palabras if re.fullmatch(r"-?\d+,\d{3}", p.texto)]
+        restantes = comerciales.palabras[comerciales.palabras.index(importes[-1]) + 1:]
+        if not restantes:
+            raise ValueError("FEDEFARMA_DELEGACION_NO_DEMOSTRABLE")
+        delegacion = restantes[0]
+        ports = [p for p in factura.palabras if fechas[0].bbox.x1 < p.bbox.x0 < fechas[-1].bbox.x0 and p.texto != "EUR"]
+        salida = [{
+            "tipo": "CONDICIONES_COMERCIALES_SERVICIO",
+            "descuento_pago_inmediato": self.campo_documentado(documento, self._decimal(importes[0].texto), [importes[0]], comerciales, "otros", "descuento_pago_inmediato", "VALOR_BAJO_DESCUENTO_P_INMEDIATO"),
+            "descuento_general": self.campo_documentado(documento, self._decimal(importes[1].texto), [importes[1]], comerciales, "otros", "descuento_general", "VALOR_BAJO_DESCUENTO_GENERAL"),
+            "portes": self.campo_documentado(documento, " ".join(p.texto for p in ports), ports, factura, "otros", "portes", "VALOR_BAJO_PORTS"),
+            "fecha_valor": self.campo_documentado(documento, fecha_iso(fechas[-1].texto), [fechas[-1]], factura, "otros", "fecha_valor", "VALOR_BAJO_DATA_VALOR", literal=fechas[-1].texto),
+            "delegacion": self.campo_documentado(documento, delegacion.texto, [delegacion], comerciales, "otros", "delegacion", "VALOR_BAJO_DELEGACIO"),
+        }]
+        if restantes[1:]:
+            salida[0]["estado_comercial"] = self.campo_documentado(documento, " ".join(p.texto for p in restantes[1:]), restantes[1:], comerciales, "otros", "estado_comercial", "LITERAL_COMERCIAL_ADICIONAL")
         salida.extend(self._aviso_scrap(documento, pagina))
         return salida
 
@@ -962,6 +1014,8 @@ class AdaptadorFedefarma(AdaptadorBase):
             )
         fiscal = next(l for l in pagina.lineas if "NACIONAL ORDINARIO" in normalizar_texto(l.texto))
         vals = palabras_importe(fiscal)
+        if len(vals) < 3 and self._servicio_sin_impresion(pagina):  # 1.3.1: solo en esa variante
+            vals = self._importes_flexibles(fiscal)
         return (
             self.campo_documentado(documento, vals[0][1], [vals[0][0]], fiscal, "fiscalidad", "base_total", "BASE_IMPONIBLE_IMPRESA"),
             self.campo_documentado(documento, vals[2][1], [vals[2][0]], fiscal, "fiscalidad", "iva_total", "CUOTA_IVA_IMPRESA"),
@@ -1008,6 +1062,23 @@ class AdaptadorFedefarma(AdaptadorBase):
     def _linea(pagina, inicio):
         objetivo = normalizar_texto(inicio)
         return next(l for l in pagina.lineas if normalizar_texto(l.texto).startswith(objetivo))
+
+    @staticmethod
+    def _servicio_sin_impresion(pagina) -> bool:
+        """1.3.1: la cabecera de la factura de servicio no trae «DATA IMPRESIO» (variante de dos fechas)."""
+        cabecera = next((l for l in pagina.lineas if normalizar_texto(l.texto).startswith("FACTURA DATA")), None)
+        return cabecera is not None and "DATA IMPRESIO" not in normalizar_texto(cabecera.texto)
+
+    @staticmethod
+    def _importes_flexibles(linea):
+        """1.3.1: importes con dos o tres decimales («255,000», «308,550»), solo para la variante sin fecha de impresión.
+        Se lee el valor tal como está impreso; el literal se conserva."""
+        salida = []
+        for palabra in linea.palabras:
+            texto = palabra.texto.strip()
+            if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})*,\d{2,3}|-?\d+,\d{2,3}", texto):
+                salida.append((palabra, float(texto.replace(".", "").replace(",", "."))))
+        return salida
 
     @staticmethod
     def _linea_opcional(pagina, inicio):

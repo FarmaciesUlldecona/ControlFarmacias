@@ -77,11 +77,11 @@ Pio añadió Fedefarma el 29/11 por la tarde.
 | Aspecto | Alliance (`adaptar_resultado_local`) | Genérico (propuesta) |
 |---|---|---|
 | Completitud de la factura | Paginación «n de m» del segmento | La del lector: `completitud_documental` por `adapter_id` y sin incidencias bloqueantes en el segmento |
-| Tipo de documento | `FACTURA_DUPLICADO` por la marca DUPLICADO | Tabla cerrada por lector del literal al tipo: FACTURA, ABONO, FACTURA_RECTIFICATIVA. Sin entrada en la tabla, `null` y el contrato falla (D1) |
-| Importe del vencimiento | R14 cuando la hoja no lo imprime | Solo LITERAL. R14 no se aplica. Las reglas derivadas, en lista cerrada por lector (vacía al empezar) |
+| Tipo de documento | `FACTURA_DUPLICADO` por la marca DUPLICADO | **D1, decidida por Pio:** por el signo del total impreso; positivo, FACTURA; negativo, ABONO. Casos fijados: el «Resumen de Suministros» de Cofares es FACTURA; la rectificativa positiva de condiciones, FACTURA de cargos; las CF de Fedefarma, ABONO. Sin total impreso, `null` y el contrato falla |
+| Importe del vencimiento | R14 cuando la hoja no lo imprime | **R14 sí se aplica, como en Alliance** (decisión de Pio, 2026-11-29): con **un solo vencimiento sin importe impreso**, el importe es el total de la factura, con procedencia `DERIVADO:R14` en la evidencia. El contrato lo trata como hoy en Alliance: `NO_APLICA (DERIVADO R14)`, fuera de los cuadres. Con más de un vencimiento sin importe no se deriva nada y la factura no certifica sus vencimientos (`NO_CERTIFICADO`). Cualquier otra regla derivada necesita una decisión de Pio |
 | Movimientos | Operaciones económicas más los no ligados por relación inequívoca | Todos los movimientos del lector, en su orden, sin relaciones documentales |
-| Sentido de albaranes y movimientos | Del lector (decisiones de Pio de Alliance) | Del lector o de una tabla cerrada por lector de decisiones de Pio. **Sin decisión, `null`**, y el contrato da `TOTAL_DOCUMENTAL_NO_EVALUABLE` (D2) |
-| `requiere_conciliacion_albaranes` | Siempre `True` | `True` si la factura tiene albaranes; `False` en las facturas de servicio sin albaranes (Fedefarma SI y VN26, Suavinex sin albarán) (D3) |
+| Sentido de albaranes y movimientos | Del lector (decisiones de Pio de Alliance) | **D2, decidida por Pio:** según el signo impreso. CARGO: albaranes, cargos de servicio y retención. ABONO: devoluciones (TOTAL DEVOLUCIONES, EX.DEVOL, abonaments), bonificaciones e intereses. Un concepto fuera de esas listas queda en `null` y el contrato da `TOTAL_DOCUMENTAL_NO_EVALUABLE`. El control del total documental verifica el resultado |
+| `requiere_conciliacion_albaranes` | Siempre `True` | `True` si la factura tiene albaranes. **D3, decidida por Pio:** las facturas de servicio sin albaranes van sin conciliación, en el estado «sin albarán, no aplica» con su motivo y a la lista mensual para Pio |
 | `naturaleza_principal` | MERCANCIA o MIXTA | MERCANCIA, SERVICIO o MIXTA, según el layout del lector |
 | Resumen multidocumento | No aplica | Fedefarma: el resumen va a `metadata_tecnica` y sus conciliaciones (resumen, pagos y compte financer) van como validaciones del documento |
 
