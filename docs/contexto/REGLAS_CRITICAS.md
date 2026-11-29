@@ -170,6 +170,20 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   - cada proveedor sin lector tendrá un lector determinista, escrito a partir de facturas reales, como
     `alliance-local`;
   - **nunca IA leyendo facturas por la noche**;
+  - **lector genérico con IA (DECISIÓN DE PIO, 2026-11-29: «Medición v2 aceptada: se construye el lector con IA»;
+    diseño `PROPUESTA` en `pruebas/auditoria_generico/DISENO.md`, sin implementar):**
+    - funciona por niveles: el proveedor con lector usa su lector; el que no tiene lector va a la IA en staging, de
+      día y sin autoridad en producción; con K facturas confirmadas, Claude Code escribe su lector;
+    - un % de IVA o de RE no impreso se acepta deducido de cuota/base si da un tipo legal (IVA 4/10/21; RE
+      0,5/1,4/5,2) dentro de la tolerancia por línea, con procedencia `DERIVADO:TIPO`. Se admite el 21 % sin RE. Sin
+      regla especial para las columnas de HEFAME;
+    - esquema con `dudas_lectura` (bloquean) y `notas` (no bloquean);
+    - número de factura tal como está impreso. El sufijo `-NVE` solo se quita para cruzar con Fedicom;
+    - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
+      contrato: si el lector reconoce el formato con puntuación única, el CIF sale del maestro (DECISIÓN DE PIO,
+      2026-11-29; implantación el lunes, sin implementar);
+    - la promoción automática a producción de las AUTO_OK de la IA **no está aprobada**. Exige una decisión expresa
+      de Pio y su registro aquí antes de implementarla;
   - **Paso 0 aprobado**, con este estado:
     - **verificador de literalidad independiente del lector: IMPLEMENTADO en local** (Paso 0a, debajo), sin enchufar
       a la noche ni a la persistencia;
