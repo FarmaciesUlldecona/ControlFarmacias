@@ -182,8 +182,23 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
       contrato: si el lector reconoce el formato con puntuación única, el CIF sale del maestro (DECISIÓN DE PIO,
       2026-11-29; implantación el lunes, sin implementar);
-    - la promoción automática a producción de las AUTO_OK de la IA **no está aprobada**. Exige una decisión expresa
-      de Pio y su registro aquí antes de implementarla;
+    - **parámetros de arranque y ejecución (DECISIÓN DE PIO, 2026-11-29, tarde; DISENO §3, §4 y §10):**
+      - **N = 5:** Pio confirma las 5 primeras facturas de cada proveedor nuevo, aunque salgan AUTO_OK. Tienen que
+        venir de al menos 2 PDF. El contador vuelve a 0 si Pio corrige un campo o si cambia la plantilla;
+      - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
+        lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
+      - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y
+        una puerta horaria de 08:00 a 19:30. Nunca con la noche `EN_CURSO`. Se lanza con `claude -p`, sin API: con
+        una credencial de API en el entorno, aborta. La tarea programada la crea Pio;
+      - **staging en local durante la sombra.** La tabla `cf_lecturas_ia` va en la **migración 44**, después de la 43
+        («Actualizar ahora»), con preflight y la confirmación de Pio;
+      - **la promoción automática a producción de las AUTO_OK NO está aprobada.** Se decide tras **dos semanas de
+        sombra con 0 AUTO_OK falsos**, con una decisión expresa de Pio registrada aquí. Hasta entonces, todo pasa a
+        producción solo con la confirmación de Pio;
+      - **las facturas de otra titular** (destinatario que no es PIO) **fallan cerradas** y van a una lista para Pio;
+        nunca se persisten como PIO;
+      - **retención de Fedefarma CF** («Retenciones intereses capital socios»): **PENDIENTE** del concepto que diga
+        Pio. Hasta entonces, esas facturas van a REVISION;
   - **Paso 0 aprobado**, con este estado:
     - **verificador de literalidad independiente del lector: IMPLEMENTADO en local** (Paso 0a, debajo), sin enchufar
       a la noche ni a la persistencia;

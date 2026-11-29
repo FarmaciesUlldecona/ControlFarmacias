@@ -294,15 +294,18 @@ Son los de `scripts/validar_lecturas_v2.py`, llevados a `src/` con tests:
 | Datos de clientes en logs o en el repositorio | Imágenes temporales que se borran. JSON sin NIF. Revisor de reglas. |
 | Cambio de modelo o de prompt | Versión en cada lectura. Muestra fija del banco antes de aceptar. |
 
-## 10. Decisiones para Pio
+## 10. Decisiones de Pio (2026-11-29, tarde; registradas en REGLAS_CRITICAS)
 
-1. N = 5, con reinicio al corregir o al cambiar la plantilla, y K = 12, con 3 meses y todas las variantes.
-2. Horario: de lunes a viernes a las 10:30, más una pasada opcional a las 16:00, con la puerta de 08:00 a 19:30 y 20
-   PDF o 120 páginas por pasada.
-3. Staging en la tabla `cf_lecturas_ia` (migración 44) o, hasta entonces, local.
-4. Promoción automática de las AUTO_OK después del arranque, o siempre con confirmación.
-5. La línea de retenciones de Fedefarma CF (concepto y signo).
-6. Qué hacer con las facturas de otra titular (10 PDF, en la lista del informe §A).
+1. **N = 5**, con reinicio al corregir o al cambiar la plantilla, y **K = 12**, con 3 meses y todas las variantes:
+   aprobado.
+2. **Horario:** de lunes a viernes, **a las 10:30 y a las 16:00**, con la puerta de 08:00 a 19:30 y **20 PDF o 120
+   páginas** por pasada: aprobado.
+3. **Staging en local durante la sombra.** La tabla `cf_lecturas_ia` va en la **migración 44**, después de la 43.
+4. **La promoción automática de las AUTO_OK no está aprobada.** Se decide tras **dos semanas de sombra con 0 AUTO_OK
+   falsos**. Hasta entonces, todo pasa a producción con la confirmación de Pio.
+5. **Retención de Fedefarma CF:** pendiente del concepto que diga Pio. La comparación con Fedicom confirma que
+   Fedicom la registra como un tramo al −19 % (`INFORME_MEDICION.md` §A).
+6. **Facturas de otra titular:** fallan cerradas y van a una lista para Pio.
 
 ## 11. Orden de trabajo propuesto (cada paso con su commit y su orden)
 
