@@ -247,19 +247,15 @@ def test_destinatario_que_no_es_pio_falla_cerrado(destinatario, estado):
 
 
 def test_5450053097_de_otra_cuenta_sale_rechazada():
-    """El destinatario de la 5450053097, tal como lo lee cofares-local, con la conversion mecanica de campo()."""
-    import hashlib
-    from pathlib import Path
+    """El destinatario de la 5450053097, tal como lo lee cofares-local, con la conversion mecanica de campo(). Es de
+    RITA (se movio el 29/11 a FACTURES RITA): para PIO sale rechazada. Se salta solo si falta el espejo entero."""
+    from espejo_local import pdf_por_sha
 
     from src.facturas.motor_local.adaptadores.cofares import AdaptadorCofares
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
     from src.facturas.motor_local.servicio import MotorDocumentoLocal
 
-    espejo = Path(r"C:\GoogleDrive\FACTURES PIO")
-    pdf = next((p for p in sorted(espejo.rglob("*.pdf")) if espejo.exists()
-                and hashlib.sha256(p.read_bytes()).hexdigest().startswith("f4a047a2a3a0")), None)
-    if pdf is None:
-        pytest.skip("espejo local de Cofares no disponible")
+    pdf = pdf_por_sha("f4a047a2a3a0")
     local = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdf)
     cabecera = local.facturas[0]["cabecera"]
     assert cabecera["numero_factura"]["valor"] == "5450053097"

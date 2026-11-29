@@ -1,16 +1,16 @@
 """suavinex-local 1.1.0 (FACTURAS-0, fábrica de lectores): registrado en sombra en lugar de suavinex-historico-local
 (retirado), sin autoridad productiva; recoge la «Su Referencia: O-…» de cada albarán (DECISIÓN DE PIO, 2026-11-28).
 
-Usa PDF reales del espejo local si están (se saltan si no) y el PDF de pruebas del repositorio; la verdad está escrita a
-mano desde el PDF.
+Usa PDF reales del espejo local (espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla) y el PDF
+de pruebas del repositorio; la verdad está escrita a mano desde el PDF.
 """
 from __future__ import annotations
 
-import hashlib
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from espejo_local import pdf_por_sha
 
 from src.facturas.completitud_documental import COBERTURA_ADAPTADORES
 from src.facturas.motor_local.adaptadores import historicos_gold1
@@ -24,7 +24,6 @@ from src.facturas.motor_local.geometria.lineas import agrupar_por_linea
 from src.facturas.motor_local.modelos import PalabraLocal, RegionLocal
 from src.facturas.motor_local.servicio import MotorDocumentoLocal
 
-ESPEJO = Path(r"C:\GoogleDrive\FACTURES PIO")
 PDF_REPO = Path(__file__).resolve().parents[3] / "pruebas/facturas/documentos/SUAVINEX VTO 15.8.26 PIO.pdf"
 # Verdad escrita a mano (verdad_conocida.json de estrategia_facturas\suavinex), por prefijo del SHA del PDF.
 FACTURA_1P = ("f8ccbf1971", "JULIOL 26", [("FACTURA", "0702638508", "2026-06-19", "531.26", "139.19", "670.45",
@@ -33,17 +32,9 @@ ABONO_1P = ("3f5d0257fe", "JULIOL 26", [("ABONO", "0772601174", "2026-05-20", "-
 MULTI = ("06e97d0707", "ABRIL 26", None)
 
 
-def _pdf(prefijo: str, carpeta: str) -> Path | None:
-    raiz = ESPEJO / carpeta
-    if not raiz.exists():
-        return None
-    return next((p for p in raiz.rglob("*.pdf") if hashlib.sha256(p.read_bytes()).hexdigest().startswith(prefijo)), None)
-
-
-def _facturas(prefijo, carpeta):
-    pdf = _pdf(prefijo, carpeta)
-    if pdf is None:
-        pytest.skip("espejo local de Suavinex no disponible")
+def _facturas(prefijo, _carpeta):
+    # La carpeta del caso solo es informativa: el PDF se busca por sha en FACTURES PIO y FACTURES RITA (espejo_local).
+    pdf = pdf_por_sha(prefijo)
     documento = BackendPdfium().cargar_pdf(pdf)
     adaptador = AdaptadorSuavinex()
     assert adaptador.reconocer(documento).estado == "RECONOCIDO"

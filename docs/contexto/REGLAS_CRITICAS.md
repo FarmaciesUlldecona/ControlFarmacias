@@ -199,7 +199,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - `DESTINATARIO_NO_ES_PIO` (1.1.0, orden de Pio del 2026-11-29): el destinatario, resuelto con la regla de la
         barrera de farmacia (NIF con evidencia y, sin NIF, el nombre), tiene que ser PIO; otra farmacia,
         contradictorio o no demostrable falla. El informe no copia el NIF ni el nombre observados. La
-        5450053097 de Cofares (otra cuenta de cliente) sale rechazada;
+        5450053097 de Cofares (otra cuenta de cliente: es de RITA, movida en Drive el 29/11) sale rechazada;
     - **modo** `cf_configuracion.contrato_minimo` (42), que nace `APAGADO`:
       - `APAGADO`: no se evalúa;
       - `SOMBRA`: se evalúa y va solo al informe de la noche, sin bloquear ni cambiar el payload;
@@ -262,10 +262,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       Total Bases = bases del SUBTOTAL + cargos presentes): `COFARES_LINEAS_AUSENTES_VALOR_CERO`; si no cuadra,
       `COFARES_LINEAS_AUSENTES_SIN_CUADRE`, bloqueante. Un elemento obligatorio ausente da
       `COFARES_ELEMENTO_OBLIGATORIO_AUSENTE`, bloqueante, en lugar del `StopIteration`. Repetición 2.1.0 → 2.2.0 sobre
-      los 23 PDF de Cofares: solo cambian los 9 que la 2.1.0 no leía. La 5450053097, de otra cuenta de cliente, se lee
-      pero la barrera de farmacia la rechaza (`FARMACIA_DOCUMENTO_NO_DEMOSTRABLE`). El contrato y la literalidad no
-      se evalúan en Cofares: el normalizador multifactura solo está certificado para `alliance-local`
-      (`ADAPTADOR_MULTIFACTURA_NO_CERTIFICADO`);
+      los 23 PDF de Cofares: solo cambian los 9 que la 2.1.0 no leía. La 5450053097, de otra cuenta de cliente (es
+      de RITA; movida en Drive el 29/11), se lee pero la barrera de farmacia la rechaza
+      (`FARMACIA_DOCUMENTO_NO_DEMOSTRABLE`). El contrato y la literalidad no se evalúan en Cofares: el normalizador
+      multifactura solo está certificado para `alliance-local` (`ADAPTADOR_MULTIFACTURA_NO_CERTIFICADO`);
     - **`hefame-local` 1.3.0 registrado en sombra**, como Suavinex: el puente lo compara sin errores, sin autoridad,
       y el maestro lo marca `SOMBRA`;
   - orden de lectores: HEFAME y después Cofares, Suavinex, Fedefarma, Dermofarm, Pierre Fabre, Kenvue y Ecoceutics;

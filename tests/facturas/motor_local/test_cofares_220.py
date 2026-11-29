@@ -3,16 +3,16 @@
 - En COFARES_SUMINISTROS_V1, TOTAL DEVOLUCIONES y los cargos de servicio son opcionales y una linea ausente solo vale
   0 si la factura cuadra sin ella (si no, incidencia bloqueante COFARES_LINEAS_AUSENTES_SIN_CUADRE).
 - Un elemento obligatorio ausente da el codigo propio COFARES_ELEMENTO_OBLIGATORIO_AUSENTE, nunca StopIteration.
-- Con el espejo local (se salta si no esta): 5450054436 se lee completa con COFARES_LINEAS_AUSENTES_VALOR_CERO y
-  5450053097 (otra cuenta de cliente) se lee, pero la barrera de farmacia la rechaza antes de persistir.
+- Con el espejo local (espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla):
+  5450054436 se lee completa con COFARES_LINEAS_AUSENTES_VALOR_CERO; 5450053097 (de RITA: se movio el 29/11 a FACTURES
+  RITA) se lee, pero la barrera de farmacia la rechaza para PIO antes de persistir. Cada una con su preparacion.
 """
 from __future__ import annotations
 
-import hashlib
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from espejo_local import pdf_por_sha
 
 from src.facturas.barrera_farmacia import ErrorFarmaciaDocumental, validar_farmacia_antes_de_persistir
 from src.facturas.motor_local.adaptadores import cofares as cof
@@ -20,7 +20,6 @@ from src.facturas.motor_local.adaptadores.cofares import AdaptadorCofares, Eleme
 from src.facturas.motor_local.autoridad import COFARES_LOCAL_AUTHORITY
 from src.facturas.motor_local.servicio import MotorDocumentoLocal
 
-ESPEJO = Path(r"C:\GoogleDrive\FACTURES PIO")
 SHA_54436 = "95537bfba215"
 SHA_53097 = "f4a047a2a3a0"
 
@@ -75,15 +74,6 @@ def test_ausentes_valen_cero_solo_si_cuadra():
     assert nada["cuadra"] is False and nada["motivo"] == "NO_EVALUABLE"
 
 
-def _pdf(prefijo):
-    if not ESPEJO.exists():
-        return None
-    for pdf in sorted(p for p in ESPEJO.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"):
-        if hashlib.sha256(pdf.read_bytes()).hexdigest().startswith(prefijo):
-            return pdf
-    return None
-
-
 def _destinatario(factura):
     dest = factura["cabecera"]["destinatario"]
     return {"destinatario": {k: {"valor": x["valor"], "evidencia": [{"pagina": e.pagina, "literal": e.literal}
@@ -92,17 +82,19 @@ def _destinatario(factura):
 
 
 @pytest.fixture(scope="module")
-def pdfs():
-    encontrados = {"54436": _pdf(SHA_54436), "53097": _pdf(SHA_53097)}
-    if None in encontrados.values():
-        pytest.skip("espejo local de Cofares no disponible")
-    return encontrados
+def pdf_54436():
+    return pdf_por_sha(SHA_54436)
 
 
-def test_5450054436_se_lee_completa_con_las_lineas_ausentes_a_cero(pdfs):
+@pytest.fixture(scope="module")
+def pdf_53097():
+    return pdf_por_sha(SHA_53097)
+
+
+def test_5450054436_se_lee_completa_con_las_lineas_ausentes_a_cero(pdf_54436):
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
 
-    r = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdfs["54436"])
+    r = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdf_54436)
     assert r.documento["layout"] == "cofares-local" and r.documento_completo_demostrado is True
     factura = r.facturas[0]
     assert factura["cabecera"]["numero_factura"]["valor"] == "5450054436"
@@ -114,10 +106,10 @@ def test_5450054436_se_lee_completa_con_las_lineas_ausentes_a_cero(pdfs):
     assert validar_farmacia_antes_de_persistir("PIO", {"facturas": [_destinatario(factura)]}) == "CONSISTENTE"
 
 
-def test_5450053097_otra_cuenta_sigue_fallando_cerrada(pdfs):
+def test_5450053097_otra_cuenta_sigue_fallando_cerrada(pdf_53097):
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
 
-    r = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdfs["53097"])
+    r = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdf_53097)
     factura = r.facturas[0]
     assert factura["cabecera"]["numero_factura"]["valor"] == "5450053097"
     with pytest.raises(ErrorFarmaciaDocumental, match="FARMACIA_DOCUMENTO_NO_DEMOSTRABLE"):

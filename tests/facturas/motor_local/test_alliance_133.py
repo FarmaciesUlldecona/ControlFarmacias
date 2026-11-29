@@ -5,17 +5,17 @@ linea version contra version (certificacion/repeticion.py).
   de autoridad sigue en 1.3.2.
 - PACTO COMERCIAL = CARGO solo si es positivo y RAPPEL MENSUAL = ABONO solo si es negativo.
 - En el PDF Alliance del 2AP (sin esos conceptos) la 1.3.3 da la misma salida que la 1.3.2, salvo la version.
-- Con el espejo local (se salta si no esta): 08005254 (PACTO COMERCIAL) y 08013786 (RAPPEL MENSUAL) pasan el contrato
+- Con el espejo local (espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla): 08005254 (PACTO COMERCIAL) y 08013786 (RAPPEL MENSUAL) pasan el contrato
   y solo cambian esos movimientos y la numeracion de los posteriores.
 """
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 from pathlib import Path
 
 import pytest
+from espejo_local import pdf_por_sha
 
 from src.facturas.certificacion import contrato as c
 from src.facturas.certificacion import repeticion as rep
@@ -28,7 +28,6 @@ from src.facturas.runtime_supabase.multifactura import adaptar_resultado_local
 
 ROOT = Path(__file__).resolve().parents[3]
 PDF_2AP = ROOT / "pruebas/facturas/documentos/fixtures_2ap/alliance_apto_multifactura.pdf"
-ESPEJO = Path(r"C:\GoogleDrive\FACTURES PIO")
 
 
 def test_fuera_del_registro_y_sin_autoridad():
@@ -84,10 +83,7 @@ def test_repeticion_empareja_filas_por_identidad_y_no_por_posicion():
 
 
 def _pdf(prefijo):
-    if not ESPEJO.exists():
-        pytest.skip("espejo local de PDF no disponible")
-    return next((p for p in sorted(ESPEJO.rglob("*.pdf"))
-                 if hashlib.sha256(p.read_bytes()).hexdigest().startswith(prefijo)), None) or pytest.skip("PDF ausente")
+    return pdf_por_sha(prefijo)
 
 
 @pytest.mark.parametrize("prefijo, factura, concepto, sentido, importe", [

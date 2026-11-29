@@ -1,7 +1,7 @@
 """Contrato minimo sobre el banco Alliance 1.3.2 (FACTURAS-0, Paso 0b; orden de Pio del 2026-11-28: «no romper
 Alliance: banco de 94 documentos con la lista cerrada de rechazos esperados; 08005254 debe fallar por el PACTO
-COMERCIAL»). Cadena oficial en memoria (motor local + puente multifactura), sin red. Usa el espejo local de PDF; se
-salta si no esta. Evidencia: C:\\ControlFarmacias\\estrategia_facturas\\contrato_42\\ (SHA256SUMS.txt).
+COMERCIAL»). Cadena oficial en memoria (motor local + puente multifactura), sin red. Usa el espejo local de PDF
+(FACTURES PIO); se salta solo si falta el espejo entero (espejo_local). Evidencia: C:\\ControlFarmacias\\estrategia_facturas\\contrato_42\\ (SHA256SUMS.txt).
 
 Las 11 facturas que el contrato rechaza son todas TOTAL_DOCUMENTAL_NO_EXPLICADO, con causa documental explicada (el
 residuo, tras sumar lo que falta, es de 0,12 o menos):
@@ -14,11 +14,11 @@ from __future__ import annotations
 import collections
 import hashlib
 import json
-from pathlib import Path
 
 import pytest
+from espejo_local import ESPEJO_PIO, exigir_espejo
 
-ESPEJO = Path(r"C:\GoogleDrive\FACTURES PIO")
+ESPEJO = ESPEJO_PIO  # el banco es de PIO: solo FACTURES PIO
 PACTO = "PACTO_COMERCIAL_SOLO_EN_EL_RESUMEN"
 RAPPEL = "RAPPEL_MENSUAL_SOLO_EN_EL_RESUMEN"
 NO_PROMOVIDAS = "FILAS_NO_PROMOVIDAS_TIPO_PEDIDO_NO_CERTIFICADO"
@@ -39,8 +39,7 @@ RECHAZOS_ESPERADOS = {
 
 @pytest.fixture(scope="module")
 def banco():
-    if not ESPEJO.exists():
-        pytest.skip("espejo local de PDF no disponible")
+    exigir_espejo()  # sin espejo, salta; con el espejo presente, un PDF que falte hace fallar los recuentos
     import pypdfium2 as pdfium
 
     from src.facturas.certificacion import contrato as c
