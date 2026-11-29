@@ -69,7 +69,7 @@ def test_registro_local_contiene_cofares_hefame_fedefarma_y_alliance():
         ("cofares-local", "2.2.0"),  # 2.2.0: lineas opcionales y codigo propio (Pio, 2026-11-29)
         ("hefame-local", "1.3.0"),
         ("hplus-consumo-local", "1.0.0"),
-        ("fedefarma-local", "1.2.0"),
+        ("fedefarma-local", "1.3.0"),  # 1.3.0: dos paginas, lineas opcionales, -NVE, serie CF y retencion (Pio, 2026-11-29)
         ("alliance-local", "1.3.2"),  # 2AZ: R10, D8 y R14; 1.3.1: R10 + "ENCARGO" (Pio, 2026-11-14); 1.3.2: ABONOS CLUBS
         ("ecoceutics-local", "1.1.0"),
         ("eports-local", "1.1.0"),

@@ -68,7 +68,9 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
     if adapter_id == "cofares-local":
         return estructura_valida and len(documento.paginas) == 1
     if adapter_id == "fedefarma-local":
-        return estructura_valida and all(s.paginas[0] == s.paginas[-1] for s in segmentos)
+        # fedefarma-local 1.3.0: admite facturas de mercancía en varias páginas (mismo número de factura impreso en
+        # todas); si no lo demuestra, la factura sale sin layout y la estructura no es válida.
+        return estructura_valida
     if adapter_id == "logista-pharma-local":
         return estructura_valida and len(documento.paginas) == 1
     return False
