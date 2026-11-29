@@ -46,7 +46,7 @@ def test_listas_de_la_decision_d5():
     from src.facturas.certificacion.contrato import CODIGOS_FALLO
 
     assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO
-    assert len(CODIGOS_FALLO) == 8
+    assert len(CODIGOS_FALLO) == 9  # contrato 1.1.0: DESTINATARIO_NO_ES_PIO (orden de Pio del 2026-11-29)
     assert cf.MOTIVOS_ALMACENAMIENTO == frozenset(LISTA_C)
     assert len(LISTA_A) == 15 and len(LISTA_B) == 2 and len(LISTA_C) == 6
     assert not cf.MOTIVOS_DEFECTO_DOCUMENTO & cf.MOTIVOS_ALMACENAMIENTO

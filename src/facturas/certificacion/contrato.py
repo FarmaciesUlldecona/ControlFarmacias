@@ -3,7 +3,7 @@ del 2026-11-28).
 
 Comprobador independiente del lector: no importa nada de ``motor_local/adaptadores``; solo lee la salida normalizada
 (el documento que se va a persistir). Se ejecuta despues de los validadores actuales y antes de la RPC de persistencia.
-Cinco controles por factura; cada uno da un codigo de fallo que lleva el documento a ``REVISION`` (clase
+Seis controles por factura; cada uno da un codigo de fallo que lleva el documento a ``REVISION`` (clase
 ``DEFECTO_DOCUMENTO`` de la 37) cuando el contrato es ``BLOQUEANTE``:
 
 1. ``CIF_EMISOR_NO_CERTIFICADO``: el CIF del emisor (``proveedor.nif``) tiene formato de CIF valido, aparece en su
@@ -17,6 +17,9 @@ Cinco controles por factura; cada uno da un codigo de fallo que lleva el documen
 4. ``CUADRE_FISCAL``: ningun ``CUADRE_TOTAL`` ni ``TRAMO_*`` en ``FALLO`` (tolerancia de siempre, 0,01).
 5. ``TOTAL_DOCUMENTAL_NO_EXPLICADO`` / ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: albaranes (``importe_total``) + movimientos
    (``importe``), con signo por sentido, = total, con tolerancia ``min(0,01 x filas; 0,50)`` (F0-8).
+6. ``DESTINATARIO_NO_ES_PIO`` (1.1.0, orden de Pio del 2026-11-29): el destinatario se resuelve con la misma regla
+   que la barrera de farmacia (``barrera_farmacia.resolver_farmacia_documental``: NIF con evidencia y, sin NIF, el
+   nombre) y tiene que ser PIO; cualquier otro resultado (otra farmacia, contradictorio o no demostrable) falla.
 
 Nunca modifica el documento. El modo (``APAGADO``, ``SOMBRA``, ``BLOQUEANTE``) lo decide quien lo llama
 (``cf_configuracion.contrato_minimo``, migracion 42).
@@ -27,10 +30,12 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from src.facturas.barrera_farmacia import resolver_farmacia_documental
+
 from .emisor import cif_valido
 from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"  # 1.1.0: control 6, destinatario PIO (orden de Pio del 2026-11-29)
 
 APAGADO = "APAGADO"
 SOMBRA = "SOMBRA"
@@ -55,10 +60,12 @@ VENCIMIENTOS_NO_CUADRAN = "VENCIMIENTOS_NO_CUADRAN"
 CUADRE_FISCAL = "CUADRE_FISCAL"
 TOTAL_DOCUMENTAL_NO_EXPLICADO = "TOTAL_DOCUMENTAL_NO_EXPLICADO"
 TOTAL_DOCUMENTAL_NO_EVALUABLE = "TOTAL_DOCUMENTAL_NO_EVALUABLE"
+DESTINATARIO_NO_ES_PIO = "DESTINATARIO_NO_ES_PIO"
+FARMACIA_DEL_CONTRATO = "PIO"
 CODIGOS_FALLO = frozenset({
     CIF_EMISOR_NO_CERTIFICADO, TIPO_DOCUMENTO_NO_ADMITIDO, SIGNO_INCOHERENTE_CON_TIPO,
     VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA, VENCIMIENTOS_NO_CUADRAN, CUADRE_FISCAL,
-    TOTAL_DOCUMENTAL_NO_EXPLICADO, TOTAL_DOCUMENTAL_NO_EVALUABLE,
+    TOTAL_DOCUMENTAL_NO_EXPLICADO, TOTAL_DOCUMENTAL_NO_EVALUABLE, DESTINATARIO_NO_ES_PIO,
 })
 
 
@@ -233,8 +240,19 @@ def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) 
     control["resultado"] = "OK"
 
 
+def _destinatario(informe: InformeContrato, factura: dict) -> None:
+    resolucion = resolver_farmacia_documental(factura)
+    ok = resolucion.estado == "RESUELTA" and resolucion.farmacia_documental == FARMACIA_DEL_CONTRATO
+    # Sin el valor observado (NIF o nombre de una persona): solo el estado, el campo y la farmacia resuelta.
+    informe.controles["destinatario"] = {"resultado": "OK" if ok else "FALLO", "estado": resolucion.estado,
+                                         "campo": resolucion.campo_documental,
+                                         "farmacia": resolucion.farmacia_documental}
+    if not ok:
+        informe.fallar(DESTINATARIO_NO_ES_PIO, estado=resolucion.estado, farmacia=resolucion.farmacia_documental)
+
+
 def evaluar_factura(factura: dict, lector: str | None) -> InformeContrato:
-    """Los cinco controles sobre una factura normalizada leida por ``lector`` (``adapter_id`` del motor local)."""
+    """Los seis controles sobre una factura normalizada leida por ``lector`` (``adapter_id`` del motor local)."""
     informe = InformeContrato(factura=_valor(factura.get("numero_factura")), lector=lector)
     total = _decimal((factura.get("totales") or {}).get("total"))
     _cif(informe, factura)
@@ -242,6 +260,7 @@ def evaluar_factura(factura: dict, lector: str | None) -> InformeContrato:
     _vencimientos(informe, factura, total)
     _fiscal(informe, factura)
     _documental(informe, factura, total)
+    _destinatario(informe, factura)
     return informe
 
 

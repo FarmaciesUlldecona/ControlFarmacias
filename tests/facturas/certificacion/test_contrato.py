@@ -1,15 +1,19 @@
 """Contrato minimo (FACTURAS-0, Paso 0b; DISENO de FACTURAS-0 §3, decisiones de Pio F0-3 y F0-8 y orden del
-2026-11-28): los cinco controles sobre facturas sinteticas, el origen del importe y el texto del fallo para la 37."""
+2026-11-28): los controles sobre facturas sinteticas, el origen del importe y el texto del fallo para la 37.
+1.1.0 (orden de Pio del 2026-11-29): destinatario PIO; la 5450053097 de Cofares (otra cuenta de cliente) se rechaza.
+Los datos de PIO salen de ``barrera_farmacia`` (nunca escritos en el test)."""
 from __future__ import annotations
 
 import copy
 
 import pytest
 
+from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion import contrato as c
 from src.facturas.runtime_supabase.clasificacion_fallos import DEFECTO_DOCUMENTO, clasificar_fallo
 
 R14 = "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO"
+PIO = AUTORIDADES_DOCUMENTALES_FARMACIA["PIO"]
 
 
 def _campo(valor, literal=None, regla=None):
@@ -23,6 +27,7 @@ def _factura(**cambios):
         "numero_factura": _campo("08000001"),
         "tipo_documento": _campo("FACTURA_DUPLICADO"),
         "proveedor": {"nif": _campo("A50004324")},
+        "destinatario": {"nif": _campo(PIO.nif)},
         "totales": {"total": _campo("100.00")},
         "vencimientos": [{"orden": 1, "fecha": _campo({"iso": "2026-12-05"}), "importe": _campo("100.00", regla=R14)}],
         "validaciones": [{"codigo": "CUADRE_TOTAL", "resultado": "OK"}, {"codigo": "TRAMO_1_IVA", "resultado": "OK"},
@@ -182,7 +187,7 @@ def test_evaluar_documento_solo_segmentos_autorizados_y_lector_del_documento():
     [informe] = c.evaluar_documento(documento, {"paginas-1-2"})
     assert informe.lector == "alliance-local" and informe.cumple
     assert c.motivo_bloqueo(c.evaluar_documento(documento)).startswith(
-        "TIPO_DOCUMENTO_NO_ADMITIDO: factura 08000002; contrato 1.0.0;")
+        f"TIPO_DOCUMENTO_NO_ADMITIDO: factura 08000002; contrato {c.VERSION};")
     assert c.motivo_bloqueo(c.evaluar_documento(documento, {"paginas-1-2"})) is None
 
 
@@ -212,3 +217,55 @@ def test_el_contrato_no_depende_de_los_lectores():
         importaciones = [l for l in (Path(c.__file__).parent / modulo).read_text(encoding="utf-8").splitlines()
                          if l.startswith(("from ", "import "))]
         assert importaciones and not any("motor_local" in l or "runtime_supabase" in l for l in importaciones)
+
+
+def test_version_del_contrato():
+    assert c.VERSION == "1.1.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+
+
+def test_destinatario_pio_por_nif_o_por_nombre():
+    informe = c.evaluar_factura(_factura(), "alliance-local")
+    assert informe.controles["destinatario"] == {"resultado": "OK", "estado": "RESUELTA",
+                                                 "campo": "destinatario.nif", "farmacia": "PIO"}
+    solo_nombre = _factura(destinatario={"nombre": _campo(PIO.nombres[0])})
+    assert c.evaluar_factura(solo_nombre, "alliance-local").cumple
+
+
+@pytest.mark.parametrize("destinatario, estado", [
+    (None, "NO_DEMOSTRABLE"),
+    ({}, "NO_DEMOSTRABLE"),
+    ({"nif": _campo("B00000000")}, "NO_DEMOSTRABLE"),
+    ({"nif": _campo("B00000000"), "nombre": _campo(PIO.nombres[0])}, "CONTRADICTORIA"),
+    ({"nif": {"valor": PIO.nif, "literal": PIO.nif, "evidencia": []}}, "NO_DEMOSTRABLE"),  # sin evidencia
+])
+def test_destinatario_que_no_es_pio_falla_cerrado(destinatario, estado):
+    informe = c.evaluar_factura(_factura(destinatario=destinatario), "alliance-local")
+    assert [x["codigo"] for x in informe.fallos] == [c.DESTINATARIO_NO_ES_PIO]
+    assert informe.fallos[0]["estado"] == estado and informe.controles["destinatario"]["resultado"] == "FALLO"
+    # El informe no copia el valor observado (NIF o nombre de una persona).
+    assert "B00000000" not in str(informe.to_dict())
+
+
+def test_5450053097_de_otra_cuenta_sale_rechazada():
+    """El destinatario de la 5450053097, tal como lo lee cofares-local, con la conversion mecanica de campo()."""
+    import hashlib
+    from pathlib import Path
+
+    from src.facturas.motor_local.adaptadores.cofares import AdaptadorCofares
+    from src.facturas.motor_local.backend.pdfium import BackendPdfium
+    from src.facturas.motor_local.servicio import MotorDocumentoLocal
+
+    espejo = Path(r"C:\GoogleDrive\FACTURES PIO")
+    pdf = next((p for p in sorted(espejo.rglob("*.pdf")) if espejo.exists()
+                and hashlib.sha256(p.read_bytes()).hexdigest().startswith("f4a047a2a3a0")), None)
+    if pdf is None:
+        pytest.skip("espejo local de Cofares no disponible")
+    local = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorCofares(),)).extraer(pdf)
+    cabecera = local.facturas[0]["cabecera"]
+    assert cabecera["numero_factura"]["valor"] == "5450053097"
+    destinatario = {k: {"valor": x["valor"], "literal": str(x["literal"]),
+                        "evidencia": [{"pagina": e.pagina, "literal": e.literal} for e in x["evidencias"]]}
+                    for k, x in cabecera["destinatario"].items() if isinstance(x, dict) and x.get("evidencias")}
+    informe = c.evaluar_factura(_factura(destinatario=destinatario), "alliance-local")
+    assert [x["codigo"] for x in informe.fallos] == [c.DESTINATARIO_NO_ES_PIO]
+    assert informe.fallos[0]["estado"] == "NO_DEMOSTRABLE"

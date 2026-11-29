@@ -59,6 +59,7 @@ MOTIVOS_DEFECTO_DOCUMENTO = frozenset({
     "CUADRE_FISCAL",
     "TOTAL_DOCUMENTAL_NO_EXPLICADO",
     "TOTAL_DOCUMENTAL_NO_EVALUABLE",
+    "DESTINATARIO_NO_ES_PIO",  # contrato 1.1.0 (orden de Pio del 2026-11-29)
 })
 
 # Lista C (almacenamiento, D1 y D5): TRANSITORIO, con reintentos y espera (R3).
