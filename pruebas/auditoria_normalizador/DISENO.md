@@ -85,7 +85,19 @@ Pio añadió Fedefarma el 29/11 por la tarde.
 | `naturaleza_principal` | MERCANCIA o MIXTA | MERCANCIA, SERVICIO o MIXTA, según el layout del lector |
 | Resumen multidocumento | No aplica | Fedefarma: el resumen va a `metadata_tecnica` y sus conciliaciones (resumen, pagos y compte financer) van como validaciones del documento |
 
-## 4. Decisiones que necesita (para Pio)
+## 4. Decisiones de Pio (2026-11-29, tarde; registradas en REGLAS_CRITICAS)
+
+| Id | Decisión |
+|---|---|
+| D1 | **Tipo por el signo del total impreso:** positivo, FACTURA; negativo, ABONO. El «Resumen de Suministros» de Cofares es FACTURA. La rectificativa de condiciones comerciales positiva es FACTURA de cargos. Las CF de Fedefarma son ABONO. |
+| D2 | **Sentido según el signo impreso.** CARGO: albaranes, cargos de servicio y la retención. ABONO: devoluciones (TOTAL DEVOLUCIONES, EX.DEVOL, abonaments), bonificaciones e intereses. El control del total documental lo verifica. |
+| D3 | **Facturas de servicio sin albaranes:** sin conciliación, en el estado «sin albarán, no aplica» con su motivo y en una lista mensual para Pio. |
+| D4 | **Contrato `BLOQUEANTE`** para todo lector con autoridad, sin excepción. |
+
+Con D1 y D2 desaparece el `TOTAL_DOCUMENTAL_NO_EVALUABLE` previsto en §6. Cada banco tendrá su lista cerrada con
+los rechazos que queden. Abajo se conservan las preguntas tal como se plantearon.
+
+### 4.1 Preguntas planteadas (histórico)
 
 - **D1. Tipo de documento por lector:**
   - Cofares: el «Resumen de Suministros» y la rectificativa mensual de condiciones comerciales, ¿son FACTURA y
