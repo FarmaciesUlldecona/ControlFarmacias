@@ -151,7 +151,8 @@ def test_lector_unico_con_la_mejor_puntuacion(monkeypatch):
 def test_cif_del_lector_sale_del_maestro():
     assert epl.cif_del_lector("hefame-local") == "F30004444"
     assert epl.cif_del_lector("suavinex-local") == "B03074093"
-    assert epl.cif_del_lector("cofares-local") is None
+    assert epl.cif_del_lector("cofares-local") == "A80904576"  # anadido el 2026-11-29 (orden de Pio)
+    assert epl.cif_del_lector("lector-inexistente") is None
 
 
 def test_identificar_por_texto_primero_y_por_lector_despues(monkeypatch):
@@ -164,8 +165,11 @@ def test_identificar_por_texto_primero_y_por_lector_despues(monkeypatch):
     assert e.motivo_aviso(r)[0] == e.MOTIVO_LECTOR_SIN_AUTORIDAD
     monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: ("cofares-local", "COFARES"))
     r = epl.identificar(PDF_HEFAME)
+    assert (r["estado"], r["cif"], r["lector"]) == (epl.IDENTIFICADO_POR_LECTOR, "A80904576", "cofares-local")
+    monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: ("otro-local", "OTRO"))
+    r = epl.identificar(PDF_HEFAME)
     assert (r["estado"], r["cif"]) == (epl.LECTOR_SIN_CIF_EN_MAESTRO, None)
-    assert e.motivo_aviso(r) == (e.MOTIVO_LECTOR_SIN_AUTORIDAD, {"proveedor": "COFARES", "lector": "cofares-local",
+    assert e.motivo_aviso(r) == (e.MOTIVO_LECTOR_SIN_AUTORIDAD, {"proveedor": "OTRO", "lector": "otro-local",
                                                                 "estado": None})
     monkeypatch.setattr(epl, "lector_que_reconoce", lambda doc: None)
     assert epl.identificar(PDF_HEFAME)["estado"] == e.SIN_CIF
@@ -175,3 +179,11 @@ def test_el_nombre_del_fichero_no_cuenta(tmp_path, monkeypatch):
     copia = tmp_path / "HEFAME COFARES SUAVINEX.pdf"
     copia.write_bytes(PDF_SUAVINEX.read_bytes())
     assert epl.identificar(copia)["cif"] == "B03074093"
+
+
+def test_maestro_cofares_y_hefame_con_digito_de_control_valido():
+    from src.facturas.certificacion.maestro_emisores import emisor
+
+    for cif, proveedor, lector in (("A80904576", "COFARES", "cofares-local"), ("F30004444", "HEFAME", "hefame-local")):
+        entrada = emisor(cif)
+        assert e.cif_valido(cif) and (entrada.proveedor, entrada.lector, entrada.estado) == (proveedor, lector, "SOMBRA")

@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29
 
 CERTIFICADO = "CERTIFICADO"
 SOMBRA = "SOMBRA"
@@ -39,7 +39,11 @@ def _e(cif, proveedor, lector=None, version=None, estado=SIN_LECTOR) -> tuple[st
 
 MAESTRO_EMISORES = MappingProxyType(dict([
     _e("A50004324", "ALLIANCE HEALTHCARE", "alliance-local", "1.3.2", CERTIFICADO),
+    # F30004444 y A80904576 comprobados sobre la imagen de la pagina 1 de un PDF de cada uno (orden de Pio del
+    # 2026-11-29): junto a "HDAD.FMCTCA.MEDIT.,S.C.L." y junto a "COFARES CATALUNA Y ARAGON" (marca difale); el de
+    # Cofares solo esta en la imagen, no en la capa de texto.
     _e("F30004444", "HEFAME", "hefame-local", "1.3.0", SOMBRA),
+    _e("A80904576", "COFARES", "cofares-local", "2.2.0", SOMBRA),
     _e("B03074093", "SUAVINEX", "suavinex-local", "1.1.0", SOMBRA),
     _e("F08173395", "FEDEFARMA", "fedefarma-local", None, SOMBRA),
     _e("B30462451", "HPLUS CONSUMO", "hplus-consumo-local", None, SOMBRA),
