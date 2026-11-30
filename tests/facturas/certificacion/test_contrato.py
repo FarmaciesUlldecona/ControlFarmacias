@@ -222,7 +222,7 @@ def test_el_contrato_no_depende_de_los_lectores():
 
 
 def test_version_del_contrato():
-    assert c.VERSION == "1.3.1" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+    assert c.VERSION == "1.4.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
 
 
 # --------------------------------------------------------------------- 1.2.0: DERIVADO:LECTOR (orden de Pio, 2026-11-30)
@@ -317,7 +317,8 @@ def test_5450053097_de_otra_cuenta_sale_rechazada():
 
 def test_tabla_cerrada_del_total_documental():
     assert c.TOTAL_DOCUMENTAL_POR_LECTOR == {"alliance-local": "CON_IVA", "cofares-local": "NETOS",
-                                             "hefame-local": "NETOS", "fedefarma-local": "NETOS"}
+                                             "hefame-local": "NETOS", "fedefarma-local": "NETOS",
+                                             "suavinex-local": "SIN_DESGLOSE"}
 
 
 def test_netos_se_comparan_con_la_suma_de_bases_mas_otros():
@@ -337,9 +338,21 @@ def test_netos_sin_suma_de_bases_no_es_evaluable():
 
 
 def test_lector_fuera_de_la_tabla_no_es_evaluable():
-    informe = c.evaluar_factura(_factura(), "suavinex-local")
+    informe = c.evaluar_factura(_factura(), "totalcare-local")
     assert {"codigo": c.TOTAL_DOCUMENTAL_NO_EVALUABLE, "filas": 3,
             "motivo": "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL"} in informe.fallos
+
+
+def test_sin_desglose_no_aplica_declarado_con_motivo_y_apoyos():
+    """1.4.0 (Pio, 2026-11-30): Suavinex no da importe por fila; el control queda NO_APLICA, sin fallo, con motivo."""
+    for albaranes in ([{"sentido": "CARGO", "importe_total": None}], []):
+        informe = c.evaluar_factura(_factura(albaranes=albaranes, movimientos_comerciales=[]), "suavinex-local")
+        control = informe.controles["total_documental"]
+        assert (control["resultado"], control["modo"], control["motivo"]) == (
+            "NO_APLICA (SIN_DESGLOSE)", "SIN_DESGLOSE", "LECTOR_SIN_DESGLOSE_ECONOMICO_POR_FILAS")
+        assert control["apoyo"] == ["CUADRE_FISCAL_LITERAL", "LITERALIDAD",
+                                    "CONCILIACION_POR_REFERENCIA_DE_PEDIDO_CANDIDATO_UNICO"]
+        assert not [x for x in informe.fallos if x["codigo"].startswith("TOTAL_DOCUMENTAL")]
 
 
 # --------------------------------------------------------------------- 1.3.1: NETOS estricto (Pio, 2026-11-30)

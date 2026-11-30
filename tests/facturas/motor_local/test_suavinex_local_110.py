@@ -45,7 +45,9 @@ def test_version_registrado_en_sombra_sin_autoridad():
     assert (AdaptadorSuavinex.id, AdaptadorSuavinex.version) == ("suavinex-local", "1.1.0")
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     entrada = entrada_por_adapter_id("suavinex-local")
-    assert entrada is not None and entrada.clase is AdaptadorSuavinex and entrada.shadow_habilitable
+    # Desde el 2026-11-30 (DECISION DE PIO) el registro lleva la 1.2.0, subclase de la 1.1.0 (nunca las dos).
+    assert entrada is not None and issubclass(entrada.clase, AdaptadorSuavinex) and entrada.shadow_habilitable
+    assert entrada.version == "1.2.0"
     assert [e.adapter_id for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor is ProveedorLocal.SUAVINEX] == [
         "suavinex-local"]
     assert COBERTURA_ADAPTADORES["suavinex-local"] == "COBERTURA_PARCIAL_FAIL_CLOSED"
@@ -62,7 +64,7 @@ def test_motor_elige_suavinex_local_con_su_referencia_y_completitud():
     """PDF del repositorio (siempre disponible): el registro elige suavinex-local, con su completitud demostrada desde
     la decision de Pio del 2026-11-30 (una factura por segmento, sin bloqueantes y con sus controles en OK)."""
     resultado = MotorDocumentoLocal(BackendPdfium()).extraer(PDF_REPO)
-    assert (resultado.documento["layout"], resultado.documento["layout_version"]) == ("suavinex-local", "1.1.0")
+    assert (resultado.documento["layout"], resultado.documento["layout_version"]) == ("suavinex-local", "1.2.0")
     assert resultado.documento_completo_demostrado is True
     [factura] = resultado.facturas
     assert factura["numero_factura"]["valor"] == "0702638508"

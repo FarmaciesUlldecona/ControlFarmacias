@@ -1,13 +1,12 @@
-"""suavinex-local 1.2.0 (DECISION DE PIO, 2026-11-30): el destinatario con evidencia; en sombra, fuera del registro y
-sin autoridad. Repeticion fuera de linea contra la 1.1.0 (certificacion/repeticion.py) y modo del total documental.
+"""suavinex-local 1.2.0 (DECISION DE PIO, 2026-11-30): el destinatario con evidencia; en sombra y sin autoridad. Desde
+la misma tarde sustituye a la 1.1.0 en el registro (DECISION DE PIO). Repeticion fuera de linea contra la 1.1.0 (certificacion/repeticion.py) y modo del total documental.
 
 Espejo local (espejo_local: se salta solo si falta el espejo entero; si falta un PDF, falla). Sin datos de personas:
 el NIF y el nombre se comparan con la barrera de farmacia (resolver_farmacia_documental) y nunca se escriben.
 
-Modo del total documental (orden de Pio: «el que cuadre en 26 de 26; si ninguno, PARA e informa»): NINGUNO cuadra.
-Con la 1.2.0 y el normalizador, las 26 dan TOTAL_DOCUMENTAL_NO_EVALUABLE en CON_IVA y en NETOS: los albaranes no
-llevan importe impreso (el lector solo suma sus lineas, sin evidencia por albaran), 5 abonos no tienen ninguna fila y,
-en NETOS, la cuota unica de IVA + RE no demuestra que no haya otros importes. Suavinex sigue fuera de la tabla.
+Modo del total documental: ni CON_IVA ni NETOS cuadran 26 de 26 (los albaranes no llevan importe impreso, 5 abonos no
+tienen filas y, en NETOS, la cuota unica de IVA + RE no demuestra que no haya otros). DECISION DE PIO (2026-11-30):
+modo SIN_DESGLOSE en la tabla cerrada; el control queda NO_APLICA, declarado y con motivo, y las 26 cumplen.
 """
 from __future__ import annotations
 
@@ -33,13 +32,14 @@ PDF_PIO = ("0108b6ae692f 06e97d070784 0eed4478ca0d 2a1b694030ab 35e5e1a894ec 375
            "ee163082de9d f6a42cc61c92 f8ccbf1971f7").split()
 
 
-def test_version_en_sombra_fuera_del_registro_sin_autoridad():
+def test_version_en_el_registro_en_lugar_de_la_110_sin_autoridad():
     assert (AdaptadorSuavinex120.id, AdaptadorSuavinex120.version) == ("suavinex-local", "1.2.0")
     assert issubclass(AdaptadorSuavinex120, AdaptadorSuavinex)
     suavinex = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "suavinex-local"]
-    assert [(e.clase, e.version) for e in suavinex] == [(AdaptadorSuavinex, "1.1.0")]  # la 1.2.0, fuera
+    assert [(e.clase, e.version) for e in suavinex] == [(AdaptadorSuavinex120, "1.2.0")]  # nunca las dos
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
-    assert ("suavinex-local", "1.2.0") in ng.PARES_CERTIFICADOS and "suavinex-local" not in c.TOTAL_DOCUMENTAL_POR_LECTOR
+    assert ("suavinex-local", "1.2.0") in ng.PARES_CERTIFICADOS
+    assert c.TOTAL_DOCUMENTAL_POR_LECTOR["suavinex-local"] == "SIN_DESGLOSE"
 
 
 class _Pagina:
@@ -120,8 +120,9 @@ def test_las_26_resuelven_pio_por_el_nif(suavinex_pio):
 
 
 def test_contrato_destinatario_ok_y_ningun_modo_del_total_documental_cuadra(suavinex_pio, monkeypatch):
+    """Ni CON_IVA ni NETOS cuadran (lo que llevo a la decision SIN_DESGLOSE); con SIN_DESGLOSE las 26 cumplen."""
     for modo in (None, "CON_IVA", "NETOS"):
-        tabla = dict(c.TOTAL_DOCUMENTAL_POR_LECTOR)
+        tabla = {k: v for k, v in c.TOTAL_DOCUMENTAL_POR_LECTOR.items() if k != "suavinex-local"}
         if modo:
             tabla["suavinex-local"] = modo
         monkeypatch.setattr(c, "TOTAL_DOCUMENTAL_POR_LECTOR", tabla)
@@ -133,3 +134,13 @@ def test_contrato_destinatario_ok_y_ningun_modo_del_total_documental_cuadra(suav
                 resultados[tuple((x["codigo"], x.get("motivo")) for x in informe.fallos)] += 1
         motivo = {None: "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL", "CON_IVA": None, "NETOS": "OTROS_AUSENTES_NO_DEMOSTRADOS"}
         assert resultados == {(("TOTAL_DOCUMENTAL_NO_EVALUABLE", motivo[modo]),): 26}, modo
+
+
+def test_sin_desglose_las_26_cumplen_con_no_aplica_declarado(suavinex_pio):
+    controles = collections.Counter()
+    for _sha, _a, b in suavinex_pio:
+        for informe in c.evaluar_documento(ng.adaptar_resultado_generico(b, "")):
+            assert informe.cumple, (informe.factura, informe.fallos)
+            assert informe.controles["cuadre_fiscal"]["resultado"] == "OK"  # el apoyo del cuadre fiscal literal
+            controles[(informe.controles["total_documental"]["resultado"], informe.controles["total_documental"]["motivo"])] += 1
+    assert controles == {("NO_APLICA (SIN_DESGLOSE)", "LECTOR_SIN_DESGLOSE_ECONOMICO_POR_FILAS"): 26}

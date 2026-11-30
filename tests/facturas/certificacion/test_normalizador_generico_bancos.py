@@ -12,8 +12,7 @@ declaradas. Orden E (tarde): DERIVADO:SUMA en la literalidad 0.4.0 (la base de l
 sumando anclado en su fila), «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de Fedefarma ABONO (CF25-016015 cumple) y
 el contrato 1.3.1 (NETOS estricto). Listas cerradas (lo que queda):
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
-- Suavinex: el lector no extrae el destinatario (``DESTINATARIO_NO_ES_PIO``) y Suavinex no esta en la tabla del total
-  documental (``LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL``);
+- Suavinex (desde el 2026-11-30, suavinex-local 1.2.0 y modo SIN_DESGLOSE): sin rechazos;
 - literalidad: evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio de Fedefarma, H1 de
   HEFAME).
 """
@@ -116,13 +115,15 @@ def _valor(campo):
     return (campo or {}).get("valor")
 
 
-def test_suavinex_completo_pero_sin_destinatario_ni_tabla(bancos):
+def test_suavinex_cumple_con_destinatario_y_sin_desglose(bancos):
+    """Desde el 2026-11-30 (DECISIONES DE PIO): suavinex-local 1.2.0 en el registro (destinatario con evidencia) y modo
+    SIN_DESGLOSE (total documental NO_APLICA, declarado y con motivo): las 26 cumplen."""
     assert bancos["suavinex-local"]["errores"] == {}
     for x in bancos["suavinex-local"]["facturas"]:
-        assert [(f["codigo"], f.get("motivo")) for f in x["informe"].fallos if f["codigo"] != "DESTINATARIO_NO_ES_PIO"] == [
-            ("TOTAL_DOCUMENTAL_NO_EVALUABLE", "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")]
-        assert x["informe"].controles["destinatario"]["resultado"] == "FALLO"
+        assert x["informe"].cumple, (x["informe"].factura, x["informe"].fallos)
+        assert x["informe"].controles["destinatario"]["resultado"] == "OK"
         assert x["informe"].controles["cif_emisor"]["resultado"] == "OK"
+        assert x["informe"].controles["total_documental"]["resultado"] == "NO_APLICA (SIN_DESGLOSE)"
 
 
 def test_fedefarma_dos_documentos_incompletos_por_el_lector(bancos):

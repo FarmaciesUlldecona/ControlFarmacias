@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-VERSION = "1.1.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29
+VERSION = "1.2.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30)
 
 CERTIFICADO = "CERTIFICADO"
 SOMBRA = "SOMBRA"
@@ -44,7 +44,7 @@ MAESTRO_EMISORES = MappingProxyType(dict([
     # Cofares solo esta en la imagen, no en la capa de texto.
     _e("F30004444", "HEFAME", "hefame-local", "1.3.0", SOMBRA),
     _e("A80904576", "COFARES", "cofares-local", "2.2.0", SOMBRA),
-    _e("B03074093", "SUAVINEX", "suavinex-local", "1.1.0", SOMBRA),
+    _e("B03074093", "SUAVINEX", "suavinex-local", "1.2.0", SOMBRA),
     _e("F08173395", "FEDEFARMA", "fedefarma-local", None, SOMBRA),
     _e("B30462451", "HPLUS CONSUMO", "hplus-consumo-local", None, SOMBRA),
     _e("B55688410", "EPORTS", "eports-local", None, SOMBRA),

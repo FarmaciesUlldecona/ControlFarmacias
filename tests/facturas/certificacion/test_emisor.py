@@ -36,7 +36,7 @@ def test_solo_el_lector_con_autoridad_esta_certificado():
 def test_hefame_y_suavinex_en_sombra_con_su_version():
     assert (emisor("F30004444").lector, emisor("F30004444").version, emisor("F30004444").estado) == \
         ("hefame-local", "1.3.0", SOMBRA)
-    assert (emisor("ESB03074093").lector, emisor("B-03074093").version) == ("suavinex-local", "1.1.0")
+    assert (emisor("ESB03074093").lector, emisor("B-03074093").version) == ("suavinex-local", "1.2.0")
     for cif, entrada in (("F30004444", "hefame-local"), ("B03074093", "suavinex-local")):
         assert entrada_por_adapter_id(entrada).version == emisor(cif).version
 

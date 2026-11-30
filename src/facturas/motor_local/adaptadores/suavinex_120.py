@@ -1,4 +1,4 @@
-"""suavinex-local 1.2.0 (DECISIÓN DE PIO, 2026-11-30). En sombra, FUERA del registro y SIN autoridad productiva.
+"""suavinex-local 1.2.0 (DECISIÓN DE PIO, 2026-11-30). En sombra, en el registro y SIN autoridad productiva.
 
 Igual que la 1.1.0 (``AdaptadorSuavinex``), más el destinatario con evidencia, en ``cabecera.destinatario``:
 
@@ -12,8 +12,8 @@ con más de una línea así, o con la etiqueta y un valor que no tiene forma de 
 «Su Referencia» de la 1.1.0). Sin línea de nombre en su columna, solo el NIF. El valor nunca se interpreta aquí: lo
 resuelve la barrera de farmacia (el NIF manda; un nombre de otra farmacia con el NIF da ``CONTRADICTORIA``).
 
-La 1.1.0 sigue en el registro; la 1.2.0 solo se ejecuta con un motor de lista explícita (``certificacion/repeticion``)
-hasta que Pio decida registrarla.
+Sustituye a la 1.1.0 en ``REGISTRO_ADAPTADORES_LOCALES`` (DECISIÓN DE PIO, 2026-11-30; nunca las dos, para evitar
+LAYOUT_AMBIGUO); la 1.1.0 solo se ejecuta ya con un motor de lista explícita (``certificacion/repeticion``).
 """
 from __future__ import annotations
 

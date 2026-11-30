@@ -24,7 +24,7 @@ from .historicos_gold1 import (
     AdaptadorGasCasaHistorico,
     AdaptadorPierreFabreHistorico,
 )
-from .suavinex import AdaptadorSuavinex
+from .suavinex_120 import AdaptadorSuavinex120
 
 
 ClaseAdaptador: TypeAlias = type[AdaptadorBase]
@@ -76,9 +76,9 @@ REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
     EntradaAdaptadorLocal(ProveedorLocal.DERMOFARM, AdaptadorDermofarmHistorico),
     EntradaAdaptadorLocal(ProveedorLocal.GAS_CASA, AdaptadorGasCasaHistorico),
     EntradaAdaptadorLocal(ProveedorLocal.PIERRE_FABRE, AdaptadorPierreFabreHistorico),
-    # suavinex-local 1.1.0 sustituye a suavinex-historico-local, retirado (DECISION DE PIO, 2026-11-28): en sombra,
-    # sin autoridad productiva.
-    EntradaAdaptadorLocal(ProveedorLocal.SUAVINEX, AdaptadorSuavinex),
+    # suavinex-local 1.1.0 sustituyo a suavinex-historico-local, retirado (DECISION DE PIO, 2026-11-28); la 1.2.0
+    # (destinatario con evidencia) sustituye a la 1.1.0 (DECISION DE PIO, 2026-11-30). En sombra, sin autoridad.
+    EntradaAdaptadorLocal(ProveedorLocal.SUAVINEX, AdaptadorSuavinex120),
 )
 
 

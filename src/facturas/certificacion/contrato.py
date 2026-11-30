@@ -24,7 +24,8 @@ Seis controles por factura; cada uno da un codigo de fallo que lleva el document
    Fedefarma) se usan sus bases y se comparan con la suma de bases mas los otros fuera del IVA; lector fuera de la
    tabla, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``. 1.3.1 (Pio, 2026-11-30): en NETOS una fila sin base no toma su total con
    IVA y unos otros ausentes no cuentan como cero salvo que base + IVA + RE = total lo demuestre: si no,
-   ``TOTAL_DOCUMENTAL_NO_EVALUABLE``.
+   ``TOTAL_DOCUMENTAL_NO_EVALUABLE``. 1.4.0 (Pio, 2026-11-30): modo ``SIN_DESGLOSE`` (Suavinex): ``NO_APLICA``
+   declarado, con motivo y apoyos (cuadre fiscal literal, literalidad, conciliacion por referencia de pedido).
 6. ``DESTINATARIO_NO_ES_PIO`` (1.1.0, orden de Pio del 2026-11-29): el destinatario se resuelve con la misma regla
    que la barrera de farmacia (``barrera_farmacia.resolver_farmacia_documental``: NIF con evidencia y, sin NIF, el
    nombre) y tiene que ser PIO; cualquier otro resultado (otra farmacia, contradictorio o no demostrable) falla.
@@ -43,17 +44,23 @@ from src.facturas.barrera_farmacia import resolver_farmacia_documental
 from .emisor import cif_valido
 from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.3.1"  # 1.1.0: destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR; 1.3.0: total documental por lector
+VERSION = "1.4.0"  # 1.1.0: destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR; 1.3.0: total documental por lector
 # 1.3.1 (Pio, 2026-11-30): en NETOS, una fila sin base o unos otros ausentes sin demostrar dan NO_EVALUABLE.
+# 1.4.0 (Pio, 2026-11-30): modo SIN_DESGLOSE (Suavinex): el total documental NO_APLICA, declarado y con motivo.
 DERIVADO_LECTOR = "DERIVADO:LECTOR"
 CON_IVA = "CON_IVA"
 NETOS = "NETOS"
+# 1.4.0: lector sin desglose economico por filas (Suavinex): el control queda NO_APLICA, declarado y con motivo.
+SIN_DESGLOSE = "SIN_DESGLOSE"
+APOYO_SIN_DESGLOSE = ("CUADRE_FISCAL_LITERAL", "LITERALIDAD",
+                      "CONCILIACION_POR_REFERENCIA_DE_PEDIDO_CANDIDATO_UNICO")
 # 1.3.0 (decision de Pio, 2026-11-30): como vienen albaranes y movimientos de cada lector. Lector fuera: no evaluable.
 TOTAL_DOCUMENTAL_POR_LECTOR = {
     "alliance-local": CON_IVA,
     "cofares-local": NETOS,
     "hefame-local": NETOS,
     "fedefarma-local": NETOS,
+    "suavinex-local": SIN_DESGLOSE,
 }
 
 APAGADO = "APAGADO"
@@ -307,6 +314,13 @@ def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) 
     tolerancia = min(TOLERANCIA_POR_FILA * n, TOLERANCIA_TOPE)
     control: dict[str, Any] = {"filas": n, "tolerancia": str(tolerancia), "modo": modo}
     informe.controles["total_documental"] = control
+    if modo == SIN_DESGLOSE:
+        # 1.4.0 (Pio, 2026-11-30): el lector no da importe por fila (albaranes sin importe impreso, abonos sin filas).
+        # No se finge un cuadre: NO_APLICA, declarado, con motivo y con los apoyos que lo sustituyen (cuadre fiscal
+        # literal, que es el control 4; literalidad; conciliacion por referencia de pedido con un unico candidato).
+        control.update(resultado="NO_APLICA (SIN_DESGLOSE)", motivo="LECTOR_SIN_DESGLOSE_ECONOMICO_POR_FILAS",
+                       apoyo=list(APOYO_SIN_DESGLOSE))
+        return
     if modo is None:
         control.update(resultado="NO_EVALUABLE", motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
         informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
