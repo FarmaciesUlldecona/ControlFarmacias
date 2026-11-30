@@ -217,9 +217,10 @@ def test_el_worker_sin_lector_autorizado_llama_como_antes():
 
 
 def test_lectores_autorizados_de_los_compositores():
-    assert lector_autorizado_automatico() == {"adaptador": "alliance-local", "version_adaptador": "1.3.2"}
+    assert lector_autorizado_automatico() == {"adaptador": "alliance-local", "version_adaptador": "1.3.3"}
     assert tuple(lector_autorizado_automatico().values()) in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
-    assert lector_autorizado_manual() == {"adaptador": AdaptadorAlliance.id, "version_adaptador": AdaptadorAlliance.version}
+    # La ruta manual toma la version del registro: tambien la 1.3.3 (sustituye a la 1.3.2; Pio, 2026-11-30).
+    assert lector_autorizado_manual() == {"adaptador": AdaptadorAlliance.id, "version_adaptador": "1.3.3"}
 
 
 # --------------------------------------------------------------------------- deteccion READ_ONLY

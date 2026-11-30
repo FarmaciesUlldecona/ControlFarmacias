@@ -1,8 +1,8 @@
-"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28): FUERA DEL REGISTRO y SIN AUTORIDAD, y la repeticion fuera de
+"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; CON AUTORIDAD desde el 2026-11-30) y la repeticion fuera de
 linea version contra version (certificacion/repeticion.py).
 
-- El registro es una lista explicita y no contiene la 1.3.3; el motor por defecto sigue eligiendo la 1.3.2 y la tupla
-  de autoridad sigue en 1.3.2.
+- La 1.3.3 SUSTITUYE a la 1.3.2 en el registro (nunca las dos: LAYOUT_AMBIGUO); el motor por defecto elige la 1.3.3 y
+  la tupla de autoridad pasa a 1.3.3. La 1.3.2 solo se ejecuta con un motor de lista explicita.
 - PACTO COMERCIAL = CARGO solo si es positivo y RAPPEL MENSUAL = ABONO solo si es negativo.
 - En el PDF Alliance del 2AP (sin esos conceptos) la 1.3.3 da la misma salida que la 1.3.2, salvo la version.
 - Con el espejo local (espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla): 08005254 (PACTO COMERCIAL) y 08013786 (RAPPEL MENSUAL) pasan el contrato
@@ -30,12 +30,13 @@ ROOT = Path(__file__).resolve().parents[3]
 PDF_2AP = ROOT / "pruebas/facturas/documentos/fixtures_2ap/alliance_apto_multifactura.pdf"
 
 
-def test_fuera_del_registro_y_sin_autoridad():
+def test_sustituye_a_la_132_en_el_registro_y_tiene_la_autoridad():
     assert (AdaptadorAlliance133.id, AdaptadorAlliance133.version) == ("alliance-local", "1.3.3")
     assert issubclass(AdaptadorAlliance133, AdaptadorAlliance)
-    assert all(e.clase is not AdaptadorAlliance133 for e in registro.REGISTRO_ADAPTADORES_LOCALES)
-    assert [e.version for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"] == ["1.3.2"]
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.2")
+    alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
+    assert [(e.clase, e.version) for e in alliance] == [(AdaptadorAlliance133, "1.3.3")]  # nunca las dos
+    assert all(e.clase is not AdaptadorAlliance for e in registro.REGISTRO_ADAPTADORES_LOCALES)
+    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.3")
 
 
 def test_el_registro_es_una_lista_explicita_sin_descubrimiento():
@@ -43,7 +44,8 @@ def test_el_registro_es_una_lista_explicita_sin_descubrimiento():
     arbol = ast.parse(fuente)
     assert not any(isinstance(n, (ast.Import, ast.ImportFrom)) and any(
         a.name in ("importlib", "pkgutil") for a in n.names) for n in ast.walk(arbol))
-    assert "alliance_133" not in fuente and "import_module" not in fuente and "iter_modules" not in fuente
+    assert "import_module" not in fuente and "iter_modules" not in fuente
+    assert "from .alliance_133 import AdaptadorAlliance133" in fuente and "from .alliance import" not in fuente
     assert isinstance(registro.REGISTRO_ADAPTADORES_LOCALES, tuple)
 
 

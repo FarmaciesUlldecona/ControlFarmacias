@@ -1,4 +1,5 @@
-"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; FACTURAS-0): FUERA DEL REGISTRO y SIN AUTORIDAD.
+"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; FACTURAS-0). CON AUTORIDAD desde el 2026-11-30 (DECISION DE PIO):
+sustituye a la 1.3.2 en ``registro.REGISTRO_ADAPTADORES_LOCALES`` y en la tupla de ``compositor_automatico``.
 
 Igual que la 1.3.2 (``alliance.AdaptadorAlliance``) salvo dos conceptos del resumen fiscal de la hoja de totales, que la
 1.3.2 no proyecta como movimiento y dejaban sin explicar el total documental (contrato minimo, banco del 2026-11-28):
@@ -10,11 +11,11 @@ Los importes se leen literalmente de su fila del resumen (base, IVA, RE y total)
 sentido es una decision funcional de Pio condicionada al signo (como ABONOS CLUBS en la 1.3.2): con el signo contrario,
 nulo o ilegible el sentido queda null (falla cerrado: el movimiento no explica el total).
 
-No se anade a ``registro.REGISTRO_ADAPTADORES_LOCALES``: el motor elige un unico lector por contenido y una segunda
-version de Alliance empataria con la 1.3.2 (LAYOUT_AMBIGUO) tambien en la ruta con autoridad. Se ejecuta solo con un
-motor de lista explicita (``MotorDocumentoLocal(backend, adaptadores=(AdaptadorAlliance133(),))``), por ejemplo en la
-repeticion fuera de linea version contra version (``certificacion/repeticion.py``). La autoridad sigue en la tupla
-``("alliance-local", "1.3.2")`` de ``compositor_automatico``.
+Hasta el 2026-11-30 estuvo fuera del registro y sin autoridad. Ahora la SUSTITUYE en el registro: nunca estan las dos,
+porque el motor elige un unico lector por contenido y dos versiones de Alliance empatarian (LAYOUT_AMBIGUO). La 1.3.2
+(``alliance.AdaptadorAlliance``) solo se ejecuta ya con un motor de lista explicita, por ejemplo en la repeticion
+fuera de linea version contra version (``certificacion/repeticion.py``). Tupla de autoridad: ``("alliance-local",
+"1.3.3")`` en ``compositor_automatico``.
 """
 from __future__ import annotations
 
@@ -67,7 +68,7 @@ def documentar_sentido_concepto_resumen_133(literal: str, importe: float | None)
 
 
 class AdaptadorAlliance133(AdaptadorAlliance):
-    version = "1.3.3"  # 1.3.3 (Pio, 2026-11-28): PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal; fuera del registro
+    version = "1.3.3"  # 1.3.3 (Pio, 2026-11-28): PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal; en el registro desde 30/11
 
     def _movimientos(self, documento: DocumentoLocal, pagina, filas: list[LineaLocal]) -> list[dict[str, Any]]:
         """El de la 1.3.2, mas los dos conceptos del resumen (``CONCEPTOS_RESUMEN_133``) en su orden de fila."""

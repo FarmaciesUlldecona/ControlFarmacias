@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 from ..catalogo import BackendLocalRequerido, ProveedorLocal
-from .alliance import AdaptadorAlliance
+from .alliance_133 import AdaptadorAlliance133
 from .base import AdaptadorBase
 from .cofares import AdaptadorCofares
 from .fedefarma import AdaptadorFedefarma
@@ -54,7 +54,9 @@ REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
     EntradaAdaptadorLocal(ProveedorLocal.HEFAME, AdaptadorHefame),
     EntradaAdaptadorLocal(ProveedorLocal.HPLUS_CONSUMO, AdaptadorHplusConsumo),
     EntradaAdaptadorLocal(ProveedorLocal.FEDEFARMA, AdaptadorFedefarma),
-    EntradaAdaptadorLocal(ProveedorLocal.ALLIANCE, AdaptadorAlliance),
+    # alliance-local 1.3.3 SUSTITUYE a la 1.3.2 (DECISION DE PIO, 2026-11-30): nunca las dos a la vez, para que el motor
+    # no empate dos versiones de Alliance (LAYOUT_AMBIGUO).
+    EntradaAdaptadorLocal(ProveedorLocal.ALLIANCE, AdaptadorAlliance133),
     EntradaAdaptadorLocal(ProveedorLocal.ECOCEUTICS, AdaptadorEcoceutics),
     EntradaAdaptadorLocal(ProveedorLocal.EPORTS, AdaptadorEports),
     EntradaAdaptadorLocal(ProveedorLocal.LOGISTA_PHARMA, AdaptadorLogista),
