@@ -17,7 +17,8 @@ Clases de resultado por valor:
   cargo cooperativo H1 de HEFAME); el verificador recalcula el valor con la regla y exige que el literal de la
   evidencia aparezca en su fila de la página.
 - ``DECISION_PIO``: evidencia con ``origen_autoridad = DECISION_FUNCIONAL_PIO`` y regla de la lista cerrada
-  ``REGLAS_DECISION_PIO`` (vacía hoy: ningún valor documentado la usa).
+  ``REGLAS_DECISION_PIO`` (desde 0.3.0, D1: el tipo por el signo del total), que comprueba la decisión.
+  ``DERIVADO:LECTOR`` (0.3.0) no tiene literal impreso: solo se comprueba su procedencia en la evidencia.
 - ``NO_LITERAL``: falla 1, 2 o 3, o la regla no está en ninguna lista.
 - ``NO_EVALUABLE``: pypdf no da texto de la página (falla cerrado en la certificación).
 
@@ -33,9 +34,11 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
+# 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
+#        Pio, las dos con su comprobacion de procedencia.
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -49,7 +52,7 @@ NO_EVALUABLE = "NO_EVALUABLE"
 CLASES_ACEPTADAS = frozenset({LITERAL, DERIVADO, DECISION_PIO})
 
 ORIGEN_DECISION_PIO = "DECISION_FUNCIONAL_PIO"
-REGLAS_DECISION_PIO: frozenset[str] = frozenset()
+# REGLAS_DECISION_PIO: debajo, junto a las reglas derivadas (0.3.0).
 
 _RE_IMPORTE_LITERAL = re.compile(r"^[+-]?\d{1,3}(?:\.\d{3})*(?:,\d+)?-?$|^[+-]?\d+(?:,\d+)?-?$")
 _RE_DECIMAL_VALOR = re.compile(r"^-?\d+(?:\.\d+)?$")
@@ -432,11 +435,52 @@ def _h1_cargo_cooperativo(campo: dict, factura: dict, contexto: dict | None = No
     return ok, ("H1_IGUAL_AL_RECALCULADO" if ok else "H1_DISTINTO_DEL_RECALCULADO")
 
 
+REGLA_DERIVADO_LECTOR = "DERIVADO:LECTOR"
+REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
+_RE_CIF_VALOR = re.compile(r"^[A-HJNP-SUVW]\d{7}[0-9A-J]$")
+
+
+def _derivado_lector(campo: dict, factura: dict, _contexto: dict | None = None) -> tuple[bool, str]:
+    """0.3.0 (decision de Pio, 2026-11-30): CIF del emisor sacado del maestro porque el lector reconoce el formato.
+
+    Procedencia exigida en la evidencia: el lector elegido RECONOCIDO, ningun otro lector que reconozca, el CIF del
+    maestro igual al valor y ningun CIF impreso distinto. El maestro lo comprueba el contrato (1.2.0)."""
+    ubicacion = (campo.get("evidencia") or [{}])[0].get("ubicacion") or {}
+    valor = str(campo.get("valor") or "")
+    if not _RE_CIF_VALOR.match(valor):
+        return False, "DERIVADO_LECTOR_CIF_NO_VALIDO"
+    if ubicacion.get("estado") != "RECONOCIDO" or not ubicacion.get("lector"):
+        return False, "DERIVADO_LECTOR_NO_DEMOSTRADO"
+    if ubicacion.get("otros_reconocen") != []:
+        return False, "DERIVADO_LECTOR_AMBIGUO"
+    if ubicacion.get("cif_maestro") != valor:
+        return False, "DERIVADO_LECTOR_NO_DEMOSTRADO"
+    if any(re.sub(r"[^0-9A-Z]", "", str(x).upper()) != valor for x in ubicacion.get("cif_impreso") or []):
+        return False, "DERIVADO_LECTOR_CONTRADICE_CIF_IMPRESO"
+    return True, "DERIVADO_LECTOR_DEMOSTRADO"
+
+
+def _d1_tipo_por_signo(campo: dict, factura: dict, _contexto: dict | None = None) -> tuple[bool, str]:
+    """D1 (decision de Pio, 2026-11-29): FACTURA si el total impreso es positivo, ABONO si es negativo."""
+    total = _valor_decimal((factura.get("totales") or {}).get("total"))
+    if total is None or total == 0:
+        return False, "D1_SIN_TOTAL_CON_SIGNO"
+    esperado = "FACTURA" if total > 0 else "ABONO"
+    literal_total = ((factura.get("totales") or {}).get("total") or {}).get("literal")
+    if normalizar_estricto(str(campo.get("literal") or "")) != normalizar_estricto(str(literal_total or "")):
+        return False, "D1_EVIDENCIA_NO_ES_EL_TOTAL"
+    return (campo.get("valor") == esperado, "D1_IGUAL_AL_SIGNO" if campo.get("valor") == esperado else "D1_DISTINTO_DEL_SIGNO")
+
+
 REGLAS_DERIVADAS: dict[str, Callable[[dict, dict, dict | None], tuple[bool, str]]] = {
     "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO": _r14_importe_es_total,
     # H1: nombre con el que hefame-local 1.3.0 marca la evidencia del cargo (el subtotal S.R. impreso).
     "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE": _h1_cargo_cooperativo,
+    # 0.3.0 (Pio, 2026-11-30): CIF del maestro por reconocimiento del lector (sin literal impreso).
+    REGLA_DERIVADO_LECTOR: _derivado_lector,
 }
+# Decisiones de Pio con su comprobacion (0.3.0): el tipo por el signo del total (D1).
+REGLAS_DECISION_PIO = {REGLA_D1: _d1_tipo_por_signo}
 # Reglas cuyo campo no copia el literal de la evidencia (la evidencia es el subtotal impreso del que se recalcula): la
 # regla comprueba ella misma que ese literal es el subtotal de su fila.
 REGLAS_CON_LITERAL_DE_CALCULO = frozenset({"DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"})
@@ -510,6 +554,14 @@ def valores_documentados(factura: dict) -> Iterable[tuple[str, dict]]:
 def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> ResultadoValor:
     evidencias = campo.get("evidencia") or []
     literal = campo.get("literal")
+    # 0.3.0: DERIVADO:LECTOR no tiene literal impreso (el CIF va en imagen): se verifica solo su procedencia.
+    reglas_ev = [(e.get("ubicacion") or {}).get("regla") for e in evidencias if isinstance(e, dict)]
+    if REGLA_DERIVADO_LECTOR in reglas_ev:
+        pagina = evidencias[0].get("pagina") if isinstance(evidencias[0], dict) else None
+        if len(evidencias) != 1:
+            return ResultadoValor(ruta, NO_LITERAL, "DERIVADO_LECTOR_EVIDENCIA_NO_UNICA", REGLA_DERIVADO_LECTOR, pagina)
+        ok, motivo = _derivado_lector(campo, factura, None)
+        return ResultadoValor(ruta, DERIVADO if ok else NO_LITERAL, motivo, REGLA_DERIVADO_LECTOR, pagina)
     if not evidencias or not isinstance(literal, str) or not literal.strip():
         return ResultadoValor(ruta, NO_LITERAL, "SIN_EVIDENCIA_O_LITERAL", None, None)
     inicio, fin = factura.get("pagina_inicio"), factura.get("pagina_fin")
@@ -545,7 +597,8 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
             return ResultadoValor(ruta, NO_LITERAL, "LITERAL_DE_EVIDENCIA_DISTINTO", regla, pagina)
     if ubicacion.get("origen_autoridad") == ORIGEN_DECISION_PIO:
         if regla in REGLAS_DECISION_PIO:
-            return ResultadoValor(ruta, DECISION_PIO, "DECISION_FUNCIONAL_PIO", regla, pagina_final)
+            ok, motivo = REGLAS_DECISION_PIO[regla](campo, factura, None)
+            return ResultadoValor(ruta, DECISION_PIO if ok else NO_LITERAL, motivo, regla, pagina_final)
         return ResultadoValor(ruta, NO_LITERAL, "DECISION_PIO_NO_RECONOCIDA", regla, pagina_final)
     if regla_final in REGLAS_DERIVADAS:
         contexto = {"ruta": ruta, "texto": texto, "pagina": pagina_final, "literal_evidencia": literal_final}

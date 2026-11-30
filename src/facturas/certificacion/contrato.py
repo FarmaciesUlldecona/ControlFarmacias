@@ -19,7 +19,10 @@ Seis controles por factura; cada uno da un codigo de fallo que lleva el document
    bloquea: la factura no certifica sus vencimientos).
 4. ``CUADRE_FISCAL``: ningun ``CUADRE_TOTAL`` ni ``TRAMO_*`` en ``FALLO`` (tolerancia de siempre, 0,01).
 5. ``TOTAL_DOCUMENTAL_NO_EXPLICADO`` / ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: albaranes (``importe_total``) + movimientos
-   (``importe``), con signo por sentido, = total, con tolerancia ``min(0,01 x filas; 0,50)`` (F0-8).
+   (``importe``), con signo por sentido, = total, con tolerancia ``min(0,01 x filas; 0,50)`` (F0-8). 1.3.0 (Pio,
+   2026-11-30): tabla cerrada por lector (``TOTAL_DOCUMENTAL_POR_LECTOR``); con filas NETAS (Cofares, HEFAME,
+   Fedefarma) se usan sus bases y se comparan con la suma de bases mas los otros fuera del IVA; lector fuera de la
+   tabla, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``.
 6. ``DESTINATARIO_NO_ES_PIO`` (1.1.0, orden de Pio del 2026-11-29): el destinatario se resuelve con la misma regla
    que la barrera de farmacia (``barrera_farmacia.resolver_farmacia_documental``: NIF con evidencia y, sin NIF, el
    nombre) y tiene que ser PIO; cualquier otro resultado (otra farmacia, contradictorio o no demostrable) falla.
@@ -38,8 +41,17 @@ from src.facturas.barrera_farmacia import resolver_farmacia_documental
 from .emisor import cif_valido
 from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.2.0"  # 1.1.0: control 6, destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR (Pio, 2026-11-30)
+VERSION = "1.3.0"  # 1.1.0: destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR; 1.3.0: total documental por lector
 DERIVADO_LECTOR = "DERIVADO:LECTOR"
+CON_IVA = "CON_IVA"
+NETOS = "NETOS"
+# 1.3.0 (decision de Pio, 2026-11-30): como vienen albaranes y movimientos de cada lector. Lector fuera: no evaluable.
+TOTAL_DOCUMENTAL_POR_LECTOR = {
+    "alliance-local": CON_IVA,
+    "cofares-local": NETOS,
+    "hefame-local": NETOS,
+    "fedefarma-local": NETOS,
+}
 
 APAGADO = "APAGADO"
 SOMBRA = "SOMBRA"
@@ -251,18 +263,43 @@ def _con_signo(importe: Decimal, sentido: Any) -> Decimal | None:
     return None
 
 
+def _objetivo_neto(factura: dict) -> Decimal | None:
+    """Suma de bases (base imponible total o, sin ella, la de los tramos) mas los otros importes fuera del IVA."""
+    totales = factura.get("totales") or {}
+    base = _decimal(totales.get("base_imponible"))
+    if base is None:
+        bases = [_decimal(t.get("base")) for t in factura.get("impuestos") or [] if isinstance(t, dict)]
+        if not bases or any(b is None for b in bases):
+            return None
+        base = sum(bases, Decimal("0"))
+    return base + (_decimal(totales.get("otros")) or Decimal("0"))
+
+
 def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) -> None:
+    # 1.3.0 (Pio, 2026-11-30): tabla cerrada por lector. CON_IVA: filas con IVA frente al total. NETOS: filas en base
+    # imponible frente a la suma de bases (mas los otros fuera del IVA); bases + IVA + RE = total lo comprueba el lector.
+    modo = TOTAL_DOCUMENTAL_POR_LECTOR.get(informe.lector or "")
+    neto = modo == NETOS
     filas: list[tuple[str, Decimal | None]] = []
     for albaran in factura.get("albaranes") or []:
-        importe = _decimal(albaran.get("importe_total"))
+        importe = _decimal(albaran.get("importe_base")) if neto else None
+        importe = importe if importe is not None else _decimal(albaran.get("importe_total"))
         filas.append(("albaran", None if importe is None else _con_signo(importe, albaran.get("sentido"))))
     for movimiento in factura.get("movimientos_comerciales") or []:
-        importe = _decimal(movimiento.get("importe"))
+        importe = _decimal(movimiento.get("base")) if neto else None
+        importe = importe if importe is not None else _decimal(movimiento.get("importe"))
         filas.append(("movimiento", None if importe is None else _con_signo(importe, movimiento.get("sentido"))))
     n = len(filas)
     tolerancia = min(TOLERANCIA_POR_FILA * n, TOLERANCIA_TOPE)
-    control: dict[str, Any] = {"filas": n, "tolerancia": str(tolerancia)}
+    control: dict[str, Any] = {"filas": n, "tolerancia": str(tolerancia), "modo": modo}
     informe.controles["total_documental"] = control
+    if modo is None:
+        control.update(resultado="NO_EVALUABLE", motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
+        informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
+        return
+    if neto:
+        total = _objetivo_neto(factura)
+        control["objetivo"] = "SUMA_DE_BASES_MAS_OTROS"
     sin_importe = sum(1 for _, v in filas if v is None)
     if total is None or n == 0 or sin_importe:
         control.update(resultado="NO_EVALUABLE", filas_sin_importe_o_sentido=sin_importe,

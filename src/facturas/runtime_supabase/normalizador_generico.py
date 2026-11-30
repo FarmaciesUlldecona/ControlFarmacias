@@ -294,7 +294,10 @@ def _albaranes(vista: dict) -> list[dict]:
     for orden, a in enumerate(vista["albaranes"], 1):
         if is_dataclass(a):
             total = _campo_de_albaran(a, "total", a.total)
-            base = _campo_de_albaran(a, "base", a.bases[0] if len(a.bases) == 1 else None)
+            # La base del albaran es la suma de sus bases impresas; el lector la documenta con el literal compuesto
+            # ("3,14+20,92") de su columna "base".
+            suma = sum((Decimal(str(b)) for b in a.bases), Decimal("0")) if a.bases else None
+            base = _campo_de_albaran(a, "base", str(suma.quantize(Decimal("0.01"))) if suma is not None else None)
             salida.append({"orden": orden, "numero": _campo_de_albaran(a, "numero_albaran", a.numero_albaran),
                            "fecha": _campo_de_albaran(a, "fecha", a.fecha, fecha=True),
                            "sentido": sentido_d2(a.sentido, None, _decimal(total), albaran=True),
@@ -411,14 +414,18 @@ def adaptar_resultado_generico(local, texto: str | None = None) -> dict:
     facturas = [_factura(local, v, texto or "") for v in vistas]
     cubiertas = {p for v in vistas for p in range(v["paginas"][0], v["paginas"][1] + 1)}
     sin_factura = set(range(1, local.documento["pages"] + 1)) - cubiertas
-    paginas_resumen = sin_factura if sin_factura and sin_factura <= paginas_de_resumen(local) else frozenset()
+    # Cada pagina sin factura se declara con su tipo solo si el lector demuestra en ella un resumen documental; una
+    # pagina sin factura y sin resumen no se declara y preparar_documento falla cerrado.
+    resumen = paginas_de_resumen(local)
+    declaradas = [{"pagina": p, "tipo": "RESUMEN", "origen": "LECTOR_OTROS_RESUMEN"} for p in sorted(sin_factura & resumen)]
     documento = {"documento_completo_demostrado": local.documento_completo_demostrado,
                  "numero_paginas": local.documento["pages"], "facturas": facturas,
+                 **({"paginas_no_factura": declaradas} if declaradas else {}),
                  "metadata_tecnica": {"version_normalizador": VERSION_NORMALIZADOR,
                                       "documento": _serializar({k: v for k, v in local.documento.items()}),
                                       "resumen_documento": _serializar(local.otros),
                                       "validaciones_documento": _serializar(local.controles_conciliacion)}}
-    return preparar_documento(documento, [], paginas_resumen=paginas_resumen)["resultado_json"]
+    return preparar_documento(documento, [])["resultado_json"]
 
 
 def paginas_de_resumen(local) -> set[int]:

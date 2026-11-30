@@ -28,7 +28,8 @@ def _factura(**cambios):
         "tipo_documento": _campo("FACTURA_DUPLICADO"),
         "proveedor": {"nif": _campo("A50004324")},
         "destinatario": {"nif": _campo(PIO.nif)},
-        "totales": {"total": _campo("100.00")},
+        # base_imponible: la usa el total documental NETOS (1.3.0); Alliance (CON_IVA) compara con el total.
+        "totales": {"total": _campo("100.00"), "base_imponible": _campo("100.00")},
         "vencimientos": [{"orden": 1, "fecha": _campo({"iso": "2026-12-05"}), "importe": _campo("100.00", regla=R14)}],
         "validaciones": [{"codigo": "CUADRE_TOTAL", "resultado": "OK"}, {"codigo": "TRAMO_1_IVA", "resultado": "OK"},
                          {"codigo": "TRAMO_1_RE", "resultado": "NO_EVALUABLE"}],
@@ -220,7 +221,7 @@ def test_el_contrato_no_depende_de_los_lectores():
 
 
 def test_version_del_contrato():
-    assert c.VERSION == "1.2.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+    assert c.VERSION == "1.3.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
 
 
 # --------------------------------------------------------------------- 1.2.0: DERIVADO:LECTOR (orden de Pio, 2026-11-30)
@@ -309,3 +310,32 @@ def test_5450053097_de_otra_cuenta_sale_rechazada():
     informe = c.evaluar_factura(_factura(destinatario=destinatario), "alliance-local")
     assert [x["codigo"] for x in informe.fallos] == [c.DESTINATARIO_NO_ES_PIO]
     assert informe.fallos[0]["estado"] == "NO_DEMOSTRABLE"
+
+
+# --------------------------------------------------------------------- 1.3.0: total documental por lector (Pio, 2026-11-30)
+
+def test_tabla_cerrada_del_total_documental():
+    assert c.TOTAL_DOCUMENTAL_POR_LECTOR == {"alliance-local": "CON_IVA", "cofares-local": "NETOS",
+                                             "hefame-local": "NETOS", "fedefarma-local": "NETOS"}
+
+
+def test_netos_se_comparan_con_la_suma_de_bases_mas_otros():
+    factura = _factura(totales={"total": _campo("121.00"), "base_imponible": _campo("90.00"), "otros": _campo("10.02")},
+                       albaranes=[{"sentido": "CARGO", "importe_total": _campo("110.00"), "importe_base": _campo("110.00")}],
+                       movimientos_comerciales=[{"sentido": "ABONO", "importe": None, "base": _campo("-10.00")}])
+    control = c.evaluar_factura(factura, "hefame-local").controles["total_documental"]
+    assert (control["resultado"], control["modo"], control["diferencia"]) == ("OK", "NETOS", "-0.02")
+    # Con IVA (Alliance) la misma factura no cuadra: el movimiento no tiene importe con IVA.
+    assert c.evaluar_factura(factura, "alliance-local").controles["total_documental"]["resultado"] != "OK"
+
+
+def test_netos_sin_suma_de_bases_no_es_evaluable():
+    factura = _factura(totales={"total": _campo("100.00")})
+    informe = c.evaluar_factura(factura, "fedefarma-local")
+    assert informe.controles["total_documental"]["resultado"] == "NO_EVALUABLE"
+
+
+def test_lector_fuera_de_la_tabla_no_es_evaluable():
+    informe = c.evaluar_factura(_factura(), "suavinex-local")
+    assert {"codigo": c.TOTAL_DOCUMENTAL_NO_EVALUABLE, "filas": 3,
+            "motivo": "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL"} in informe.fallos

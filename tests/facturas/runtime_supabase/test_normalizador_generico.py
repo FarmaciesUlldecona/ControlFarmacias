@@ -147,24 +147,34 @@ def test_derivado_lector_sin_entrada_unica_en_el_maestro():
 
 # ------------------------------------------------------------------------------------------------- paginas de resumen
 
-def _doc_minimo(paginas, inicio, fin):
+def _doc_minimo(paginas, inicio, fin, declaradas=None):
     factura = {"provenance": {"segment_id": f"paginas-{inicio}-{fin}", "paginas": list(range(inicio, fin + 1))},
                "pagina_inicio": inicio, "pagina_fin": fin}
-    return {"documento_completo_demostrado": True, "numero_paginas": paginas, "facturas": [factura]}
+    doc = {"documento_completo_demostrado": True, "numero_paginas": paginas, "facturas": [factura]}
+    if declaradas is not None:
+        doc["paginas_no_factura"] = declaradas
+    return doc
 
 
-def test_preparar_documento_sin_paginas_de_resumen_no_cambia():
+def test_preparar_documento_sin_declaracion_no_cambia():
     with pytest.raises(ValueError, match="COBERTURA_DOCUMENTAL_INCOMPLETA"):
         preparar_documento(_doc_minimo(2, 2, 2), [])
     assert preparar_documento(_doc_minimo(2, 1, 2), [])["resultado_json"]["numero_paginas"] == 2
 
 
-def test_preparar_documento_admite_solo_las_paginas_de_resumen_declaradas():
-    assert preparar_documento(_doc_minimo(2, 2, 2), [], paginas_resumen={1})
-    with pytest.raises(ValueError, match="COBERTURA_DOCUMENTAL_INCOMPLETA"):
-        preparar_documento(_doc_minimo(3, 2, 2), [], paginas_resumen={1})      # la 3 queda sin cubrir
-    with pytest.raises(ValueError, match="COBERTURA_DOCUMENTAL_INCOMPLETA"):
-        preparar_documento(_doc_minimo(2, 1, 2), [], paginas_resumen={1})      # resumen solapado con la factura
+def test_preparar_documento_admite_solo_las_paginas_declaradas_como_resumen():
+    assert preparar_documento(_doc_minimo(2, 2, 2, [{"pagina": 1, "tipo": "RESUMEN"}]), [])
+    with pytest.raises(ValueError, match="COBERTURA_DOCUMENTAL_INCOMPLETA"):      # la 3 queda sin declarar
+        preparar_documento(_doc_minimo(3, 2, 2, [{"pagina": 1, "tipo": "RESUMEN"}]), [])
+    with pytest.raises(ValueError, match="COBERTURA_DOCUMENTAL_INCOMPLETA"):      # resumen solapado con la factura
+        preparar_documento(_doc_minimo(2, 1, 2, [{"pagina": 1, "tipo": "RESUMEN"}]), [])
+
+
+@pytest.mark.parametrize("declaradas", [[{"pagina": 1, "tipo": "OTRA"}], [{"pagina": 1}], [{"pagina": "1", "tipo": "RESUMEN"}],
+                                        [{"pagina": 9, "tipo": "RESUMEN"}], [{"pagina": 1, "tipo": "RESUMEN"}] * 2, {"pagina": 1}])
+def test_declaracion_invalida_falla_cerrado(declaradas):
+    with pytest.raises(ValueError, match="PAGINAS_NO_FACTURA_INVALIDAS"):
+        preparar_documento(_doc_minimo(2, 2, 2, declaradas), [])
 
 
 # ------------------------------------------------------------------------------------------------- PDF reales
@@ -209,6 +219,7 @@ def test_cf_de_fedefarma_retencion_en_otros_y_como_cargo():
     [informe] = [i for i in c.evaluar_documento(n) if i.factura == "CF26-005132"]
     assert informe.cumple, informe.fallos
     assert n["metadata_tecnica"]["resumen_documento"] and n["metadata_tecnica"]["validaciones_documento"]
+    assert n["paginas_no_factura"] == [{"pagina": 1, "tipo": "RESUMEN", "origen": "LECTOR_OTROS_RESUMEN"}]
 
 
 def test_copia_con_incidencia_bloqueante_falla_cerrada():

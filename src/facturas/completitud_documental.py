@@ -24,7 +24,7 @@ COBERTURA_ADAPTADORES = {
     "dermofarm-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
     "gas-casa-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
     "pierre-fabre-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
-    "suavinex-local": "COBERTURA_PARCIAL_FAIL_CLOSED",  # sustituye a suavinex-historico-local (Pio, 2026-11-28)
+    "suavinex-local": "COBERTURA_PARCIAL_FAIL_CLOSED",  # sustituye a suavinex-historico-local (Pio, 2026-11-28); completitud propia (Pio, 2026-11-30)
 }
 
 
@@ -73,4 +73,15 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
         return estructura_valida
     if adapter_id == "logista-pharma-local":
         return estructura_valida and len(documento.paginas) == 1
+    if adapter_id == "suavinex-local":
+        # DECISION DE PIO (2026-11-30): completitud de Suavinex. Facturas planas (sin layout): una por segmento, con sus
+        # paginas, numero y total, sin incidencias bloqueantes y con todos sus controles internos en OK (suma de
+        # lineas, bases, cuotas, neto + impuestos = total, vencimientos).
+        paginas = [f.get("paginas") for f in facturas if isinstance(f, Mapping)]
+        return (not bloqueantes and segmentos_cubiertos and all(p for p in paginas)
+                and all(isinstance(f.get("numero_factura"), Mapping) and isinstance((f.get("totales") or {}).get("total"), Mapping)
+                        for f in facturas if isinstance(f, Mapping))
+                and all(c.get("resultado") == "OK" for f in facturas if isinstance(f, Mapping)
+                        for c in (f.get("controles") or []) if isinstance(c, Mapping))
+                and all(f.get("controles") for f in facturas if isinstance(f, Mapping)))
     return False

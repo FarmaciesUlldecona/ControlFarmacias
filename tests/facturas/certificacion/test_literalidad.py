@@ -217,15 +217,15 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
     assert modulos <= {"__future__", "datetime", "re", "unicodedata", "dataclasses", "decimal", "pathlib", "typing", "io", "pypdf"}
 
 
-def test_version_0_2_2():
-    assert lit.VERSION == "0.2.2"
+def test_version_0_3_0():
+    assert lit.VERSION == "0.3.0"
 
 
 def test_lista_cerrada_de_reglas():
     assert set(lit.REGLAS_DERIVADAS) == {"R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO",
-                                         "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"}
+                                         "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE", "DERIVADO:LECTOR"}
     assert lit.REGLAS_CON_LITERAL_DE_CALCULO == frozenset({"DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"})
-    assert lit.REGLAS_DECISION_PIO == frozenset()
+    assert set(lit.REGLAS_DECISION_PIO) == {"D1_TIPO_POR_SIGNO_DEL_TOTAL"}
 
 
 # --- PDF real mínimo leído con pypdf ----------------------------------------------------------------------------

@@ -75,12 +75,37 @@ def clasificar_identidad(factura, existentes):
     return "DUPLICADA" if duplicate else "NUEVA"
 
 
-def preparar_documento(documento, segmentos_autorizados, *, paginas_resumen=frozenset()):
+TIPOS_PAGINA_NO_FACTURA = frozenset({"RESUMEN"})
+
+
+def paginas_no_factura_declaradas(documento):
+    """Paginas que el lector declara como no factura (DECISION DE PIO, 2026-11-30), con su tipo.
+
+    ``documento["paginas_no_factura"]``: lista de ``{"pagina": n, "tipo": "RESUMEN", ...}``. Misma regla que la RPC
+    (migracion 45): tipo de la lista cerrada, pagina entera dentro del documento y sin repetir. Sin la clave, ninguna
+    (Alliance, sin cambios). Una declaracion invalida falla cerrado."""
+    declaradas = documento.get("paginas_no_factura")
+    if declaradas is None:
+        return set()
+    if not isinstance(declaradas, list):
+        raise ValueError("PAGINAS_NO_FACTURA_INVALIDAS")
+    paginas = []
+    for d in declaradas:
+        if (not isinstance(d, dict) or d.get("tipo") not in TIPOS_PAGINA_NO_FACTURA or type(d.get("pagina")) is not int
+                or not 1 <= d["pagina"] <= documento["numero_paginas"]):
+            raise ValueError("PAGINAS_NO_FACTURA_INVALIDAS")
+        paginas.append(d["pagina"])
+    if len(paginas) != len(set(paginas)):
+        raise ValueError("PAGINAS_NO_FACTURA_INVALIDAS")
+    return set(paginas)
+
+
+def preparar_documento(documento, segmentos_autorizados):
     """Conserva TODO el inventario. Nunca recorta facturas para persistencia parcial.
 
-    ``paginas_resumen`` (normalizador generico, 2026-11-30): paginas que el lector demuestra como resumen documental
-    sin factura (el resumen de las decenas de Fedefarma); son las unicas que pueden quedar fuera de las facturas. Por
-    defecto ninguna (Alliance, sin cambios)."""
+    Inventario (DECISION DE PIO, 2026-11-30): las paginas de factura mas las que el lector declara como no factura
+    (``paginas_no_factura``, tipo RESUMEN) cubren el documento, sin solaparse. Una pagina sin declarar sigue
+    bloqueando."""
     doc = deepcopy(documento)
     if doc.get("documento_completo_demostrado") is not True:
         raise ValueError("DOCUMENTO_INCOMPLETO")
@@ -120,7 +145,7 @@ def preparar_documento(documento, segmentos_autorizados, *, paginas_resumen=froz
         factura["identidad_estado"] = "NUEVA" if key else "IDENTIDAD_NO_DEMOSTRADA"
         if resolver_farmacia_documental(factura).farmacia_documental != "PIO":
             factura["identidad_estado"] = "IDENTIDAD_NO_DEMOSTRADA"
-    resumen = set(paginas_resumen)
+    resumen = paginas_no_factura_declaradas(doc)
     if pages & resumen or pages | resumen != set(range(1, doc["numero_paginas"] + 1)):
         raise ValueError("COBERTURA_DOCUMENTAL_INCOMPLETA")
     selected = list(segmentos_autorizados)

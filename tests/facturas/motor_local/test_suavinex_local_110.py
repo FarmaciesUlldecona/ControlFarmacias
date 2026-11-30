@@ -58,11 +58,12 @@ def test_historico_retirado_con_su_texto_fijo():
     assert "SUAVINEX" not in Path(historicos_gold1.__file__).read_text(encoding="utf-8").upper()
 
 
-def test_motor_elige_suavinex_local_con_su_referencia_y_sin_completitud():
-    """PDF del repositorio (siempre disponible): el registro elige suavinex-local, que falla cerrado en completitud."""
+def test_motor_elige_suavinex_local_con_su_referencia_y_completitud():
+    """PDF del repositorio (siempre disponible): el registro elige suavinex-local, con su completitud demostrada desde
+    la decision de Pio del 2026-11-30 (una factura por segmento, sin bloqueantes y con sus controles en OK)."""
     resultado = MotorDocumentoLocal(BackendPdfium()).extraer(PDF_REPO)
     assert (resultado.documento["layout"], resultado.documento["layout_version"]) == ("suavinex-local", "1.1.0")
-    assert resultado.documento_completo_demostrado is False
+    assert resultado.documento_completo_demostrado is True
     [factura] = resultado.facturas
     assert factura["numero_factura"]["valor"] == "0702638508"
     [albaran] = factura["albaranes"]

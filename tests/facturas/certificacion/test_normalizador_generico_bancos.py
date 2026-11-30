@@ -6,16 +6,16 @@ por aqui: lo fija test_contrato_banco_alliance, sin cambios. Sin autoridad para 
 Espejo local (espejo_local: se salta solo si falta el espejo entero; si falta un PDF, falla). El banco de la IA esta
 fuera del repositorio y se lee por sha256: si falta o ha cambiado, FALLA. Sin datos de personas.
 
-Listas cerradas (lo que queda sin decision de Pio):
-- Fedefarma y HEFAME, ``TOTAL_DOCUMENTAL_NO_EXPLICADO`` con diferencia = -(IVA + RE): sus albaranes y movimientos van
-  en base imponible y el control 5 compara con el total con IVA (pendiente de decidir: comparar con la base);
-- Cofares, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: sus movimientos solo imprimen la base, sin importe total por fila;
-- Fedefarma CF25-016015, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: una fila OTRO fuera de las listas de D2;
-- Suavinex, los 19, ``DOCUMENTO_INCOMPLETO``: completitud_documental no demuestra la completitud de suavinex-local;
+Decisiones de Pio del 2026-11-30 aplicadas: total documental por lector (Cofares, HEFAME y Fedefarma NETOS, frente a
+la suma de bases), completitud de Suavinex, DERIVADO:LECTOR y D1 en la literalidad 0.3.0, y paginas de resumen
+declaradas. Listas cerradas (lo que queda):
+- Fedefarma CF25-016015, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: una fila OTRO («ABONO DTO POR VOLUMEN ...») fuera de D2;
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
-- literalidad: CIF por DERIVADO:LECTOR (no impreso), tipo por D1 cuando difiere del literal (decision de Pio aun no en
-  la lista cerrada de la 0.2.2) y evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio
-  de Fedefarma, H1 de HEFAME).
+- Suavinex: el lector no extrae el destinatario (``DESTINATARIO_NO_ES_PIO``) y Suavinex no esta en la tabla del total
+  documental (``LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL``);
+- literalidad: la base de los albaranes con varias bases, que el lector documenta con un literal compuesto
+  («3,14+20,92»), y evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio de Fedefarma,
+  H1 de HEFAME).
 """
 from __future__ import annotations
 
@@ -51,21 +51,21 @@ BANCOS = {
                        "fbc3205d2161 fd4e51104638 fe88feb306e8",
 }
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
-NO_EVALUABLES_COFARES = 22
-CUMPLEN = {"cofares-local": {"5450054436"}, "fedefarma-local": {"CF26-005132"}, "hefame-local": set()}
-LITERALIDAD_OK = {"cofares-local": 0, "hefame-local": 12, "fedefarma-local": 38}
+NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": {"CF25-016015"}}
+LITERALIDAD_OK = {"cofares-local": 2, "hefame-local": 0, "fedefarma-local": 17, "suavinex-local": 26}
 LITERALIDAD_EXPLICADA = {
     "cofares-local": {
-        "/proveedor/nif:LITERAL_AUSENTE_EN_LA_PAGINA:DERIVADO:LECTOR",
-        "/tipo_documento:DECISION_PIO_NO_RECONOCIDA:D1_TIPO_POR_SIGNO_DEL_TOTAL",
+        "/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_BASES_VISIBLES",
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA",
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE",
         "/movimientos_comerciales:LITERAL_DE_EVIDENCIA_DISTINTO:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA"},
-    "hefame-local": {"/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
+    "hefame-local": {"/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_BASE_EXPLICITAS",
+                     "/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
     "fedefarma-local": {
+        "/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_IVA_EXPLICITAS",
         "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO",
-        "/movimientos_comerciales:LITERAL_AUSENTE_EN_LA_PAGINA:LINEA_ARTICULO_SERVICIO",
-        "/tipo_documento:DECISION_PIO_NO_RECONOCIDA:D1_TIPO_POR_SIGNO_DEL_TOTAL"},
+        "/movimientos_comerciales:LITERAL_AUSENTE_EN_LA_PAGINA:LINEA_ARTICULO_SERVICIO"},
+    "suavinex-local": set(),
 }
 GEN = Path(r"C:\ControlFarmacias\estrategia_facturas\generico")
 VALIDACION_V2_SHA256 = "bd14f61a3a95c6db2d359661baf1e11f0edd996a9af300ca26bda1991be8bd76"
@@ -115,8 +115,13 @@ def _valor(campo):
     return (campo or {}).get("valor")
 
 
-def test_suavinex_falla_cerrado_por_completitud(bancos):
-    assert bancos["suavinex-local"]["errores"] == {sha: "DOCUMENTO_INCOMPLETO" for sha in BANCOS["suavinex-local"].split()}
+def test_suavinex_completo_pero_sin_destinatario_ni_tabla(bancos):
+    assert bancos["suavinex-local"]["errores"] == {}
+    for x in bancos["suavinex-local"]["facturas"]:
+        assert [(f["codigo"], f.get("motivo")) for f in x["informe"].fallos if f["codigo"] != "DESTINATARIO_NO_ES_PIO"] == [
+            ("TOTAL_DOCUMENTAL_NO_EVALUABLE", "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")]
+        assert x["informe"].controles["destinatario"]["resultado"] == "FALLO"
+        assert x["informe"].controles["cif_emisor"]["resultado"] == "OK"
 
 
 def test_fedefarma_dos_documentos_incompletos_por_el_lector(bancos):
@@ -126,33 +131,24 @@ def test_fedefarma_dos_documentos_incompletos_por_el_lector(bancos):
 
 def test_recuentos_de_facturas(bancos):
     assert {lector: len(b["facturas"]) for lector, b in bancos.items()} == {
-        "cofares-local": 23, "hefame-local": 17, "suavinex-local": 0, "fedefarma-local": 91}
+        "cofares-local": 23, "hefame-local": 17, "suavinex-local": 26, "fedefarma-local": 91}
 
 
 @pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local"])
 def test_contrato_con_lista_cerrada(bancos, lector):
-    cumplen, no_evaluables, base = set(), [], []
-    for x in bancos[lector]["facturas"]:
-        informe, factura = x["informe"], x["factura"]
-        codigos = [f["codigo"] for f in informe.fallos]
-        if not codigos:
-            cumplen.add(informe.factura)
-        elif codigos == ["TOTAL_DOCUMENTAL_NO_EVALUABLE"]:
-            no_evaluables.append(informe.factura)
-        else:
-            assert codigos == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"], (informe.factura, informe.fallos)
-            impuestos = sum((Decimal(str(_valor(factura["totales"].get(k)) or 0))
-                             for k in ("iva", "recargo_equivalencia")), Decimal("0"))
-            diferencia = Decimal(informe.controles["total_documental"]["diferencia"])
-            assert abs(diferencia + impuestos) <= Decimal("0.01"), (informe.factura, diferencia, impuestos)
-            base.append(informe.factura)
-    assert cumplen == CUMPLEN[lector]
-    if lector == "cofares-local":
-        assert len(no_evaluables) == NO_EVALUABLES_COFARES and not base
-    elif lector == "fedefarma-local":
-        assert no_evaluables == ["CF25-016015"] and len(base) == 89
-    else:
-        assert not no_evaluables and len(base) == 17
+    no_cumplen = {x["informe"].factura: [f["codigo"] for f in x["informe"].fallos]
+                  for x in bancos[lector]["facturas"] if not x["informe"].cumple}
+    assert set(no_cumplen) == NO_CUMPLEN[lector]
+    assert all(c == ["TOTAL_DOCUMENTAL_NO_EVALUABLE"] for c in no_cumplen.values())
+    assert all(x["informe"].controles["total_documental"]["modo"] == "NETOS" for x in bancos[lector]["facturas"])
+
+
+def test_bonificacion_positiva_de_fedefarma_cuadra_con_cargo(bancos):
+    """Decision de Pio: la bonificacion positiva decide el cuadre; con CARGO cuadra, asi que se queda."""
+    [x] = [x for x in bancos["fedefarma-local"]["facturas"] if x["informe"].factura == "VN2605-0003545"]
+    [bonificacion] = [m for m in x["factura"]["movimientos_comerciales"]
+                      if m["tipo"] == "BONIFICACION" and Decimal(str(_valor(m["importe"]))) > 0]
+    assert bonificacion["sentido"] == "CARGO" and x["informe"].cumple
 
 
 @pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local"])
@@ -167,7 +163,7 @@ def test_cif_vencimientos_cuadre_fiscal_y_destinatario(bancos, lector):
         assert controles["vencimientos"]["resultado"] in esperado | {"NO_APLICA"}, x["informe"].factura
 
 
-@pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local"])
+@pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local", "suavinex-local"])
 def test_literalidad_con_fallos_explicados(bancos, lector):
     facturas = bancos[lector]["facturas"]
     assert sum(x["literalidad"] == "LITERALIDAD_OK" for x in facturas) == LITERALIDAD_OK[lector]
