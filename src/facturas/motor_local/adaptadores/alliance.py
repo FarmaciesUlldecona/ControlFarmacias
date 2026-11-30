@@ -364,7 +364,7 @@ class AdaptadorAlliance(AdaptadorBase):
             r["candidato"]["orden"]: r for r in relaciones if r.get("inequivoca") is True
         }
         for candidato in candidatos:
-            candidato["clasificacion_economica"] = clasificar_fila_economica_alliance(
+            candidato["clasificacion_economica"] = self._clasificar_fila_economica(
                 candidato, relaciones_por_candidato.get(candidato["orden"])
             )
         paginas_factura = list(range(segmento.paginas[0], segmento.paginas[1] + 1))
@@ -730,6 +730,10 @@ class AdaptadorAlliance(AdaptadorBase):
             relaciones.append(relacion)
             self._aplicar_sentido_documental(candidato, movimiento, relacion)
         return relaciones
+
+    def _clasificar_fila_economica(self, candidato, relacion):
+        """Punto de extension por version (1.3.4); en la 1.3.2 y la 1.3.3, la clasificacion de siempre."""
+        return clasificar_fila_economica_alliance(candidato, relacion)
 
     def _operaciones_economicas(self, candidatos, relaciones_por_candidato):
         salida = []
