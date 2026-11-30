@@ -54,6 +54,7 @@ PARES_CERTIFICADOS = frozenset({
     ("cofares-local", "2.2.0"),
     ("hefame-local", "1.3.0"),
     ("suavinex-local", "1.1.0"),
+    ("suavinex-local", "1.2.0"),  # destinatario con evidencia (Pio, 2026-11-30); en sombra, fuera del registro
     ("fedefarma-local", "1.3.1"),
 })
 REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
