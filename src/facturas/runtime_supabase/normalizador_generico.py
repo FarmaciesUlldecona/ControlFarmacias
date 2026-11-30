@@ -52,6 +52,7 @@ NORMALIZADOR_GENERICO_NO_CERTIFICADO = "NORMALIZADOR_GENERICO_NO_CERTIFICADO"
 # Lista cerrada (orden de Pio del 2026-11-30). Alliance NO entra: sigue por adaptar_resultado_local.
 PARES_CERTIFICADOS = frozenset({
     ("cofares-local", "2.2.0"),
+    ("cofares-local", "2.2.1"),  # fila de la evidencia de los movimientos (Pio, 2026-11-30); fuera del registro
     ("hefame-local", "1.3.0"),
     ("suavinex-local", "1.1.0"),
     ("suavinex-local", "1.2.0"),  # destinatario con evidencia (Pio, 2026-11-30); en sombra, fuera del registro
