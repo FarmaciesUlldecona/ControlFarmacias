@@ -31,6 +31,8 @@ def test_baseline_reproduce_el_check_productivo_y_unique_real():
 FINAL_17 = FINAL | {'PROVEEDOR_NO_SOPORTADO'}
 MIGRACION_17 = '17_cf_replay_y_fallos_no_bloqueantes.sql'
 ROLLBACK_17 = '17_cf_replay_y_fallos_no_bloqueantes.rollback.sql'
+# Migracion 45 (Pio, 2026-11-30): documento de otra farmacia (OTRA_FARMACIA), solo por su funcion interna.
+MIGRACION_45 = '45_cf_paginas_no_factura_y_otra_farmacia.sql'
 
 
 def _check_estado_lectura(sql):
@@ -42,7 +44,7 @@ def test_todos_los_writers_sql_documentales_cubiertos_por_check():
     encontrados = set()
     for path in (ROOT / 'sql/migrations').glob('*.sql'):
         sql = re.sub(r'--[^\n]*', '', path.read_text(encoding='utf-8'))
-        permitidos = FINAL_17 if path.name == MIGRACION_17 else FINAL
+        permitidos = {MIGRACION_17: FINAL_17, MIGRACION_45: FINAL_17 | {'OTRA_FARMACIA'}}.get(path.name, FINAL)
         for update in re.findall(r'update\s+public\.documentos_facturas\s+.*?;', sql, re.I | re.S):
             # Solo la clausula SET escribe; un WHERE sobre estado_lectura es lectura.
             asignacion = re.split(r'\bwhere\b', update, maxsplit=1, flags=re.I)[0]
@@ -51,7 +53,8 @@ def test_todos_los_writers_sql_documentales_cubiertos_por_check():
             encontrados.update(states)
     # 2BI (migracion 25): un claim huerfano con senales de persistencia parcial pasa a REVISION (estado
     # del check desde la 08b; la 17 ya lo escribia mediante variable).
-    assert encontrados == V1 | {'REVISION'}
+    # 45: OTRA_FARMACIA, que solo escribe cf_marcar_documento_otra_farmacia (documentos sin facturas).
+    assert encontrados == V1 | {'REVISION', 'OTRA_FARMACIA'}
 
 
 def test_migracion_17_check_y_writers_dinamicos_cubiertos():
