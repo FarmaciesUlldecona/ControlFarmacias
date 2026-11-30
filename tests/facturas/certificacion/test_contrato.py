@@ -220,7 +220,51 @@ def test_el_contrato_no_depende_de_los_lectores():
 
 
 def test_version_del_contrato():
-    assert c.VERSION == "1.1.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+    assert c.VERSION == "1.2.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+
+
+# --------------------------------------------------------------------- 1.2.0: DERIVADO:LECTOR (orden de Pio, 2026-11-30)
+
+def _derivado(cif="A80904576", lector="cofares-local", estado="RECONOCIDO", otros=(), impreso=None, maestro=None):
+    ubicacion = {"regla": "DERIVADO:LECTOR", "lector": lector, "estado": estado, "puntuacion": 100,
+                 "otros_reconocen": list(otros), "cif_maestro": maestro or cif, "cif_impreso": impreso}
+    literal = f"DERIVADO:LECTOR {lector}"
+    return {"valor": cif, "literal": literal, "evidencia": [{"pagina": 1, "literal": literal, "ubicacion": ubicacion}]}
+
+
+def test_derivado_lector_unico_y_con_maestro_da_ok():
+    informe = c.evaluar_factura(_factura(proveedor={"nif": _derivado()}), "cofares-local")
+    assert informe.controles["cif_emisor"]["resultado"] == "OK (DERIVADO:LECTOR)"
+    assert informe.controles["cif_emisor"]["procedencia"] == "DERIVADO:LECTOR"
+    assert c.CIF_EMISOR_NO_CERTIFICADO not in [x["codigo"] for x in informe.fallos]
+
+
+@pytest.mark.parametrize("nif, lector, motivo", [
+    (_derivado(otros=["hefame-local"]), "cofares-local", "DERIVADO_LECTOR_AMBIGUO"),
+    (_derivado(), "hefame-local", "LECTOR_DISTINTO_DEL_MAESTRO"),
+    (_derivado(impreso=["F30004444"]), "cofares-local", "DERIVADO_LECTOR_CONTRADICE_CIF_IMPRESO"),
+    (_derivado(estado="AMBIGUO"), "cofares-local", "DERIVADO_LECTOR_NO_DEMOSTRADO"),
+    (_derivado(lector="hefame-local"), "cofares-local", "DERIVADO_LECTOR_NO_DEMOSTRADO"),
+    (_derivado(maestro="F30004444"), "cofares-local", "DERIVADO_LECTOR_NO_DEMOSTRADO"),
+    (_derivado(cif="A08000010"), "cofares-local", "EMISOR_FUERA_DEL_MAESTRO"),
+    (_derivado(cif="A80904577"), "cofares-local", "FORMATO_NO_VALIDO"),
+])
+def test_derivado_lector_que_no_se_demuestra_falla(nif, lector, motivo):
+    informe = c.evaluar_factura(_factura(proveedor={"nif": nif}), lector)
+    assert [x for x in informe.fallos if x["codigo"] == c.CIF_EMISOR_NO_CERTIFICADO] == [
+        {"codigo": c.CIF_EMISOR_NO_CERTIFICADO, "motivo": motivo}]
+
+
+def test_derivado_lector_sin_evidencia_del_reconocimiento_falla():
+    nif = _derivado()
+    nif["evidencia"][0]["ubicacion"] = {"regla": "DERIVADO:LECTOR"}
+    informe = c.evaluar_factura(_factura(proveedor={"nif": nif}), "cofares-local")
+    assert informe.fallos[0] == {"codigo": c.CIF_EMISOR_NO_CERTIFICADO, "motivo": "DERIVADO_LECTOR_NO_DEMOSTRADO"}
+
+
+def test_un_cif_literal_sigue_igual_en_la_120():
+    informe = c.evaluar_factura(_factura(), "alliance-local")
+    assert informe.controles["cif_emisor"]["resultado"] == "OK" and "procedencia" not in informe.controles["cif_emisor"]
 
 
 def test_destinatario_pio_por_nif_o_por_nombre():

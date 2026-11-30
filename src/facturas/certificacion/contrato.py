@@ -7,7 +7,10 @@ Seis controles por factura; cada uno da un codigo de fallo que lleva el document
 ``DEFECTO_DOCUMENTO`` de la 37) cuando el contrato es ``BLOQUEANTE``:
 
 1. ``CIF_EMISOR_NO_CERTIFICADO``: el CIF del emisor (``proveedor.nif``) tiene formato de CIF valido, aparece en su
-   literal y esta en el maestro de emisores asociado al lector que lo ha leido.
+   literal y esta en el maestro de emisores asociado al lector que lo ha leido. 1.2.0: si el CIF lleva la regla
+   ``DERIVADO:LECTOR`` (sacado del maestro porque el lector reconoce el formato con puntuacion unica), el control da
+   ``OK (DERIVADO:LECTOR)`` solo si se demuestra; si no, falla con ``DERIVADO_LECTOR_NO_DEMOSTRADO``,
+   ``DERIVADO_LECTOR_AMBIGUO``, ``DERIVADO_LECTOR_CONTRADICE_CIF_IMPRESO`` o el motivo de siempre.
 2. ``TIPO_DOCUMENTO_NO_ADMITIDO`` / ``SIGNO_INCOHERENTE_CON_TIPO``: el tipo pertenece a {FACTURA, FACTURA_DUPLICADO,
    ABONO, FACTURA_RECTIFICATIVA}; un ``ABONO`` tiene total <= 0.
 3. ``VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA`` / ``VENCIMIENTOS_NO_CUADRAN``: cada importe de vencimiento es LITERAL o
@@ -35,7 +38,8 @@ from src.facturas.barrera_farmacia import resolver_farmacia_documental
 from .emisor import cif_valido
 from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.1.0"  # 1.1.0: control 6, destinatario PIO (orden de Pio del 2026-11-29)
+VERSION = "1.2.0"  # 1.1.0: control 6, destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR (Pio, 2026-11-30)
+DERIVADO_LECTOR = "DERIVADO:LECTOR"
 
 APAGADO = "APAGADO"
 SOMBRA = "SOMBRA"
@@ -129,8 +133,43 @@ def origen_importe(vencimiento: dict) -> str | None:
     return f"DERIVADO:{reglas[0]}"
 
 
+def _cif_derivado_lector(informe: InformeContrato, campo: dict) -> None:
+    """1.2.0 (orden de Pio del 2026-11-30; DISENO del normalizador §5): CIF del emisor sacado del maestro porque el
+    lector reconoce el formato con puntuacion unica. OK solo si el CIF es valido, esta en el maestro, el lector del
+    maestro es el del documento y la evidencia del reconocimiento lo demuestra (RECONOCIDO, ningun otro lector y
+    ningun CIF impreso que lo contradiga). ``CIF_FUERA_DE_SU_LITERAL`` no se aplica: no hay literal impreso."""
+    cif = normalizar_cif(_valor(campo) or "")
+    entrada = emisor_del_maestro(cif) if cif else None
+    ubicaciones = [e.get("ubicacion") or {} for e in campo.get("evidencia") or [] if isinstance(e, dict)]
+    ubicacion = ubicaciones[0] if len(ubicaciones) == 1 else {}
+    impresos = ubicacion.get("cif_impreso") or []
+    motivo = None
+    if not cif or not cif_valido(cif):
+        motivo = "FORMATO_NO_VALIDO" if cif else "SIN_CIF"
+    elif entrada is None:
+        motivo = "EMISOR_FUERA_DEL_MAESTRO"
+    elif entrada.lector != informe.lector:
+        motivo = "LECTOR_DISTINTO_DEL_MAESTRO"
+    elif ubicacion.get("otros_reconocen"):
+        motivo = "DERIVADO_LECTOR_AMBIGUO"
+    elif any(normalizar_cif(x) != cif for x in impresos):
+        motivo = "DERIVADO_LECTOR_CONTRADICE_CIF_IMPRESO"
+    elif not (ubicacion.get("lector") == informe.lector and ubicacion.get("estado") == "RECONOCIDO"
+              and ubicacion.get("cif_maestro") == cif and ubicacion.get("otros_reconocen") == []):
+        motivo = "DERIVADO_LECTOR_NO_DEMOSTRADO"
+    informe.controles["cif_emisor"] = {"resultado": "OK (DERIVADO:LECTOR)" if motivo is None else "FALLO",
+                                       "cif": cif or None, "procedencia": DERIVADO_LECTOR,
+                                       "proveedor_maestro": entrada.proveedor if entrada else None,
+                                       "motivo": motivo}
+    if motivo is not None:
+        informe.fallar(CIF_EMISOR_NO_CERTIFICADO, motivo=motivo)
+
+
 def _cif(informe: InformeContrato, factura: dict) -> None:
     campo = (factura.get("proveedor") or {}).get("nif")
+    if DERIVADO_LECTOR in _reglas(campo):
+        _cif_derivado_lector(informe, campo)
+        return
     valor = _valor(campo)
     cif = normalizar_cif(valor) if valor else None
     entrada = emisor_del_maestro(cif) if cif else None

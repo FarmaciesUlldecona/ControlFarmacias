@@ -75,8 +75,12 @@ def clasificar_identidad(factura, existentes):
     return "DUPLICADA" if duplicate else "NUEVA"
 
 
-def preparar_documento(documento, segmentos_autorizados):
-    """Conserva TODO el inventario. Nunca recorta facturas para persistencia parcial."""
+def preparar_documento(documento, segmentos_autorizados, *, paginas_resumen=frozenset()):
+    """Conserva TODO el inventario. Nunca recorta facturas para persistencia parcial.
+
+    ``paginas_resumen`` (normalizador generico, 2026-11-30): paginas que el lector demuestra como resumen documental
+    sin factura (el resumen de las decenas de Fedefarma); son las unicas que pueden quedar fuera de las facturas. Por
+    defecto ninguna (Alliance, sin cambios)."""
     doc = deepcopy(documento)
     if doc.get("documento_completo_demostrado") is not True:
         raise ValueError("DOCUMENTO_INCOMPLETO")
@@ -116,7 +120,8 @@ def preparar_documento(documento, segmentos_autorizados):
         factura["identidad_estado"] = "NUEVA" if key else "IDENTIDAD_NO_DEMOSTRADA"
         if resolver_farmacia_documental(factura).farmacia_documental != "PIO":
             factura["identidad_estado"] = "IDENTIDAD_NO_DEMOSTRADA"
-    if pages != set(range(1, doc["numero_paginas"] + 1)):
+    resumen = set(paginas_resumen)
+    if pages & resumen or pages | resumen != set(range(1, doc["numero_paginas"] + 1)):
         raise ValueError("COBERTURA_DOCUMENTAL_INCOMPLETA")
     selected = list(segmentos_autorizados)
     if len(selected) != len(set(selected)) or not set(selected) <= segments:

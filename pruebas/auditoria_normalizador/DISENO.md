@@ -1,6 +1,9 @@
 # Normalizador genérico de facturas segmentadas y `DERIVADO:LECTOR` en el contrato (diseño)
 
-Estado: `PROPUESTA`. Solo diseño, para construirlo el lunes. Sin código, sin migración y sin cambio de autoridad.
+Estado: `IMPLEMENTADO` el 2026-11-30, **sin autoridad** y sin enchufar a la persistencia
+(`src/facturas/runtime_supabase/normalizador_generico.py`, contrato 1.2.0; resultados en
+`C:\ControlFarmacias\estrategia_facturas\normalizador\INFORME_NORMALIZADOR.md`). Fedefarma entra con la 1.3.1 (la
+1.3.0 de la tabla del §1 era la vigente al diseñar). Sin migración.
 
 Orden de Pio del 2026-11-29: «Normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) …» y
 «el contrato aceptará DERIVADO:LECTOR (el lector reconoce el formato con puntuación única y el CIF sale del maestro)».

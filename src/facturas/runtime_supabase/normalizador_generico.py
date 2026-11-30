@@ -1,0 +1,442 @@
+"""Normalizador generico de facturas segmentadas (orden de Pio, 2026-11-30; pruebas/auditoria_normalizador/DISENO.md).
+
+Puente mecanico de la salida del motor local (``DocumentoExtraidoLocal``) a la estructura normalizada
+(``FacturaNormalizada`` + ``preparar_documento``), la misma que ``multifactura.adaptar_resultado_local`` da para
+Alliance, para que el contrato, la literalidad, la barrera de farmacia, la persistencia y la conciliacion la consuman
+sin cambios. **Sin autoridad**: no se enchufa a ninguna ruta de persistencia (eso lo decide Pio). Alliance no pasa por
+aqui: sigue por ``adaptar_resultado_local``, sin tocarlo.
+
+- **Lista cerrada de pares lector-version** (``PARES_CERTIFICADOS``): cualquier otro par falla cerrado con
+  ``NORMALIZADOR_GENERICO_NO_CERTIFICADO``.
+- **Conversion mecanica que conserva las evidencias**: un campo sin evidencia sale ``None`` (fail closed).
+- **Completitud**: la del lector (``documento_completo_demostrado``, de ``completitud_documental``) y, por factura,
+  sin incidencias bloqueantes en su segmento. Sin completitud, ``preparar_documento`` falla (``DOCUMENTO_INCOMPLETO``).
+- **D1 (Pio, 2026-11-29): tipo por el signo del total impreso**: positivo, FACTURA; negativo, ABONO; a cero o sin
+  total, ``None`` (el contrato falla). Si coincide con el literal del lector, se conserva su evidencia literal; si no
+  (CF de Fedefarma, rectificativa de Cofares), la evidencia es la del total con ``origen_autoridad`` de decision de
+  Pio y la regla ``D1_TIPO_POR_SIGNO_DEL_TOTAL``.
+- **D2 (Pio, 2026-11-29): sentido segun el signo impreso** de albaranes y movimientos de las listas de D2 (CARGO:
+  albaranes, cargos de servicio y la retencion del capital social; ABONO: devoluciones, bonificaciones e intereses).
+  El sentido que ya da el lector (decisiones de Pio por proveedor) se conserva. Un importe a cero no tiene signo: toma
+  el sentido de su lista (no cambia ningun importe). Un concepto fuera de las listas queda ``None``.
+- **R14 (Pio, 2026-11-29)**: con un solo vencimiento sin importe impreso, su importe es el total, con la evidencia
+  del total y la regla R14 (``DERIVADO:R14`` en el contrato). Con mas de uno sin importe no se deriva nada.
+- **DERIVADO:LECTOR (contrato 1.2.0)**: sin CIF del emisor con evidencia, el CIF sale del maestro de emisores si el
+  lector elegido es RECONOCIDO con puntuacion unica, ningun otro lector del registro reconoce el documento, el maestro
+  tiene una unica entrada de ese lector y ningun CIF impreso en el texto lo contradice.
+- **D3**: ``requiere_conciliacion_albaranes`` solo si la factura tiene albaranes; ``naturaleza_principal`` SERVICIOS
+  sin albaranes, MERCANCIA sin movimientos y MIXTA con los dos.
+- ``otros_total`` (gastos de giro de HEFAME, retencion de Fedefarma CF) va a ``totales.otros``, fuera del cuadre del
+  IVA; la retencion de la CF, ademas, como movimiento CARGO (D2) para el total documental.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, is_dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from src.facturas.certificacion.contrato import REGLA_R14
+from src.facturas.certificacion.maestro_emisores import MAESTRO_EMISORES, normalizar_cif
+
+from .multifactura import preparar_documento
+
+VERSION_NORMALIZADOR = "generico-local-1"
+NORMALIZADOR_GENERICO_NO_CERTIFICADO = "NORMALIZADOR_GENERICO_NO_CERTIFICADO"
+# Lista cerrada (orden de Pio del 2026-11-30). Alliance NO entra: sigue por adaptar_resultado_local.
+PARES_CERTIFICADOS = frozenset({
+    ("cofares-local", "2.2.0"),
+    ("hefame-local", "1.3.0"),
+    ("suavinex-local", "1.1.0"),
+    ("fedefarma-local", "1.3.1"),
+})
+REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
+REGLA_D2 = "D2_SENTIDO_POR_SIGNO_IMPRESO"
+REGLA_DERIVADO_LECTOR = "DERIVADO:LECTOR"
+ORIGEN_DECISION_PIO = "DECISION_FUNCIONAL_PIO"
+# D2: listas de Pio por categoria del lector; el valor es el sentido de la lista (solo se usa si el importe es 0).
+D2_CATEGORIAS = {
+    # CARGO: cargos de servicio y la retencion del capital social
+    "SERVICIO": "CARGO", "CONDICION_COMERCIAL": "CARGO", "CONDICION_COOPERATIVA": "CARGO",
+    "RETENCION_CAPITAL_SOCIAL": "CARGO",
+    # ABONO: devoluciones, bonificaciones e intereses
+    "DEVOLUCION_MERCANCIA": "ABONO", "ABONO_O_DEVOLUCION_NO_DESAMBIGUADO": "ABONO", "BONIFICACION": "ABONO",
+    "INTERESES_CAPITAL_SOCIAL": "ABONO",
+}
+D2_ALBARAN = "CARGO"
+# Categoria del lector -> TipoMovimiento del modelo normalizado (lo que no esta, OTRO).
+TIPOS_MOVIMIENTO = {
+    "RAPPEL": "RAPPEL", "ABONO_COMERCIAL": "ABONO_COMERCIAL", "DEVOLUCION_MERCANCIA": "DEVOLUCION_MERCANCIA",
+    "ABONO_O_DEVOLUCION_NO_DESAMBIGUADO": "DEVOLUCION_MERCANCIA", "DESCUENTO": "DESCUENTO",
+    "BONIFICACION": "BONIFICACION", "SERVICIO": "SERVICIO", "CONDICION_COMERCIAL": "CONDICION_COMERCIAL",
+    "CONDICION_COOPERATIVA": "CONDICION_COOPERATIVA",
+}
+_RE_CIF = re.compile(r"\b([A-HJNP-SUVW])[-.\s]?(\d{2})[-.\s]?(\d{3})[-.\s]?(\d{2})[-.\s]?([0-9A-J])\b")
+
+
+class NormalizadorGenericoNoCertificado(ValueError):
+    pass
+
+
+# --------------------------------------------------------------------------------------------- conversion mecanica
+
+def _serializar(valor: Any) -> Any:
+    if is_dataclass(valor):
+        return _serializar(asdict(valor))
+    if isinstance(valor, dict):
+        return {k: _serializar(v) for k, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_serializar(v) for v in valor]
+    if isinstance(valor, Decimal):
+        return str(valor)
+    return valor
+
+
+def _evidencia(e: Any) -> dict:
+    ubicacion = _serializar(e)
+    return {"pagina": ubicacion.get("pagina"), "literal": ubicacion.get("literal"), "ubicacion": ubicacion}
+
+
+def _iso(valor: Any) -> str | None:
+    texto = str(valor or "").strip()
+    for formato in ("%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(texto, formato).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def campo(valor: Any, fecha: bool = False) -> dict | None:
+    """Valor documentado del lector (``valor``, ``literal``, ``evidencias``) -> del modelo; sin evidencia, None."""
+    if not isinstance(valor, dict) or valor.get("valor") is None or not valor.get("evidencias"):
+        return None
+    evidencias = [_evidencia(e) for e in valor["evidencias"]]
+    if not all(isinstance(e["pagina"], int) and str(e["literal"] or "").strip() for e in evidencias):
+        return None
+    val = valor["valor"]
+    if fecha:
+        val = {"iso": _iso(val), "literal": str(valor.get("literal") or val)}
+    return {"valor": val, "literal": str(valor.get("literal") or val), "evidencia": evidencias}
+
+
+def _campo_de_albaran(albaran: Any, clave: str, valor: Any, fecha: bool = False) -> dict | None:
+    """Campo de un ``AlbaranLocal``: el valor del lector con la evidencia de su columna."""
+    evidencia = (getattr(albaran, "evidencias", None) or {}).get(clave)
+    if evidencia is None or valor is None:
+        return None
+    return campo({"valor": valor, "literal": evidencia.literal, "evidencias": [evidencia]}, fecha)
+
+
+def _decimal(campo_normalizado: dict | None) -> Decimal | None:
+    if not campo_normalizado:
+        return None
+    try:
+        numero = Decimal(str(campo_normalizado["valor"]))
+    except (InvalidOperation, TypeError, KeyError):
+        return None
+    return numero if numero.is_finite() else None
+
+
+def _con_regla(base: dict, regla: str, valor: Any, *, decision_pio: bool = False, **extra: Any) -> dict:
+    """Copia de un campo documentado con otra regla (y otro valor), conservando sus evidencias."""
+    evidencias = []
+    for e in base["evidencia"]:
+        ubicacion = dict(e["ubicacion"] or {}, regla=regla, **extra)
+        if decision_pio:
+            ubicacion["origen_autoridad"] = ORIGEN_DECISION_PIO
+        evidencias.append({"pagina": e["pagina"], "literal": e["literal"], "ubicacion": ubicacion})
+    return {"valor": valor, "literal": base["literal"], "evidencia": evidencias}
+
+
+def _importe_literal(importe: dict | None) -> dict | None:
+    """Importe de vencimiento leido literalmente: la regla de extraccion del lector pasa a ``regla_lector``.
+
+    El contrato (y la RPC de la 42) toman cualquier ``ubicacion.regla`` de un importe de vencimiento como derivacion;
+    la regla del lector (``IMPORTE_VENCIMIENTO``...) solo dice como se leyo un literal. Solo con evidencia literal
+    del lector; cualquier otra evidencia se deja como esta (y el contrato la trata como derivada)."""
+    if not importe:
+        return importe
+    evidencias = []
+    for e in importe["evidencia"]:
+        ubicacion = dict(e["ubicacion"] or {})
+        if ubicacion.get("tipo_evidencia") != "LITERAL_LOCAL" or ubicacion.get("origen_autoridad") != "LITERAL_LOCAL_DETERMINISTA":
+            return importe
+        ubicacion["regla_lector"] = ubicacion.pop("regla", None)
+        evidencias.append(dict(e, ubicacion=ubicacion))
+    return dict(importe, evidencia=evidencias)
+
+
+# --------------------------------------------------------------------------------------------- vista por lector
+
+def _vistas(local) -> list[dict]:
+    """Cada factura del lector en una forma comun: cabecera, filas, paginas e incidencias.
+
+    Tres formas: factura con ``cabecera`` (Cofares, Fedefarma); factura vacia con todo a nivel de documento (HEFAME,
+    una sola factura); factura plana (Suavinex)."""
+    vistas = []
+    for raw in local.facturas:
+        if "numero_factura" in raw:  # plana (Suavinex)
+            paginas = raw.get("paginas") or []
+            totales = raw.get("totales") or {}
+            cabecera = {"proveedor": raw.get("proveedor") or {}, "destinatario": (raw.get("cabecera") or {}).get("destinatario") or {},
+                        "numero_factura": raw.get("numero_factura"), "fecha_factura": raw.get("fecha_factura"),
+                        "tipo_documento": raw.get("tipo_documento"), "importe_total": totales.get("total")}
+            # La cuota impresa de Suavinex junta IVA y RE: no se reparte (seria una derivacion sin regla aprobada).
+            impuestos = [{"orden": i, "base": t.get("base"), "tipo_iva": t.get("tipo_iva"),
+                          "tipo_recargo_equivalencia": t.get("tipo_recargo_equivalencia")}
+                         for i, t in enumerate(raw.get("impuestos") or [], 1)]
+            vistas.append({"cabecera": cabecera, "albaranes": raw.get("albaranes") or [],
+                           "movimientos": raw.get("movimientos") or [], "impuestos": impuestos,
+                           "vencimientos": raw.get("vencimientos") or [], "otros": raw.get("otros") or [],
+                           "incidencias": raw.get("incidencias") or [],
+                           "paginas": (min(paginas), max(paginas)) if paginas else None, "raw": raw})
+            continue
+        if raw.get("cabecera"):
+            fuente = raw
+        elif len(local.facturas) == 1:  # todo a nivel de documento (HEFAME)
+            fuente = {"cabecera": local.cabecera, "albaranes": local.albaranes, "movimientos": local.movimientos,
+                      "impuestos": local.impuestos, "vencimientos": local.vencimientos, "otros": local.otros,
+                      "incidencias": [*local.incidencias, *(raw.get("incidencias") or [])]}
+        else:
+            fuente = {"cabecera": {}, "incidencias": raw.get("incidencias") or []}
+        segmento = raw.get("segmento") or {}
+        paginas = segmento.get("paginas")
+        vistas.append({"cabecera": fuente.get("cabecera") or {}, "albaranes": fuente.get("albaranes") or [],
+                       "movimientos": fuente.get("movimientos") or [], "impuestos": fuente.get("impuestos") or [],
+                       "vencimientos": fuente.get("vencimientos") or [], "otros": fuente.get("otros") or [],
+                       "incidencias": fuente.get("incidencias") or [],
+                       "paginas": tuple(paginas) if paginas else None, "raw": raw})
+    return vistas
+
+
+# --------------------------------------------------------------------------------------------- reglas
+
+def _signo(importe: Decimal | None) -> str | None:
+    if importe is None:
+        return None
+    return "CARGO" if importe > 0 else ("ABONO" if importe < 0 else None)
+
+
+def sentido_d2(sentido_lector: Any, categoria: str | None, importe: Decimal | None, *, albaran: bool = False) -> str | None:
+    """D2: el del lector si lo da; si no, el signo impreso en las listas de Pio; a cero, el de su lista."""
+    if isinstance(sentido_lector, dict):
+        sentido_lector = sentido_lector.get("valor")
+    if sentido_lector in ("CARGO", "ABONO"):
+        return sentido_lector
+    lista = D2_ALBARAN if albaran else D2_CATEGORIAS.get(categoria or "")
+    if lista is None or importe is None:
+        return None
+    return _signo(importe) or lista
+
+
+def tipo_d1(total: dict | None, tipo_lector: dict | None) -> dict | None:
+    """D1: FACTURA si el total impreso es positivo, ABONO si es negativo; a cero o sin total, None."""
+    importe = _decimal(total)
+    tipo = "FACTURA" if importe is not None and importe > 0 else ("ABONO" if importe is not None and importe < 0 else None)
+    if tipo is None:
+        return None
+    if tipo_lector and str(tipo_lector["valor"]).strip().upper() == tipo:
+        return tipo_lector  # coincide con el literal impreso: evidencia literal
+    return _con_regla(total, REGLA_D1, tipo, decision_pio=True)
+
+
+def vencimientos_r14(vencimientos: list[dict], total: dict | None) -> list[dict]:
+    """R14: un unico vencimiento con fecha y sin importe impreso toma el total, con su evidencia y la regla R14."""
+    if len(vencimientos) == 1 and vencimientos[0]["importe"] is None and vencimientos[0]["fecha"] and total:
+        return [dict(vencimientos[0], importe=_con_regla(total, REGLA_R14, total["valor"], derivado_de="totales.total"))]
+    return vencimientos
+
+
+def _cifs_impresos(texto: str) -> set[str]:
+    return {"".join(m.groups()) for m in _RE_CIF.finditer(texto.upper())}
+
+
+def derivado_lector(local, texto: str, pagina: int) -> tuple[dict | None, str | None]:
+    """(nif con DERIVADO:LECTOR, motivo si no se deriva). Condiciones del DISENO §5, todas obligatorias.
+
+    Sin capa de texto no se puede descartar un CIF impreso que lo contradiga: no se deriva."""
+    if not texto or not texto.strip():
+        return None, "DERIVADO_LECTOR_SIN_TEXTO"
+    lector = local.documento.get("layout")
+    reconocimientos = local.documento.get("reconocimientos") or []
+    elegido = [r for r in reconocimientos if r.get("adaptador") == lector]
+    if len(elegido) != 1 or elegido[0].get("estado") != "RECONOCIDO":
+        return None, "DERIVADO_LECTOR_NO_DEMOSTRADO"
+    otros = [r for r in reconocimientos if r.get("adaptador") != lector]
+    otros_reconocen = sorted(r["adaptador"] for r in otros if r.get("estado") == "RECONOCIDO")
+    if otros_reconocen or any((r.get("puntuacion") or 0) >= (elegido[0].get("puntuacion") or 0) for r in otros):
+        return None, "DERIVADO_LECTOR_AMBIGUO"
+    entradas = [cif for cif, e in MAESTRO_EMISORES.items() if e.lector == lector]
+    if len(entradas) != 1:
+        return None, "DERIVADO_LECTOR_NO_DEMOSTRADO"
+    cif = entradas[0]
+    impresos = {c for c in _cifs_impresos(texto) if MAESTRO_EMISORES.get(c) is not None or c == cif}
+    if impresos and impresos != {cif}:
+        return None, "DERIVADO_LECTOR_CONTRADICE_CIF_IMPRESO"
+    ubicacion = {"regla": REGLA_DERIVADO_LECTOR, "lector": lector, "version": local.documento.get("layout_version"),
+                 "estado": "RECONOCIDO", "puntuacion": elegido[0].get("puntuacion"), "otros_reconocen": otros_reconocen,
+                 "cif_maestro": cif, "cif_impreso": sorted(impresos) or None, "origen_autoridad": REGLA_DERIVADO_LECTOR}
+    literal = f"{REGLA_DERIVADO_LECTOR} {lector}"
+    return {"valor": cif, "literal": literal,
+            "evidencia": [{"pagina": pagina, "literal": literal, "ubicacion": ubicacion}]}, None
+
+
+# --------------------------------------------------------------------------------------------- factura
+
+def _tercero(datos: dict | None) -> dict:
+    return {k: campo(v) for k, v in (datos or {}).items() if k in {"nombre", "nif", "direccion"}}
+
+
+def _albaranes(vista: dict) -> list[dict]:
+    salida = []
+    for orden, a in enumerate(vista["albaranes"], 1):
+        if is_dataclass(a):
+            total = _campo_de_albaran(a, "total", a.total)
+            base = _campo_de_albaran(a, "base", a.bases[0] if len(a.bases) == 1 else None)
+            salida.append({"orden": orden, "numero": _campo_de_albaran(a, "numero_albaran", a.numero_albaran),
+                           "fecha": _campo_de_albaran(a, "fecha", a.fecha, fecha=True),
+                           "sentido": sentido_d2(a.sentido, None, _decimal(total), albaran=True),
+                           "tipo_pedido": _campo_de_albaran(a, "tipo_pedido", a.tipo_pedido),
+                           "importe_base": base, "importe_total": total})
+        else:
+            total = campo(a.get("total") or a.get("importe_total"))
+            salida.append({"orden": orden, "numero": campo(a.get("numero_albaran") or a.get("numero")),
+                           "fecha": campo(a.get("fecha"), True),
+                           "sentido": sentido_d2(a.get("sentido"), None, _decimal(total), albaran=True),
+                           "tipo_pedido": campo(a.get("tipo_pedido")), "importe_base": campo(a.get("base")),
+                           "importe_total": total})
+    return [x for x in salida if x["numero"] is not None]
+
+
+def _movimientos(vista: dict) -> list[dict]:
+    salida = []
+    for m in vista["movimientos"]:
+        descripcion = campo(m.get("descripcion_literal"))
+        if descripcion is None:
+            continue
+        importe = campo(m.get("importe"))
+        categoria = m.get("categoria")
+        salida.append({"orden": len(salida) + 1, "tipo": TIPOS_MOVIMIENTO.get(categoria, "OTRO"),
+                       "descripcion_literal": descripcion,
+                       "sentido": sentido_d2(m.get("sentido"), categoria, _decimal(importe)),
+                       "base": campo(m.get("base")), "iva": campo(m.get("iva")),
+                       "recargo_equivalencia": campo(m.get("recargo")), "importe": importe})
+    # Retencion del capital social de Fedefarma CF (decision de Pio, 2026-11-29): CARGO (D2), con la evidencia del
+    # otros_total del lector y solo si el lector demuestra la regla del 19 %.
+    otros_total = campo(vista["cabecera"].get("otros_total"))
+    regla_ret = [o for o in vista["otros"] if o.get("tipo") == "RETENCION_INTERESES_CAPITAL_SOCIAL"]
+    if otros_total and len(regla_ret) == 1 and regla_ret[0].get("cumple_regla") is True:
+        desc = campo(regla_ret[0].get("literal"))  # la linea impresa de la retencion, con su evidencia del lector
+        if desc:
+            importe = _decimal(otros_total)
+            salida.append({"orden": len(salida) + 1, "tipo": "OTRO", "descripcion_literal": desc,
+                           "sentido": sentido_d2(None, "RETENCION_CAPITAL_SOCIAL", importe),
+                           "base": None, "iva": None, "recargo_equivalencia": None, "importe": otros_total})
+    return salida
+
+
+def _factura(local, vista: dict, texto: str) -> dict:
+    from src.facturas.normalizador_v2.modelos import FacturaNormalizada
+    from src.facturas.normalizador_v2.validadores import ContextoValidacion, validar_factura
+
+    h = vista["cabecera"]
+    start, end = vista["paginas"]
+    total = campo(h.get("importe_total"))
+    proveedor = _tercero(h.get("proveedor"))
+    derivacion = None
+    if proveedor.get("nif") is None:
+        proveedor["nif"], derivacion = derivado_lector(local, texto, start)
+    albaranes = _albaranes(vista)
+    movimientos = _movimientos(vista)
+    vencimientos = [{"orden": i, "fecha": campo(v.get("fecha"), True), "importe": _importe_literal(campo(v.get("importe")))}
+                    for i, v in enumerate(vista["vencimientos"], 1)]
+    naturaleza = ("SERVICIOS" if not albaranes else ("MIXTA" if movimientos else "MERCANCIA"))
+    incidencias = vista["incidencias"]
+    f = {
+        "factura_id": "por-calcular", "tipo_documento": tipo_d1(total, campo(h.get("tipo_documento"))),
+        "naturaleza_principal": naturaleza, "estado_validacion": "REQUIERE_REVISION",
+        "requiere_conciliacion_albaranes": bool(albaranes), "pagina_inicio": start, "pagina_fin": end,
+        "proveedor": proveedor, "destinatario": _tercero(h.get("destinatario")),
+        "numero_factura": campo(h.get("numero_factura")), "fecha_factura": campo(h.get("fecha_factura"), True),
+        "totales": {"base_imponible": campo(h.get("base_imponible_total")), "iva": campo(h.get("iva_total")),
+                    "recargo_equivalencia": campo(h.get("recargo_equivalencia_total")), "total": total,
+                    "otros": campo(h.get("otros_total"))},
+        "impuestos": [{"orden": i, **{k: campo(t.get(k)) for k in ("base", "tipo_iva", "cuota_iva",
+                                                                   "tipo_recargo_equivalencia",
+                                                                   "cuota_recargo_equivalencia")},
+                       "total_tramo": campo(t.get("total_tramo") or t.get("total"))}
+                      for i, t in enumerate(vista["impuestos"], 1)],
+        "vencimientos": vencimientos_r14(vencimientos, total),
+        "albaranes": albaranes, "movimientos_comerciales": movimientos,
+        "validaciones": [{"codigo": "ADAPTACION_GENERICA_LOCAL", "resultado": "OK",
+                          "descripcion": "Adaptacion mecanica conservando extraccion y provenance",
+                          "regla_version": VERSION_NORMALIZADOR}],
+        "incidencias": [{"codigo": i.get("codigo") or "INCIDENCIA_LECTOR",
+                         "severidad": "ERROR" if i.get("bloqueante") else "AVISO",
+                         "descripcion": str(i.get("motivo") or i.get("codigo") or "INCIDENCIA_LECTOR"),
+                         "bloqueante": bool(i.get("bloqueante")), "paginas": list(range(start, end + 1))}
+                        for i in incidencias if isinstance(i, dict)],
+    }
+    if derivacion:
+        f["incidencias"].append({"codigo": derivacion, "severidad": "AVISO", "bloqueante": False,
+                                 "descripcion": "CIF del emisor sin evidencia y sin DERIVADO:LECTOR demostrable",
+                                 "paginas": list(range(start, end + 1))})
+    modelo = FacturaNormalizada.model_validate(f)
+    evaluacion = validar_factura(modelo, ContextoValidacion(numero_paginas=local.documento["pages"]))
+    f = modelo.model_copy(update={"estado_validacion": evaluacion.estado, "incidencias": list(evaluacion.incidencias),
+                                  "validaciones": list(evaluacion.validaciones),
+                                  "discrepancias_documentales": list(evaluacion.discrepancias)}).model_dump(mode="json")
+    completa = local.documento_completo_demostrado is True and not any(i.get("bloqueante") for i in incidencias
+                                                                         if isinstance(i, dict))
+    f.update(factura_completa_demostrada=completa,
+             provenance={"segment_id": f"paginas-{start}-{end}", "paginas": list(range(start, end + 1)),
+                         "segmento": _serializar((vista["raw"] or {}).get("segmento"))},
+             extraccion_local=_serializar(vista["raw"]))
+    return f
+
+
+def adaptar_resultado_generico(local, texto: str | None = None) -> dict:
+    """``DocumentoExtraidoLocal`` de un par certificado -> ``resultado_json`` (como ``adaptar_resultado_local``).
+
+    ``texto``: capa de texto del PDF (para comprobar que ningun CIF impreso contradice DERIVADO:LECTOR); sin texto,
+    no se deriva nada."""
+    par = (local.documento.get("layout"), local.documento.get("layout_version"))
+    if par not in PARES_CERTIFICADOS:
+        raise NormalizadorGenericoNoCertificado(f"{NORMALIZADOR_GENERICO_NO_CERTIFICADO}: {par}")
+    vistas = _vistas(local)
+    if not vistas or any(v["paginas"] is None for v in vistas):
+        raise ValueError("INVENTARIO_DOCUMENTAL_INVALIDO")
+    facturas = [_factura(local, v, texto or "") for v in vistas]
+    cubiertas = {p for v in vistas for p in range(v["paginas"][0], v["paginas"][1] + 1)}
+    sin_factura = set(range(1, local.documento["pages"] + 1)) - cubiertas
+    paginas_resumen = sin_factura if sin_factura and sin_factura <= paginas_de_resumen(local) else frozenset()
+    documento = {"documento_completo_demostrado": local.documento_completo_demostrado,
+                 "numero_paginas": local.documento["pages"], "facturas": facturas,
+                 "metadata_tecnica": {"version_normalizador": VERSION_NORMALIZADOR,
+                                      "documento": _serializar({k: v for k, v in local.documento.items()}),
+                                      "resumen_documento": _serializar(local.otros),
+                                      "validaciones_documento": _serializar(local.controles_conciliacion)}}
+    return preparar_documento(documento, [], paginas_resumen=paginas_resumen)["resultado_json"]
+
+
+def paginas_de_resumen(local) -> set[int]:
+    """Paginas con evidencia de un resumen documental del lector (``otros`` de documento con tipo RESUMEN_*)."""
+    paginas: set[int] = set()
+
+    def recorrer(nodo: Any) -> None:
+        if isinstance(nodo, dict):
+            for e in nodo.get("evidencias") or []:
+                if isinstance(getattr(e, "pagina", None), int):
+                    paginas.add(e.pagina)
+            for hijo in nodo.values():
+                recorrer(hijo)
+        elif isinstance(nodo, list):
+            for hijo in nodo:
+                recorrer(hijo)
+
+    for otro in local.otros or []:
+        if isinstance(otro, dict) and str(otro.get("tipo") or "").startswith("RESUMEN"):
+            recorrer(otro)
+    return paginas
