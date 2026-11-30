@@ -52,14 +52,16 @@ BANCOS = {
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
-LITERALIDAD_OK = {"cofares-local": 9, "hefame-local": 12, "fedefarma-local": 41, "suavinex-local": 26}
-# Bases de albaran con DERIVADO:SUMA (todas DERIVADO).
-SUMAS = {"cofares-local": 76, "hefame-local": 96, "fedefarma-local": 422, "suavinex-local": 0}
+LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 12, "fedefarma-local": 41, "suavinex-local": 26}
+# Bases con DERIVADO:SUMA (albaranes y, desde la tarde del 30/11, las bases de movimiento de Cofares con una evidencia
+# por columna). Las 5 NO_LITERAL de Cofares son las de la fila con una palabra suelta de un texto vecino.
+SUMAS = {"cofares-local": {"DERIVADO": 85, "NO_LITERAL": 5}, "hefame-local": {"DERIVADO": 96},
+         "fedefarma-local": {"DERIVADO": 422}, "suavinex-local": {}}
 LITERALIDAD_EXPLICADA = {
     "cofares-local": {
-        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA",
-        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE",
-        "/movimientos_comerciales:LITERAL_DE_EVIDENCIA_DISTINTO:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA"},
+        # La fila del lector se lleva una palabra suelta de un texto vecino (otra columna): no se ancla.
+        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:DERIVADO:SUMA",
+        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE"},
     "hefame-local": {"/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
     "fedefarma-local": {
         "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO",
@@ -176,7 +178,7 @@ def test_literalidad_con_fallos_explicados(bancos, lector):
 @pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local", "suavinex-local"])
 def test_derivado_suma_con_cada_sumando_en_su_fila(bancos, lector):
     sumas = sum((x["sumas"] for x in bancos[lector]["facturas"]), collections.Counter())
-    assert dict(sumas) == ({"DERIVADO": SUMAS[lector]} if SUMAS[lector] else {})
+    assert dict(sumas) == SUMAS[lector]
 
 
 def test_fedefarma_91_lecturas_78_facturas_distintas(bancos):

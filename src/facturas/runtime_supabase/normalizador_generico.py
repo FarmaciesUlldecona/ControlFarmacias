@@ -310,10 +310,22 @@ def derivado_suma(base: dict | None) -> dict | None:
     if not base or "+" not in str(base["literal"]):
         return base
     sumandos = [s.strip() for s in str(base["literal"]).split("+")]
-    if len(base["evidencia"]) != 1 or not all(sumandos):
+    if not all(sumandos):
+        return base
+    if len(base["evidencia"]) > 1:
+        # Una evidencia por sumando (Cofares: una por columna de base): solo si sus literales son los sumandos, en su
+        # orden, y todas estan en la misma pagina y en la misma fila (mismo bbox_fila). Si no, el campo no cambia.
+        evidencias = base["evidencia"]
+        filas = {(ev["pagina"], tuple((ev["ubicacion"] or {}).get("bbox_fila") or ())) for ev in evidencias}
+        if [str(ev["literal"]).strip() for ev in evidencias] != sumandos or len(filas) != 1 or not next(iter(filas))[1]:
+            return base
+    elif len(base["evidencia"]) != 1:
         return base
     e = base["evidencia"][0]
     ubicacion = dict(e["ubicacion"] or {})
+    if len(base["evidencia"]) > 1:
+        ubicacion["evidencias_por_sumando"] = [ev["ubicacion"] for ev in base["evidencia"]]
+        e = dict(e, literal=base["literal"])
     ubicacion["regla_lector"] = ubicacion.pop("regla", None)
     ubicacion.update(regla=REGLA_DERIVADO_SUMA, sumandos=sumandos)
     return dict(base, evidencia=[dict(e, ubicacion=ubicacion)])
@@ -368,7 +380,7 @@ MAGNITUDES_IMPORTE_NETO = frozenset({"BASE_NETA"})
 def base_movimiento(m: dict, importe: dict | None) -> dict | None:
     """Base de la fila: la del lector o, si el lector declara su importe como neto, el propio importe; si no, None
     (el total documental en NETOS queda NO_EVALUABLE, contrato 1.3.1)."""
-    base = campo(m.get("base"))
+    base = derivado_suma(campo(m.get("base")))  # suma de columnas de base de la fila (Cofares): DERIVADO:SUMA
     if base is not None or importe is None:
         return base
     reglas = {(e["ubicacion"] or {}).get("regla") for e in importe["evidencia"]}

@@ -282,3 +282,31 @@ def test_cf25_016015_cumple_con_la_fila_de_sandoz_como_abono():
     assert (sandoz["sentido"], sandoz["importe"]["valor"]) == ("ABONO", "-3.55")
     [informe] = [i for i in c.evaluar_documento(n) if i.factura == "CF25-016015"]
     assert informe.cumple, informe.fallos
+
+
+def _ev_columna(literal, bbox_fila=(19.9, 213.7, 389.4, 221.4), pagina=1):
+    return {"pagina": pagina, "literal": literal,
+            "ubicacion": {"regla": "COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA", "bbox_fila": list(bbox_fila)}}
+
+
+def test_derivado_suma_con_una_evidencia_por_sumando_en_la_misma_fila():
+    """Base de movimiento de Cofares: una evidencia por columna de base de la fila -> DERIVADO:SUMA (Pio, 2026-11-30)."""
+    base = {"valor": -11.37, "literal": "0,00+0,00+11,37-",
+            "evidencia": [_ev_columna("0,00"), _ev_columna("0,00"), _ev_columna("11,37-")]}
+    suma = ng.derivado_suma(base)
+    [e] = suma["evidencia"]
+    assert (suma["valor"], suma["literal"], e["literal"]) == (-11.37, "0,00+0,00+11,37-", "0,00+0,00+11,37-")
+    assert (e["ubicacion"]["regla"], e["ubicacion"]["sumandos"]) == ("DERIVADO:SUMA", ["0,00", "0,00", "11,37-"])
+    assert len(e["ubicacion"]["evidencias_por_sumando"]) == 3
+
+
+@pytest.mark.parametrize("evidencias", [
+    [_ev_columna("0,00"), _ev_columna("11,37-"), _ev_columna("0,00")],  # otro orden
+    [_ev_columna("0,00"), _ev_columna("0,00"), _ev_columna("11,37-", bbox_fila=(19.9, 230.0, 389.4, 238.0))],  # otra fila
+    [_ev_columna("0,00"), _ev_columna("0,00"), _ev_columna("11,37-", pagina=2)],  # otra pagina
+    [_ev_columna("0,00"), _ev_columna("11,37-")],  # faltan sumandos
+    [_ev_columna("0,00", bbox_fila=()), _ev_columna("0,00", bbox_fila=()), _ev_columna("11,37-", bbox_fila=())],  # sin fila
+])
+def test_derivado_suma_con_varias_evidencias_falla_cerrado(evidencias):
+    base = {"valor": -11.37, "literal": "0,00+0,00+11,37-", "evidencia": evidencias}
+    assert ng.derivado_suma(base) is base
