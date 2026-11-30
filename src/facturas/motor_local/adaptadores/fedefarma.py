@@ -411,6 +411,10 @@ class AdaptadorFedefarma(AdaptadorBase):
                 incidencias.append({"codigo": "FEDEFARMA_RETENCION_CAPITAL_FUERA_DE_REGLA", "motivo": retencion["motivo"], "bloqueante": True})
         return self._ensamblar_factura(documento.sha_documento, segmento, "FEDEFARMA_SERVICIO_LINEA", cabecera, [], movimientos, impuestos, vencimientos, otros, controles, incidencias)
 
+    def _lineas_direccion_destinatario(self, pagina: PaginaLocal):
+        """Lineas de la direccion del destinatario (punto de extension de la 1.3.2; en la 1.3.1, las de siempre)."""
+        return [l for l in pagina.lineas if normalizar_texto(l.texto).startswith(("CL SANT LLUC", "43550 ULLDECONA", "TARRAGONA"))]
+
     def _cabecera(self, documento, pagina: PaginaLocal, layout: str):
         factura_linea = next(l for l in pagina.lineas if any(FACTURA_RE.fullmatch(p.texto) for p in l.palabras))
         numero = next(p for p in factura_linea.palabras if FACTURA_RE.fullmatch(p.texto))
@@ -428,7 +432,7 @@ class AdaptadorFedefarma(AdaptadorBase):
         nombre_words = [p for p in nombre_linea.palabras if p.texto not in {"(S30213)"}]
         nif_linea = next(l for l in pagina.lineas if normalizar_texto(l.texto).startswith(("CIF ", "NIF:")))
         nif = next(p for p in nif_linea.palabras if re.fullmatch(r"\d{8}[A-Z]", p.texto))
-        direccion_lineas = [l for l in pagina.lineas if normalizar_texto(l.texto).startswith(("CL SANT LLUC", "43550 ULLDECONA", "TARRAGONA"))]
+        direccion_lineas = self._lineas_direccion_destinatario(pagina)
         direccion_words = [
             p for l in direccion_lineas for p in l.palabras
             if layout == "FEDEFARMA_SERVICIO_LINEA" or p.bbox.x0 < 250

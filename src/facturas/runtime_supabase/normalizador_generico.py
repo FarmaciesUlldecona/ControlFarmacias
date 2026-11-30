@@ -57,6 +57,7 @@ PARES_CERTIFICADOS = frozenset({
     ("suavinex-local", "1.1.0"),
     ("suavinex-local", "1.2.0"),  # destinatario con evidencia (Pio, 2026-11-30); en sombra, fuera del registro
     ("fedefarma-local", "1.3.1"),
+    ("fedefarma-local", "1.3.2"),  # direccion del destinatario sin repetir (Pio, 2026-11-30); fuera del registro
 })
 REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
 REGLA_D2 = "D2_SENTIDO_POR_SIGNO_IMPRESO"

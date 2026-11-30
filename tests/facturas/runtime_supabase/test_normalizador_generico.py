@@ -28,7 +28,7 @@ def _campo(valor, literal=None, regla="X", pagina=1):
 def test_lista_cerrada_de_pares_sin_alliance():
     assert ng.PARES_CERTIFICADOS == {("cofares-local", "2.2.0"), ("cofares-local", "2.2.1"), ("hefame-local", "1.3.0"),
                                      ("suavinex-local", "1.1.0"), ("suavinex-local", "1.2.0"),
-                                     ("fedefarma-local", "1.3.1")}
+                                     ("fedefarma-local", "1.3.1"), ("fedefarma-local", "1.3.2")}
     assert not any(lector == "alliance-local" for lector, _ in ng.PARES_CERTIFICADOS)
 
 
