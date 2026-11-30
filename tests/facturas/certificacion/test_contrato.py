@@ -28,14 +28,15 @@ def _factura(**cambios):
         "tipo_documento": _campo("FACTURA_DUPLICADO"),
         "proveedor": {"nif": _campo("A50004324")},
         "destinatario": {"nif": _campo(PIO.nif)},
-        # base_imponible: la usa el total documental NETOS (1.3.0); Alliance (CON_IVA) compara con el total.
-        "totales": {"total": _campo("100.00"), "base_imponible": _campo("100.00")},
+        # base_imponible: la usa el total documental NETOS (1.3.0); Alliance (CON_IVA) compara con el total. IVA a cero:
+        # base + IVA = total demuestra que no hay otros (1.3.1).
+        "totales": {"total": _campo("100.00"), "base_imponible": _campo("100.00"), "iva": _campo("0.00")},
         "vencimientos": [{"orden": 1, "fecha": _campo({"iso": "2026-12-05"}), "importe": _campo("100.00", regla=R14)}],
         "validaciones": [{"codigo": "CUADRE_TOTAL", "resultado": "OK"}, {"codigo": "TRAMO_1_IVA", "resultado": "OK"},
                          {"codigo": "TRAMO_1_RE", "resultado": "NO_EVALUABLE"}],
-        "albaranes": [{"sentido": "CARGO", "importe_total": _campo("80.02")},
-                      {"sentido": "CARGO", "importe_total": _campo("30.00")}],
-        "movimientos_comerciales": [{"sentido": "ABONO", "importe": _campo("-10.00")}],
+        "albaranes": [{"sentido": "CARGO", "importe_total": _campo("80.02"), "importe_base": _campo("80.02")},
+                      {"sentido": "CARGO", "importe_total": _campo("30.00"), "importe_base": _campo("30.00")}],
+        "movimientos_comerciales": [{"sentido": "ABONO", "importe": _campo("-10.00"), "base": _campo("-10.00")}],
         "provenance": {"segment_id": "paginas-1-2"},
     }
     f.update(cambios)
@@ -221,7 +222,7 @@ def test_el_contrato_no_depende_de_los_lectores():
 
 
 def test_version_del_contrato():
-    assert c.VERSION == "1.3.0" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
+    assert c.VERSION == "1.3.1" and c.DESTINATARIO_NO_ES_PIO in c.CODIGOS_FALLO
 
 
 # --------------------------------------------------------------------- 1.2.0: DERIVADO:LECTOR (orden de Pio, 2026-11-30)
@@ -339,3 +340,36 @@ def test_lector_fuera_de_la_tabla_no_es_evaluable():
     informe = c.evaluar_factura(_factura(), "suavinex-local")
     assert {"codigo": c.TOTAL_DOCUMENTAL_NO_EVALUABLE, "filas": 3,
             "motivo": "LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL"} in informe.fallos
+
+
+# --------------------------------------------------------------------- 1.3.1: NETOS estricto (Pio, 2026-11-30)
+
+def test_netos_fila_sin_base_no_toma_su_total_con_iva():
+    albaranes = [{"sentido": "CARGO", "importe_total": _campo("80.02"), "importe_base": _campo("80.02")},
+                 {"sentido": "CARGO", "importe_total": _campo("30.00")}]
+    informe = c.evaluar_factura(_factura(albaranes=albaranes), "hefame-local")
+    control = informe.controles["total_documental"]
+    assert (control["resultado"], control["filas_sin_importe_o_sentido"]) == ("NO_EVALUABLE", 1)
+    assert c.TOTAL_DOCUMENTAL_NO_EVALUABLE in [x["codigo"] for x in informe.fallos]
+    # Con IVA (Alliance) la misma fila cuenta su total.
+    assert c.evaluar_factura(_factura(albaranes=albaranes), "alliance-local").cumple
+
+
+def test_netos_movimiento_sin_base_no_es_evaluable():
+    movimientos = [{"sentido": "ABONO", "importe": _campo("-10.00")}]
+    control = c.evaluar_factura(_factura(movimientos_comerciales=movimientos), "fedefarma-local").controles["total_documental"]
+    assert control["resultado"] == "NO_EVALUABLE"
+
+
+def test_netos_otros_ausentes_solo_si_el_cuadre_fiscal_lo_demuestra():
+    demostrado = {"total": _campo("121.00"), "base_imponible": _campo("100.00"), "iva": _campo("21.00")}
+    assert c.evaluar_factura(_factura(totales=demostrado), "cofares-local").controles["total_documental"]["resultado"] == "OK"
+    con_re = dict(demostrado, total=_campo("126.20"), recargo_equivalencia=_campo("5.20"))
+    assert c.evaluar_factura(_factura(totales=con_re), "cofares-local").controles["total_documental"]["resultado"] == "OK"
+    for totales in ({"total": _campo("125.00"), "base_imponible": _campo("100.00"), "iva": _campo("21.00")},
+                    {"total": _campo("121.00"), "base_imponible": _campo("100.00")}):
+        informe = c.evaluar_factura(_factura(totales=totales), "cofares-local")
+        control = informe.controles["total_documental"]
+        assert (control["resultado"], control["motivo"]) == ("NO_EVALUABLE", "OTROS_AUSENTES_NO_DEMOSTRADOS")
+        assert {"codigo": c.TOTAL_DOCUMENTAL_NO_EVALUABLE, "filas": 3, "filas_sin_importe_o_sentido": 0,
+                "motivo": "OTROS_AUSENTES_NO_DEMOSTRADOS"} in informe.fallos

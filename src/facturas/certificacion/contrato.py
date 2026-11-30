@@ -22,7 +22,9 @@ Seis controles por factura; cada uno da un codigo de fallo que lleva el document
    (``importe``), con signo por sentido, = total, con tolerancia ``min(0,01 x filas; 0,50)`` (F0-8). 1.3.0 (Pio,
    2026-11-30): tabla cerrada por lector (``TOTAL_DOCUMENTAL_POR_LECTOR``); con filas NETAS (Cofares, HEFAME,
    Fedefarma) se usan sus bases y se comparan con la suma de bases mas los otros fuera del IVA; lector fuera de la
-   tabla, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``.
+   tabla, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``. 1.3.1 (Pio, 2026-11-30): en NETOS una fila sin base no toma su total con
+   IVA y unos otros ausentes no cuentan como cero salvo que base + IVA + RE = total lo demuestre: si no,
+   ``TOTAL_DOCUMENTAL_NO_EVALUABLE``.
 6. ``DESTINATARIO_NO_ES_PIO`` (1.1.0, orden de Pio del 2026-11-29): el destinatario se resuelve con la misma regla
    que la barrera de farmacia (``barrera_farmacia.resolver_farmacia_documental``: NIF con evidencia y, sin NIF, el
    nombre) y tiene que ser PIO; cualquier otro resultado (otra farmacia, contradictorio o no demostrable) falla.
@@ -41,7 +43,8 @@ from src.facturas.barrera_farmacia import resolver_farmacia_documental
 from .emisor import cif_valido
 from .maestro_emisores import emisor as emisor_del_maestro, normalizar_cif
 
-VERSION = "1.3.0"  # 1.1.0: destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR; 1.3.0: total documental por lector
+VERSION = "1.3.1"  # 1.1.0: destinatario PIO (Pio, 2026-11-29); 1.2.0: DERIVADO:LECTOR; 1.3.0: total documental por lector
+# 1.3.1 (Pio, 2026-11-30): en NETOS, una fila sin base o unos otros ausentes sin demostrar dan NO_EVALUABLE.
 DERIVADO_LECTOR = "DERIVADO:LECTOR"
 CON_IVA = "CON_IVA"
 NETOS = "NETOS"
@@ -263,16 +266,27 @@ def _con_signo(importe: Decimal, sentido: Any) -> Decimal | None:
     return None
 
 
-def _objetivo_neto(factura: dict) -> Decimal | None:
-    """Suma de bases (base imponible total o, sin ella, la de los tramos) mas los otros importes fuera del IVA."""
+def _objetivo_neto(factura: dict) -> tuple[Decimal | None, str | None]:
+    """(suma de bases mas los otros importes fuera del IVA, motivo si no es evaluable).
+
+    Base: la base imponible total o, sin ella, la suma de las de los tramos. 1.3.1 (Pio, 2026-11-30): unos otros
+    ausentes no cuentan como cero salvo que el cuadre fiscal lo demuestre (base + IVA + RE = total, exacto); si no,
+    ``OTROS_AUSENTES_NO_DEMOSTRADOS``."""
     totales = factura.get("totales") or {}
     base = _decimal(totales.get("base_imponible"))
     if base is None:
         bases = [_decimal(t.get("base")) for t in factura.get("impuestos") or [] if isinstance(t, dict)]
         if not bases or any(b is None for b in bases):
-            return None
+            return None, "SIN_BASE_IMPONIBLE"
         base = sum(bases, Decimal("0"))
-    return base + (_decimal(totales.get("otros")) or Decimal("0"))
+    otros = _decimal(totales.get("otros"))
+    if otros is None:
+        iva, total = _decimal(totales.get("iva")), _decimal(totales.get("total"))
+        recargo = _decimal(totales.get("recargo_equivalencia")) or Decimal("0")
+        if iva is None or total is None or base + iva + recargo != total:
+            return None, "OTROS_AUSENTES_NO_DEMOSTRADOS"
+        otros = Decimal("0")
+    return base + otros, None
 
 
 def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) -> None:
@@ -281,13 +295,13 @@ def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) 
     modo = TOTAL_DOCUMENTAL_POR_LECTOR.get(informe.lector or "")
     neto = modo == NETOS
     filas: list[tuple[str, Decimal | None]] = []
+    # 1.3.1: en NETOS solo cuenta la base de la fila; sin base, la fila queda sin importe (NO_EVALUABLE), nunca su total
+    # con IVA.
     for albaran in factura.get("albaranes") or []:
-        importe = _decimal(albaran.get("importe_base")) if neto else None
-        importe = importe if importe is not None else _decimal(albaran.get("importe_total"))
+        importe = _decimal(albaran.get("importe_base" if neto else "importe_total"))
         filas.append(("albaran", None if importe is None else _con_signo(importe, albaran.get("sentido"))))
     for movimiento in factura.get("movimientos_comerciales") or []:
-        importe = _decimal(movimiento.get("base")) if neto else None
-        importe = importe if importe is not None else _decimal(movimiento.get("importe"))
+        importe = _decimal(movimiento.get("base" if neto else "importe"))
         filas.append(("movimiento", None if importe is None else _con_signo(importe, movimiento.get("sentido"))))
     n = len(filas)
     tolerancia = min(TOLERANCIA_POR_FILA * n, TOLERANCIA_TOPE)
@@ -297,14 +311,18 @@ def _documental(informe: InformeContrato, factura: dict, total: Decimal | None) 
         control.update(resultado="NO_EVALUABLE", motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
         informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, motivo="LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL")
         return
+    motivo_objetivo = None
     if neto:
-        total = _objetivo_neto(factura)
+        total, motivo_objetivo = _objetivo_neto(factura)
         control["objetivo"] = "SUMA_DE_BASES_MAS_OTROS"
     sin_importe = sum(1 for _, v in filas if v is None)
     if total is None or n == 0 or sin_importe:
         control.update(resultado="NO_EVALUABLE", filas_sin_importe_o_sentido=sin_importe,
                        total=None if total is None else str(total))
-        informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, filas_sin_importe_o_sentido=sin_importe)
+        extra = {}
+        if motivo_objetivo:
+            control["motivo"] = extra["motivo"] = motivo_objetivo
+        informe.fallar(TOTAL_DOCUMENTAL_NO_EVALUABLE, filas=n, filas_sin_importe_o_sentido=sin_importe, **extra)
         return
     suma = sum((v for _, v in filas), Decimal("0"))
     diferencia = suma - total

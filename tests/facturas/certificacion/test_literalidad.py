@@ -217,13 +217,14 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
     assert modulos <= {"__future__", "datetime", "re", "unicodedata", "dataclasses", "decimal", "pathlib", "typing", "io", "pypdf"}
 
 
-def test_version_0_3_0():
-    assert lit.VERSION == "0.3.0"
+def test_version_0_4_0():
+    assert lit.VERSION == "0.4.0"
 
 
 def test_lista_cerrada_de_reglas():
     assert set(lit.REGLAS_DERIVADAS) == {"R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO",
-                                         "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE", "DERIVADO:LECTOR"}
+                                         "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE", "DERIVADO:LECTOR",
+                                         "DERIVADO:SUMA"}
     assert lit.REGLAS_CON_LITERAL_DE_CALCULO == frozenset({"DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"})
     assert set(lit.REGLAS_DECISION_PIO) == {"D1_TIPO_POR_SIGNO_DEL_TOTAL"}
 
@@ -464,3 +465,67 @@ def test_h1_subtotal_leido_de_la_fila():
 
 def test_h1_la_constante_es_la_de_la_decision_de_pio():
     assert lit.H1_CARGO_BASE_S_R == Decimal("80.00")
+
+
+# --------------------------------------------------------------------- 0.4.0: DERIVADO:SUMA (Pio, 2026-11-30)
+
+FILA_SUMA = "01-08-2025 P RE 2505-0236319 25-08-2025 0,00 261,38 5,00 0,00 266,38"
+OTRA_FILA = "02-08-2025 P PA 2520-2659993 25-08-2025 0,00 0,00 54,51 0,00 54,51"
+Y_SUMA, Y_OTRA = 250.0, 266.0
+
+
+def _texto_suma():
+    return lit.TextoPdf([FILA_SUMA + "\n" + OTRA_FILA],
+                        [[(57.0, Y_SUMA, FILA_SUMA, False), (57.0, Y_OTRA, OTRA_FILA, False)]])
+
+
+def _suma(valor="266.38", sumandos=("0,00", "261,38", "5,00", "0,00"), literal=None, fila=FILA_SUMA, y=Y_SUMA,
+          regla="DERIVADO:SUMA"):
+    literal = "+".join(sumandos) if literal is None else literal
+    bbox = [57.0, y - 6.0, 511.0, y]
+    return {"valor": valor, "literal": literal, "evidencia": [{"literal": literal, "pagina": 1, "ubicacion": {
+        "regla": regla, "regla_lector": "COLUMNAS_IVA_EXPLICITAS", "sumandos": list(sumandos), "pagina": 1,
+        "bbox_fila": bbox, "bbox": bbox, "fila_literal": fila, "origen_autoridad": "LITERAL_LOCAL_DETERMINISTA",
+        "tipo_evidencia": "LITERAL_LOCAL"}}]}
+
+
+def _resultado_suma(campo, texto=None):
+    informe = lit.verificar_factura({"pagina_inicio": 1, "pagina_fin": 1, "albaranes": [{"importe_base": campo}]},
+                                    texto or _texto_suma())
+    (r,) = informe.resultados
+    return r.clase, r.motivo
+
+
+def test_suma_con_cada_sumando_en_su_fila_es_derivado():
+    assert _resultado_suma(_suma()) == (lit.DERIVADO, "SUMA_DE_SUMANDOS_EN_SU_FILA")
+
+
+def test_sin_la_regla_el_literal_compuesto_no_esta_en_la_pagina():
+    campo = _suma(regla="COLUMNAS_IVA_EXPLICITAS")
+    assert _resultado_suma(campo) == (lit.NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA")
+
+
+@pytest.mark.parametrize("cambios, motivo", [
+    ({"valor": "266.39"}, "SUMA_DISTINTA_DEL_VALOR"),
+    ({"literal": "0,00+261,38+5,00"}, "SUMA_LITERAL_DISTINTO_DE_LOS_SUMANDOS"),
+    ({"sumandos": ("266,38",)}, "SUMA_SIN_SUMANDOS"),
+    ({"sumandos": ("0,00", "abc")}, "SUMANDO_NO_ES_IMPORTE"),
+    ({"sumandos": ("0,00", "261,39", "5,00", "0,00"), "valor": "266.39"}, "SUMANDO_AUSENTE_EN_LA_PAGINA"),
+    # 54,51 esta en la pagina, pero en otra fila: no se ancla.
+    ({"sumandos": ("261,38", "54,51"), "valor": "315.89"}, "SUMANDO_FUERA_DE_LA_FILA_DEL_LECTOR"),
+    ({"sumandos": ("261,38", "54,51"), "valor": "315.89", "fila": FILA_SUMA + " 54,51"}, "SUMANDO_AUSENTE_EN_SU_FILA"),
+])
+def test_suma_falla_cerrado(cambios, motivo):
+    assert _resultado_suma(_suma(**cambios)) == (lit.NO_LITERAL, motivo)
+
+
+def test_suma_sin_texto_o_sin_fila():
+    assert _resultado_suma(_suma(), lit.TextoPdf([None]))[0] == lit.NO_EVALUABLE
+    sin_posiciones = lit.TextoPdf([FILA_SUMA], [None])
+    assert _resultado_suma(_suma(), sin_posiciones) == (lit.NO_EVALUABLE, "FILA_NO_EVALUABLE")
+    campo = _suma()
+    campo["evidencia"][0]["ubicacion"]["bbox_fila"] = None
+    assert _resultado_suma(campo) == (lit.NO_LITERAL, "EVIDENCIA_SIN_FILA")
+    campo = _suma()
+    campo["evidencia"].append(dict(campo["evidencia"][0]))
+    assert _resultado_suma(campo) == (lit.NO_LITERAL, "SUMA_EVIDENCIA_NO_UNICA")

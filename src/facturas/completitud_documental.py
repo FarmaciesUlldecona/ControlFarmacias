@@ -59,7 +59,7 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
         for factura in facturas if isinstance(factura, Mapping)
         for i in factura.get("incidencias", []) if isinstance(i, Mapping)
     )
-    layouts_validos = bool(facturas) and all(f.get("layout") for f in facturas)
+    layouts_validos = bool(facturas) and all(isinstance(f, Mapping) and f.get("layout") for f in facturas)
     segmentos_cubiertos = bool(segmentos) and len(facturas) == len(segmentos)
     estructura_valida = not bloqueantes and layouts_validos and segmentos_cubiertos
 
@@ -77,11 +77,19 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
         # DECISION DE PIO (2026-11-30): completitud de Suavinex. Facturas planas (sin layout): una por segmento, con sus
         # paginas, numero y total, sin incidencias bloqueantes y con todos sus controles internos en OK (suma de
         # lineas, bases, cuotas, neto + impuestos = total, vencimientos).
-        paginas = [f.get("paginas") for f in facturas if isinstance(f, Mapping)]
-        return (not bloqueantes and segmentos_cubiertos and all(p for p in paginas)
-                and all(isinstance(f.get("numero_factura"), Mapping) and isinstance((f.get("totales") or {}).get("total"), Mapping)
-                        for f in facturas if isinstance(f, Mapping))
-                and all(c.get("resultado") == "OK" for f in facturas if isinstance(f, Mapping)
-                        for c in (f.get("controles") or []) if isinstance(c, Mapping))
-                and all(f.get("controles") for f in facturas if isinstance(f, Mapping)))
+        # Revisor (Pio, 2026-11-30): un elemento sin la forma esperada (factura, incidencia o control que no es un
+        # Mapping) hace fallar la completitud; no se salta.
+        if not all(isinstance(i, Mapping) for i in incidencias) or not all(isinstance(f, Mapping) for f in facturas):
+            return False
+        for f in facturas:
+            controles = f.get("controles")
+            incidencias_factura = f.get("incidencias") or []
+            totales = f.get("totales")
+            if (not isinstance(incidencias_factura, list) or not all(isinstance(i, Mapping) for i in incidencias_factura)
+                    or not isinstance(controles, list) or not controles
+                    or not all(isinstance(c, Mapping) and c.get("resultado") == "OK" for c in controles)
+                    or not f.get("paginas") or not isinstance(f.get("numero_factura"), Mapping)
+                    or not isinstance(totales, Mapping) or not isinstance(totales.get("total"), Mapping)):
+                return False
+        return not bloqueantes and segmentos_cubiertos
     return False

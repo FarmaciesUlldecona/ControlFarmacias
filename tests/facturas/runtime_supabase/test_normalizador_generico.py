@@ -216,6 +216,8 @@ def test_cf_de_fedefarma_retencion_en_otros_y_como_cargo():
     assert (cf["totales"]["otros"]["valor"], cf["totales"]["total"]["valor"]) == ("40.61", "-173.12")
     assert [(m["sentido"], m["importe"]["valor"]) for m in cf["movimientos_comerciales"]] == [("ABONO", "-213.73"),
                                                                                                 ("CARGO", "40.61")]
+    # Fuera del IVA: la base de la retencion es su importe impreso (modo NETOS, contrato 1.3.1).
+    assert cf["movimientos_comerciales"][1]["base"] == cf["movimientos_comerciales"][1]["importe"]
     [informe] = [i for i in c.evaluar_documento(n) if i.factura == "CF26-005132"]
     assert informe.cumple, informe.fallos
     assert n["metadata_tecnica"]["resumen_documento"] and n["metadata_tecnica"]["validaciones_documento"]
@@ -230,3 +232,52 @@ def test_copia_con_incidencia_bloqueante_falla_cerrada():
 def test_repeticion_misma_salida():
     a, b = _normalizar("72bf72129045"), _normalizar("72bf72129045")
     assert json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+
+# ------------------------------------------------------------------------------------------------- orden E (2026-11-30)
+
+def test_derivado_suma_declara_los_sumandos_y_conserva_la_regla_del_lector():
+    base = _campo("266.38", "0,00+261,38+5,00", regla="COLUMNAS_IVA_EXPLICITAS")
+    suma = ng.derivado_suma(base)
+    ubicacion = suma["evidencia"][0]["ubicacion"]
+    assert (suma["valor"], suma["literal"]) == ("266.38", "0,00+261,38+5,00")
+    assert (ubicacion["regla"], ubicacion["regla_lector"], ubicacion["sumandos"]) == (
+        "DERIVADO:SUMA", "COLUMNAS_IVA_EXPLICITAS", ["0,00", "261,38", "5,00"])
+    assert base["evidencia"][0]["ubicacion"]["regla"] == "COLUMNAS_IVA_EXPLICITAS"  # sin mutar la entrada
+
+
+@pytest.mark.parametrize("base", [None, _campo("261.38", "261,38"), _campo("1.00", "1,00+")])
+def test_derivado_suma_sin_varios_sumandos_no_cambia(base):
+    assert ng.derivado_suma(base) is base
+
+
+def test_d2_concepto_impreso_de_fedefarma():
+    sandoz = _campo("30/11/2025: ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ")
+    assert ng.lista_d2("fedefarma-local", "OTRO", sandoz) == "ABONO"
+    assert ng.lista_d2("cofares-local", "OTRO", sandoz) is None  # solo para su lector
+    assert ng.lista_d2("fedefarma-local", "OTRO", _campo("OTRO CONCEPTO")) is None
+    assert ng.lista_d2("fedefarma-local", "SERVICIO", sandoz) == "CARGO"  # la categoria del lector manda
+    assert ng.sentido_d2(None, "OTRO", Decimal("-3.55"), lista="ABONO") == "ABONO"
+    assert ng.sentido_d2(None, "OTRO", Decimal("0"), lista="ABONO") == "ABONO"
+    assert ng.sentido_d2(None, "OTRO", Decimal("-3.55")) is None
+
+
+def test_base_de_la_fila_solo_si_el_lector_la_da_o_declara_el_importe_neto():
+    importe = _campo("110.00", regla="TOTAL_BASES_MISMA_FILA")
+    assert ng.base_movimiento({}, importe) is importe
+    h1 = _campo("80.0", regla="DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE")
+    assert ng.base_movimiento({"magnitud_documental": "BASE_NETA"}, h1) is h1
+    assert ng.base_movimiento({}, h1) is None
+    assert ng.base_movimiento({}, _campo("110.00", regla="IMPORTE_CON_IVA")) is None
+    base = {"valor": 90.0, "literal": "90,00", "evidencias": [{"pagina": 1, "literal": "90,00"}]}
+    assert ng.base_movimiento({"base": base}, importe)["valor"] == 90.0
+
+
+def test_cf25_016015_cumple_con_la_fila_de_sandoz_como_abono():
+    n = _normalizar("a0cc89db9f20")
+    [f] = [f for f in n["facturas"] if f["numero_factura"]["valor"] == "CF25-016015"]
+    [sandoz] = [m for m in f["movimientos_comerciales"] if "SANDOZ" in m["descripcion_literal"]["valor"]]
+    assert (sandoz["sentido"], sandoz["importe"]["valor"]) == ("ABONO", "-3.55")
+    [informe] = [i for i in c.evaluar_documento(n) if i.factura == "CF25-016015"]
+    assert informe.cumple, informe.fallos

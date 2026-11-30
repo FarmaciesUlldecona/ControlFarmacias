@@ -19,6 +19,9 @@ Clases de resultado por valor:
 - ``DECISION_PIO``: evidencia con ``origen_autoridad = DECISION_FUNCIONAL_PIO`` y regla de la lista cerrada
   ``REGLAS_DECISION_PIO`` (desde 0.3.0, D1: el tipo por el signo del total), que comprueba la decisión.
   ``DERIVADO:LECTOR`` (0.3.0) no tiene literal impreso: solo se comprueba su procedencia en la evidencia.
+  ``DERIVADO:SUMA`` (0.4.0): el valor es la suma de los ``sumandos`` de la evidencia; cada sumando tiene que estar
+  literalmente en la página y en la misma fila (la del ``bbox_fila`` de la evidencia), como palabra entera de la fila
+  del lector, y el literal del campo tiene que ser los sumandos unidos con «+».
 - ``NO_LITERAL``: falla 1, 2 o 3, o la regla no está en ninguna lista.
 - ``NO_EVALUABLE``: pypdf no da texto de la página (falla cerrado en la certificación).
 
@@ -34,11 +37,13 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
 # 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
 #        Pio, las dos con su comprobacion de procedencia.
+# 0.4.0 (Pio, 2026-11-30): DERIVADO:SUMA en las derivadas, solo si cada sumando esta anclado literalmente en la misma
+#        fila (la base de un albaran con varias bases impresas).
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -436,6 +441,7 @@ def _h1_cargo_cooperativo(campo: dict, factura: dict, contexto: dict | None = No
 
 
 REGLA_DERIVADO_LECTOR = "DERIVADO:LECTOR"
+REGLA_DERIVADO_SUMA = "DERIVADO:SUMA"
 REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
 _RE_CIF_VALOR = re.compile(r"^[A-HJNP-SUVW]\d{7}[0-9A-J]$")
 
@@ -478,7 +484,64 @@ REGLAS_DERIVADAS: dict[str, Callable[[dict, dict, dict | None], tuple[bool, str]
     "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE": _h1_cargo_cooperativo,
     # 0.3.0 (Pio, 2026-11-30): CIF del maestro por reconocimiento del lector (sin literal impreso).
     REGLA_DERIVADO_LECTOR: _derivado_lector,
+    # 0.4.0 (Pio, 2026-11-30): suma de sumandos anclados en su fila; se verifica antes, en _verificar_suma.
+    REGLA_DERIVADO_SUMA: lambda campo, factura, contexto: _suma_desde_contexto(campo, factura, contexto),
 }
+def _verificar_suma(ruta: str, campo: dict, factura: dict, texto: "TextoPdf") -> "ResultadoValor":
+    """0.4.0 (decision de Pio, 2026-11-30): DERIVADO:SUMA, solo con cada sumando anclado literalmente en su fila."""
+    evidencias = campo.get("evidencia") or []
+    if len(evidencias) != 1 or not isinstance(evidencias[0], dict):
+        return ResultadoValor(ruta, NO_LITERAL, "SUMA_EVIDENCIA_NO_UNICA", REGLA_DERIVADO_SUMA, None)
+    evidencia = evidencias[0]
+    ubicacion = evidencia.get("ubicacion") or {}
+    pagina = evidencia.get("pagina", ubicacion.get("pagina"))
+    sumandos = ubicacion.get("sumandos")
+    if not isinstance(pagina, int):
+        return ResultadoValor(ruta, NO_LITERAL, "EVIDENCIA_SIN_PAGINA", REGLA_DERIVADO_SUMA, None)
+    inicio, fin = factura.get("pagina_inicio"), factura.get("pagina_fin")
+    if isinstance(inicio, int) and isinstance(fin, int) and not inicio <= pagina <= fin:
+        return ResultadoValor(ruta, NO_LITERAL, "PAGINA_FUERA_DE_LA_FACTURA", REGLA_DERIVADO_SUMA, pagina)
+    if not isinstance(sumandos, list) or len(sumandos) < 2 or not all(isinstance(x, str) and x.strip() for x in sumandos):
+        return ResultadoValor(ruta, NO_LITERAL, "SUMA_SIN_SUMANDOS", REGLA_DERIVADO_SUMA, pagina)
+    if normalizar_estricto(str(campo.get("literal") or "")) != normalizar_estricto("+".join(sumandos)):
+        return ResultadoValor(ruta, NO_LITERAL, "SUMA_LITERAL_DISTINTO_DE_LOS_SUMANDOS", REGLA_DERIVADO_SUMA, pagina)
+    importes = [importe_desde_literal(x) for x in sumandos]
+    if any(i is None for i in importes):
+        return ResultadoValor(ruta, NO_LITERAL, "SUMANDO_NO_ES_IMPORTE", REGLA_DERIVADO_SUMA, pagina)
+    if not texto.tiene_texto(pagina):
+        return ResultadoValor(ruta, NO_EVALUABLE, "PAGINA_SIN_TEXTO_PYPDF", REGLA_DERIVADO_SUMA, pagina)
+    fila_lector = (ubicacion.get("fila_literal") or "").replace("|", " ")
+    palabras = [normalizar_estricto(p) for p in fila_lector.split()]
+    cajas = [ubicacion.get("bbox_fila")]
+    if not cajas[0]:
+        return ResultadoValor(ruta, NO_LITERAL, "EVIDENCIA_SIN_FILA", REGLA_DERIVADO_SUMA, pagina)
+    for sumando in sumandos:
+        if not texto.contiene(pagina, sumando):
+            return ResultadoValor(ruta, NO_LITERAL, "SUMANDO_AUSENTE_EN_LA_PAGINA", REGLA_DERIVADO_SUMA, pagina)
+        if normalizar_estricto(sumando) not in palabras:
+            return ResultadoValor(ruta, NO_LITERAL, "SUMANDO_FUERA_DE_LA_FILA_DEL_LECTOR", REGLA_DERIVADO_SUMA, pagina)
+        en_fila = texto.contiene_en_fila(pagina, sumando, cajas)
+        if en_fila is None:
+            return ResultadoValor(ruta, NO_EVALUABLE, "FILA_NO_EVALUABLE", REGLA_DERIVADO_SUMA, pagina)
+        if not en_fila:
+            return ResultadoValor(ruta, NO_LITERAL, "SUMANDO_AUSENTE_EN_SU_FILA", REGLA_DERIVADO_SUMA, pagina)
+    if not texto.fila_en_su_posicion(pagina, fila_lector, cajas):
+        return ResultadoValor(ruta, NO_LITERAL, "FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION", REGLA_DERIVADO_SUMA, pagina)
+    valor = _valor_decimal(campo)
+    suma = sum(importes, Decimal("0"))
+    if valor is None or valor != suma:
+        return ResultadoValor(ruta, NO_LITERAL, "SUMA_DISTINTA_DEL_VALOR", REGLA_DERIVADO_SUMA, pagina)
+    return ResultadoValor(ruta, DERIVADO, "SUMA_DE_SUMANDOS_EN_SU_FILA", REGLA_DERIVADO_SUMA, pagina)
+
+
+def _suma_desde_contexto(campo: dict, factura: dict, contexto: dict | None) -> tuple[bool, str]:
+    texto = (contexto or {}).get("texto")
+    if texto is None:
+        return False, "SUMA_SIN_TEXTO"
+    r = _verificar_suma((contexto or {}).get("ruta", ""), campo, factura, texto)
+    return r.clase == DERIVADO, r.motivo
+
+
 # Decisiones de Pio con su comprobacion (0.3.0): el tipo por el signo del total (D1).
 REGLAS_DECISION_PIO = {REGLA_D1: _d1_tipo_por_signo}
 # Reglas cuyo campo no copia el literal de la evidencia (la evidencia es el subtotal impreso del que se recalcula): la
@@ -562,6 +625,8 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
             return ResultadoValor(ruta, NO_LITERAL, "DERIVADO_LECTOR_EVIDENCIA_NO_UNICA", REGLA_DERIVADO_LECTOR, pagina)
         ok, motivo = _derivado_lector(campo, factura, None)
         return ResultadoValor(ruta, DERIVADO if ok else NO_LITERAL, motivo, REGLA_DERIVADO_LECTOR, pagina)
+    if REGLA_DERIVADO_SUMA in reglas_ev:
+        return _verificar_suma(ruta, campo, factura, texto)
     if not evidencias or not isinstance(literal, str) or not literal.strip():
         return ResultadoValor(ruta, NO_LITERAL, "SIN_EVIDENCIA_O_LITERAL", None, None)
     inicio, fin = factura.get("pagina_inicio"), factura.get("pagina_fin")

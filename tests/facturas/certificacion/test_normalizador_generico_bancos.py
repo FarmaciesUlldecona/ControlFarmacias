@@ -8,14 +8,14 @@ fuera del repositorio y se lee por sha256: si falta o ha cambiado, FALLA. Sin da
 
 Decisiones de Pio del 2026-11-30 aplicadas: total documental por lector (Cofares, HEFAME y Fedefarma NETOS, frente a
 la suma de bases), completitud de Suavinex, DERIVADO:LECTOR y D1 en la literalidad 0.3.0, y paginas de resumen
-declaradas. Listas cerradas (lo que queda):
-- Fedefarma CF25-016015, ``TOTAL_DOCUMENTAL_NO_EVALUABLE``: una fila OTRO («ABONO DTO POR VOLUMEN ...») fuera de D2;
+declaradas. Orden E (tarde): DERIVADO:SUMA en la literalidad 0.4.0 (la base de los albaranes con varias bases, cada
+sumando anclado en su fila), «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de Fedefarma ABONO (CF25-016015 cumple) y
+el contrato 1.3.1 (NETOS estricto). Listas cerradas (lo que queda):
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
 - Suavinex: el lector no extrae el destinatario (``DESTINATARIO_NO_ES_PIO``) y Suavinex no esta en la tabla del total
   documental (``LECTOR_SIN_TABLA_DE_TOTAL_DOCUMENTAL``);
-- literalidad: la base de los albaranes con varias bases, que el lector documenta con un literal compuesto
-  («3,14+20,92»), y evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio de Fedefarma,
-  H1 de HEFAME).
+- literalidad: evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio de Fedefarma, H1 de
+  HEFAME).
 """
 from __future__ import annotations
 
@@ -51,18 +51,18 @@ BANCOS = {
                        "fbc3205d2161 fd4e51104638 fe88feb306e8",
 }
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
-NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": {"CF25-016015"}}
-LITERALIDAD_OK = {"cofares-local": 2, "hefame-local": 0, "fedefarma-local": 17, "suavinex-local": 26}
+NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
+# Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
+LITERALIDAD_OK = {"cofares-local": 9, "hefame-local": 12, "fedefarma-local": 41, "suavinex-local": 26}
+# Bases de albaran con DERIVADO:SUMA (todas DERIVADO).
+SUMAS = {"cofares-local": 76, "hefame-local": 96, "fedefarma-local": 422, "suavinex-local": 0}
 LITERALIDAD_EXPLICADA = {
     "cofares-local": {
-        "/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_BASES_VISIBLES",
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA",
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE",
         "/movimientos_comerciales:LITERAL_DE_EVIDENCIA_DISTINTO:COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA"},
-    "hefame-local": {"/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_BASE_EXPLICITAS",
-                     "/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
+    "hefame-local": {"/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
     "fedefarma-local": {
-        "/albaranes:LITERAL_AUSENTE_EN_LA_PAGINA:COLUMNAS_IVA_EXPLICITAS",
         "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO",
         "/movimientos_comerciales:LITERAL_AUSENTE_EN_LA_PAGINA:LINEA_ARTICULO_SERVICIO"},
     "suavinex-local": set(),
@@ -107,7 +107,8 @@ def bancos():
                 salida[lector]["facturas"].append({
                     "sha": sha, "factura": factura, "informe": informe, "literalidad": l.estado,
                     "fallos_literalidad": {f"{r.ruta.split('[')[0]}:{r.motivo}:{r.regla}" for r in l.resultados
-                                           if r.clase not in lit.CLASES_ACEPTADAS}})
+                                           if r.clase not in lit.CLASES_ACEPTADAS},
+                    "sumas": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:SUMA")})
     return salida
 
 
@@ -169,6 +170,12 @@ def test_literalidad_con_fallos_explicados(bancos, lector):
     assert sum(x["literalidad"] == "LITERALIDAD_OK" for x in facturas) == LITERALIDAD_OK[lector]
     vistos = set().union(*(x["fallos_literalidad"] for x in facturas))
     assert vistos == LITERALIDAD_EXPLICADA[lector]
+
+
+@pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local", "suavinex-local"])
+def test_derivado_suma_con_cada_sumando_en_su_fila(bancos, lector):
+    sumas = sum((x["sumas"] for x in bancos[lector]["facturas"]), collections.Counter())
+    assert dict(sumas) == ({"DERIVADO": SUMAS[lector]} if SUMAS[lector] else {})
 
 
 def test_fedefarma_91_lecturas_78_facturas_distintas(bancos):

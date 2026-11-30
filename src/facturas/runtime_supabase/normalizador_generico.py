@@ -18,7 +18,12 @@ aqui: sigue por ``adaptar_resultado_local``, sin tocarlo.
 - **D2 (Pio, 2026-11-29): sentido segun el signo impreso** de albaranes y movimientos de las listas de D2 (CARGO:
   albaranes, cargos de servicio y la retencion del capital social; ABONO: devoluciones, bonificaciones e intereses).
   El sentido que ya da el lector (decisiones de Pio por proveedor) se conserva. Un importe a cero no tiene signo: toma
-  el sentido de su lista (no cambia ningun importe). Un concepto fuera de las listas queda ``None``.
+  el sentido de su lista (no cambia ningun importe). Un concepto fuera de las listas queda ``None``. Tambien por
+  concepto impreso (``D2_CONCEPTOS``, Pio 2026-11-30): «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de Fedefarma.
+- **DERIVADO:SUMA (Pio, 2026-11-30)**: la base de un albaran con varias bases impresas es su suma; se declaran la
+  regla y los ``sumandos`` (la literalidad 0.4.0 exige cada sumando anclado en su fila).
+- **Base de las filas (contrato 1.3.1, NETOS estricto)**: la del lector o, si el lector declara el importe neto
+  (``TOTAL_BASES_MISMA_FILA``, ``BASE_NETA``), el propio importe; la retencion de la CF, fuera del IVA, su importe.
 - **R14 (Pio, 2026-11-29)**: con un solo vencimiento sin importe impreso, su importe es el total, con la evidencia
   del total y la regla R14 (``DERIVADO:R14`` en el contrato). Con mas de uno sin importe no se deriva nada.
 - **DERIVADO:LECTOR (contrato 1.2.0)**: sin CIF del emisor con evidencia, el CIF sale del maestro de emisores si el
@@ -54,6 +59,7 @@ PARES_CERTIFICADOS = frozenset({
 REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
 REGLA_D2 = "D2_SENTIDO_POR_SIGNO_IMPRESO"
 REGLA_DERIVADO_LECTOR = "DERIVADO:LECTOR"
+REGLA_DERIVADO_SUMA = "DERIVADO:SUMA"
 ORIGEN_DECISION_PIO = "DECISION_FUNCIONAL_PIO"
 # D2: listas de Pio por categoria del lector; el valor es el sentido de la lista (solo se usa si el importe es 0).
 D2_CATEGORIAS = {
@@ -65,6 +71,11 @@ D2_CATEGORIAS = {
     "INTERESES_CAPITAL_SOCIAL": "ABONO",
 }
 D2_ALBARAN = "CARGO"
+# D2 por concepto impreso (Pio, 2026-11-30), para filas que el lector deja en OTRO: (lector, frase) -> lista. La frase
+# se busca en la descripcion literal de la fila (sin distinguir mayusculas).
+D2_CONCEPTOS = {
+    ("fedefarma-local", "ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ"): "ABONO",
+}
 # Categoria del lector -> TipoMovimiento del modelo normalizado (lo que no esta, OTRO).
 TIPOS_MOVIMIENTO = {
     "RAPPEL": "RAPPEL", "ABONO_COMERCIAL": "ABONO_COMERCIAL", "DEVOLUCION_MERCANCIA": "DEVOLUCION_MERCANCIA",
@@ -219,13 +230,16 @@ def _signo(importe: Decimal | None) -> str | None:
     return "CARGO" if importe > 0 else ("ABONO" if importe < 0 else None)
 
 
-def sentido_d2(sentido_lector: Any, categoria: str | None, importe: Decimal | None, *, albaran: bool = False) -> str | None:
-    """D2: el del lector si lo da; si no, el signo impreso en las listas de Pio; a cero, el de su lista."""
+def sentido_d2(sentido_lector: Any, categoria: str | None, importe: Decimal | None, *, albaran: bool = False,
+               lista: str | None = None) -> str | None:
+    """D2: el del lector si lo da; si no, el signo impreso en las listas de Pio; a cero, el de su lista.
+
+    ``lista``: la lista ya resuelta (``lista_d2``, con los conceptos impresos); sin ella, la de la categoria."""
     if isinstance(sentido_lector, dict):
         sentido_lector = sentido_lector.get("valor")
     if sentido_lector in ("CARGO", "ABONO"):
         return sentido_lector
-    lista = D2_ALBARAN if albaran else D2_CATEGORIAS.get(categoria or "")
+    lista = D2_ALBARAN if albaran else (lista or D2_CATEGORIAS.get(categoria or ""))
     if lista is None or importe is None:
         return None
     return _signo(importe) or lista
@@ -285,6 +299,25 @@ def derivado_lector(local, texto: str, pagina: int) -> tuple[dict | None, str | 
 
 # --------------------------------------------------------------------------------------------- factura
 
+def derivado_suma(base: dict | None) -> dict | None:
+    """DERIVADO:SUMA (Pio, 2026-11-30): la base de un albaran con varias bases impresas es su suma.
+
+    El lector documenta la suma con un literal compuesto («0,00+261,38+0,00+0,00») que no esta tal cual en la pagina:
+    se declara la regla y cada sumando por separado (``sumandos``), con la regla del lector en ``regla_lector``. La
+    literalidad exige que cada sumando este anclado literalmente en la misma fila y que la suma de el valor. Con un
+    solo sumando (literal sin «+») el campo no cambia."""
+    if not base or "+" not in str(base["literal"]):
+        return base
+    sumandos = [s.strip() for s in str(base["literal"]).split("+")]
+    if len(base["evidencia"]) != 1 or not all(sumandos):
+        return base
+    e = base["evidencia"][0]
+    ubicacion = dict(e["ubicacion"] or {})
+    ubicacion["regla_lector"] = ubicacion.pop("regla", None)
+    ubicacion.update(regla=REGLA_DERIVADO_SUMA, sumandos=sumandos)
+    return dict(base, evidencia=[dict(e, ubicacion=ubicacion)])
+
+
 def _tercero(datos: dict | None) -> dict:
     return {k: campo(v) for k, v in (datos or {}).items() if k in {"nombre", "nif", "direccion"}}
 
@@ -297,7 +330,7 @@ def _albaranes(vista: dict) -> list[dict]:
             # La base del albaran es la suma de sus bases impresas; el lector la documenta con el literal compuesto
             # ("3,14+20,92") de su columna "base".
             suma = sum((Decimal(str(b)) for b in a.bases), Decimal("0")) if a.bases else None
-            base = _campo_de_albaran(a, "base", str(suma.quantize(Decimal("0.01"))) if suma is not None else None)
+            base = derivado_suma(_campo_de_albaran(a, "base", str(suma.quantize(Decimal("0.01"))) if suma is not None else None))
             salida.append({"orden": orden, "numero": _campo_de_albaran(a, "numero_albaran", a.numero_albaran),
                            "fecha": _campo_de_albaran(a, "fecha", a.fecha, fecha=True),
                            "sentido": sentido_d2(a.sentido, None, _decimal(total), albaran=True),
@@ -313,7 +346,37 @@ def _albaranes(vista: dict) -> list[dict]:
     return [x for x in salida if x["numero"] is not None]
 
 
-def _movimientos(vista: dict) -> list[dict]:
+def lista_d2(lector: str | None, categoria: str | None, descripcion: dict | None) -> str | None:
+    """Lista de D2 de una fila: la de su categoria del lector o, si no esta en las listas, la de su concepto impreso
+    (``D2_CONCEPTOS``); fuera de las dos, None."""
+    if (categoria or "") in D2_CATEGORIAS:
+        return D2_CATEGORIAS[categoria]
+    texto = str((descripcion or {}).get("valor") or "").upper()
+    for (lector_concepto, frase), lista in D2_CONCEPTOS.items():
+        if lector_concepto == lector and frase in texto:
+            return lista
+    return None
+
+
+# Reglas o magnitudes con las que el lector declara que el importe de una fila ya es neto (sin IVA): HEFAME imprime en
+# cada fila el total de sus bases (TOTAL_BASES_MISMA_FILA) y declara el cargo H1 como BASE_NETA.
+REGLAS_IMPORTE_NETO = frozenset({"TOTAL_BASES_MISMA_FILA"})
+MAGNITUDES_IMPORTE_NETO = frozenset({"BASE_NETA"})
+
+
+def base_movimiento(m: dict, importe: dict | None) -> dict | None:
+    """Base de la fila: la del lector o, si el lector declara su importe como neto, el propio importe; si no, None
+    (el total documental en NETOS queda NO_EVALUABLE, contrato 1.3.1)."""
+    base = campo(m.get("base"))
+    if base is not None or importe is None:
+        return base
+    reglas = {(e["ubicacion"] or {}).get("regla") for e in importe["evidencia"]}
+    if (reglas and reglas <= REGLAS_IMPORTE_NETO) or m.get("magnitud_documental") in MAGNITUDES_IMPORTE_NETO:
+        return importe
+    return None
+
+
+def _movimientos(vista: dict, lector: str | None = None) -> list[dict]:
     salida = []
     for m in vista["movimientos"]:
         descripcion = campo(m.get("descripcion_literal"))
@@ -323,8 +386,9 @@ def _movimientos(vista: dict) -> list[dict]:
         categoria = m.get("categoria")
         salida.append({"orden": len(salida) + 1, "tipo": TIPOS_MOVIMIENTO.get(categoria, "OTRO"),
                        "descripcion_literal": descripcion,
-                       "sentido": sentido_d2(m.get("sentido"), categoria, _decimal(importe)),
-                       "base": campo(m.get("base")), "iva": campo(m.get("iva")),
+                       "sentido": sentido_d2(m.get("sentido"), categoria, _decimal(importe),
+                                             lista=lista_d2(lector, categoria, descripcion)),
+                       "base": base_movimiento(m, importe), "iva": campo(m.get("iva")),
                        "recargo_equivalencia": campo(m.get("recargo")), "importe": importe})
     # Retencion del capital social de Fedefarma CF (decision de Pio, 2026-11-29): CARGO (D2), con la evidencia del
     # otros_total del lector y solo si el lector demuestra la regla del 19 %.
@@ -336,7 +400,8 @@ def _movimientos(vista: dict) -> list[dict]:
             importe = _decimal(otros_total)
             salida.append({"orden": len(salida) + 1, "tipo": "OTRO", "descripcion_literal": desc,
                            "sentido": sentido_d2(None, "RETENCION_CAPITAL_SOCIAL", importe),
-                           "base": None, "iva": None, "recargo_equivalencia": None, "importe": otros_total})
+                           # Fuera del IVA: su importe neto es el impreso (modo NETOS del total documental).
+                           "base": otros_total, "iva": None, "recargo_equivalencia": None, "importe": otros_total})
     return salida
 
 
@@ -352,7 +417,7 @@ def _factura(local, vista: dict, texto: str) -> dict:
     if proveedor.get("nif") is None:
         proveedor["nif"], derivacion = derivado_lector(local, texto, start)
     albaranes = _albaranes(vista)
-    movimientos = _movimientos(vista)
+    movimientos = _movimientos(vista, local.documento.get("layout"))
     vencimientos = [{"orden": i, "fecha": campo(v.get("fecha"), True), "importe": _importe_literal(campo(v.get("importe")))}
                     for i, v in enumerate(vista["vencimientos"], 1)]
     naturaleza = ("SERVICIOS" if not albaranes else ("MIXTA" if movimientos else "MERCANCIA"))
