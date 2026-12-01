@@ -218,7 +218,7 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
 
 
 def test_version_0_4_0():
-    assert lit.VERSION == "0.4.0"
+    assert lit.VERSION == "0.5.0"
 
 
 def test_lista_cerrada_de_reglas():
@@ -529,3 +529,79 @@ def test_suma_sin_texto_o_sin_fila():
     campo = _suma()
     campo["evidencia"].append(dict(campo["evidencia"][0]))
     assert _resultado_suma(campo) == (lit.NO_LITERAL, "SUMA_EVIDENCIA_NO_UNICA")
+
+
+# --------------------------------------------------------------------- 0.5.0: literal de varias lineas (Pio, 2026-12-01)
+
+# Linea de servicio de Fedefarma: la descripcion sigue en la segunda linea («-») y pypdf la intercala en la primera.
+LINEA_1 = "7009.00.00014 SVCOP202602-Cuota Mensual Servicios Cooperativos 202602 1,00 UNI 255,00 21,00 255,00"
+FILA_SERVICIO = LINEA_1 + " | -"
+LITERAL_SERVICIO = "SVCOP202602-Cuota Mensual Servicios Cooperativos 202602 -"
+Y_SERVICIO = 270.0
+TIRADAS_SERVICIO = [(17.0, Y_SERVICIO, "7009.00.00014", False),
+                    (100.0, Y_SERVICIO, "SVCOP202602-Cuota Mensual Servicios Cooperativos - 202602", False),
+                    (330.0, Y_SERVICIO, "1,00", False), (360.0, Y_SERVICIO, "UNI", False),
+                    (400.0, Y_SERVICIO, "255,00", False), (450.0, Y_SERVICIO, "21,00", False),
+                    (500.0, Y_SERVICIO, "255,00", False)]
+
+
+def _texto_servicio(tiradas=TIRADAS_SERVICIO):
+    return lit.TextoPdf([" ".join(t[2] for t in tiradas)], [list(tiradas)])
+
+
+def _servicio(literal=LITERAL_SERVICIO, fila=FILA_SERVICIO, valor=None):
+    bbox = [17.0, Y_SERVICIO - 6.0, 550.0, Y_SERVICIO + 1.5]
+    return {"valor": literal if valor is None else valor, "literal": literal, "evidencia": [{
+        "literal": literal, "pagina": 1, "ubicacion": {
+            "regla": "LINEA_ARTICULO_SERVICIO", "pagina": 1, "bbox_fila": bbox, "bbox": [100.0, bbox[1], 305.0, bbox[3]],
+            "fila_literal": fila, "origen_autoridad": "LITERAL_LOCAL_DETERMINISTA", "tipo_evidencia": "LITERAL_LOCAL"}}]}
+
+
+def _resultado_servicio(campo, texto=None):
+    informe = lit.verificar_factura({"pagina_inicio": 1, "pagina_fin": 1,
+                                     "movimientos_comerciales": [{"descripcion_literal": campo}]},
+                                    texto or _texto_servicio())
+    (r,) = informe.resultados
+    return r.clase, r.motivo
+
+
+def test_trozos_multilinea_de_lineas_seguidas():
+    assert lit.trozos_multilinea(LITERAL_SERVICIO, FILA_SERVICIO) == [
+        ["SVCOP202602-CUOTA MENSUAL SERVICIOS COOPERATIVOS 202602", "-"]]
+    assert lit.trozos_multilinea("A B", "A B") == []  # una sola linea: no es multilinea
+    assert lit.trozos_multilinea("A C", "A B | C") == [["A", "C"]]
+    assert lit.trozos_multilinea("B A", "A B | C") == []  # el orden de las palabras no es el de sus lineas
+    assert lit.trozos_multilinea("A C", "A | X | C") == []  # lineas no seguidas
+
+
+def test_linea_de_servicio_en_dos_lineas_es_literal():
+    assert _resultado_servicio(_servicio()) == (lit.LITERAL, "TEXTO_MULTILINEA")
+
+
+def test_literal_seguido_no_usa_la_regla_multilinea():
+    tiradas = [(100.0, Y_SERVICIO, "ABC DEF", False), (300.0, Y_SERVICIO, "X", False)]
+    campo = _servicio(literal="ABC DEF", fila="ABC DEF | X")
+    assert _resultado_servicio(campo, _texto_servicio(tiradas)) == (lit.LITERAL, "TEXTO")
+
+
+@pytest.mark.parametrize("campo", [
+    # sin la fila del lector partida en lineas no hay multilinea
+    _servicio(fila=LINEA_1 + " -"),
+    # un trozo que no esta en la fila de pypdf
+    _servicio(literal="SVCOP202602-Cuota Mensual Servicios Cooperativos 202602 X", fila=LINEA_1 + " | X"),
+    # trozo repetido (la fila del lector repite sus lineas) con una sola aparicion en pypdf: no reutiliza texto
+    _servicio(literal="SVCOP202602-Cuota Mensual Servicios Cooperativos 202602 - - ", fila=FILA_SERVICIO + " | -"),
+])
+def test_multilinea_falla_cerrado(campo):
+    assert _resultado_servicio(campo) == (lit.NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA")
+
+
+def test_multilinea_fuera_de_su_fila_y_sin_posiciones():
+    lejos = [(x, Y_SERVICIO + 40.0, t, v) for x, _y, t, v in TIRADAS_SERVICIO]
+    assert _resultado_servicio(_servicio(), _texto_servicio(lejos)) == (lit.NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA")
+    sin_posiciones = lit.TextoPdf([" ".join(t[2] for t in TIRADAS_SERVICIO)], [None])
+    assert _resultado_servicio(_servicio(), sin_posiciones) == (lit.NO_EVALUABLE, "FILA_NO_EVALUABLE")
+
+
+def test_multilinea_el_valor_sale_del_literal_entero():
+    assert _resultado_servicio(_servicio(valor="OTRA COSA")) == (lit.NO_LITERAL, "TEXTO_DISTINTO_MULTILINEA")

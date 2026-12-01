@@ -245,6 +245,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           sin literal impreso) y D1 en la de decisiones de Pio (se comprueba el signo del total); **literalidad
           0.4.0:** `DERIVADO:SUMA` en las derivadas, solo si cada sumando está anclado literalmente en la misma fila
           (pypdf, banda del `bbox_fila`, y palabra entera de la fila del lector) y su suma da el valor;
+          **literalidad 0.5.0 (DECISIÓN DE PIO, 2026-12-01):** literal de varias líneas; si el literal no está
+          seguido en la página, vale si se reparte en trozos de líneas seguidas de la fila del lector (separadas por
+          «|»), cada trozo literalmente en su fila (pypdf, banda del `bbox_fila`) sin reutilizar el texto de otro
+          trozo, y cada línea de la fila del lector en su posición; el valor sale del literal entero. Clase
+          `LITERAL` con motivo `…_MULTILINEA`;
         - **bonificación positiva de Fedefarma:** decide el cuadre; con CARGO cuadra (VN2605-0003545) y se queda;
         - **páginas que no son factura:** el lector las declara con su tipo (`paginas_no_factura`, tipo
           `RESUMEN`); el inventario son las páginas de factura más las declaradas, sin solaparse; una página sin

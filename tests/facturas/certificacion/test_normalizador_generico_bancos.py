@@ -13,8 +13,9 @@ sumando anclado en su fila), «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de
 el contrato 1.3.1 (NETOS estricto). Listas cerradas (lo que queda):
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
 - Suavinex (desde el 2026-11-30, suavinex-local 1.2.0 y modo SIN_DESGLOSE): sin rechazos;
-- literalidad: evidencias del lector (filas geometricas de Cofares, direccion y lineas de servicio de Fedefarma, H1 de
-  HEFAME).
+- literalidad: evidencias del lector (filas geometricas de Cofares, direccion repetida de Fedefarma 1.3.1, H1 de
+  HEFAME). Desde la literalidad 0.5.0 (literal de varias lineas, Pio, 2026-12-01) pasan las lineas de servicio de
+  Fedefarma en dos lineas.
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ BANCOS = {
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
-LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 12, "fedefarma-local": 41, "suavinex-local": 26}
+LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 12, "fedefarma-local": 67, "suavinex-local": 26}
 # Bases con DERIVADO:SUMA (albaranes y, desde la tarde del 30/11, las bases de movimiento de Cofares con una evidencia
 # por columna). Las 5 NO_LITERAL de Cofares son las de la fila con una palabra suelta de un texto vecino.
 SUMAS = {"cofares-local": {"DERIVADO": 85, "NO_LITERAL": 5}, "hefame-local": {"DERIVADO": 96},
@@ -64,8 +65,7 @@ LITERALIDAD_EXPLICADA = {
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE"},
     "hefame-local": {"/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
     "fedefarma-local": {
-        "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO",
-        "/movimientos_comerciales:LITERAL_AUSENTE_EN_LA_PAGINA:LINEA_ARTICULO_SERVICIO"},
+        "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO"},
     "suavinex-local": set(),
 }
 GEN = Path(r"C:\ControlFarmacias\estrategia_facturas\generico")

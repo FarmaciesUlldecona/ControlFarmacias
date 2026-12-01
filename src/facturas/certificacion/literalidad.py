@@ -22,6 +22,8 @@ Clases de resultado por valor:
   ``DERIVADO:SUMA`` (0.4.0): el valor es la suma de los ``sumandos`` de la evidencia; cada sumando tiene que estar
   literalmente en la página y en la misma fila (la del ``bbox_fila`` de la evidencia), como palabra entera de la fila
   del lector, y el literal del campo tiene que ser los sumandos unidos con «+».
+- (0.5.0) Literal de varias líneas: cuenta como ``LITERAL`` (motivo ``…_MULTILINEA``) si no está seguido en la página
+  pero se reparte en trozos de líneas seguidas de la fila del lector y cada trozo está literalmente en su fila.
 - ``NO_LITERAL``: falla 1, 2 o 3, o la regla no está en ninguna lista.
 - ``NO_EVALUABLE``: pypdf no da texto de la página (falla cerrado en la certificación).
 
@@ -37,13 +39,17 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
 # 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
 #        Pio, las dos con su comprobacion de procedencia.
 # 0.4.0 (Pio, 2026-11-30): DERIVADO:SUMA en las derivadas, solo si cada sumando esta anclado literalmente en la misma
 #        fila (la base de un albaran con varias bases impresas).
+# 0.5.0 (Pio, 2026-12-01): literal de varias lineas. Si el literal no esta seguido en la pagina, se acepta si se reparte
+#        en trozos de lineas seguidas de la fila del lector («|») y cada trozo esta literalmente en su fila (pypdf), sin
+#        reutilizar el texto de otro trozo; cada linea de la fila del lector, entera, en su posicion, y las lineas de la
+#        fila tambien sin reutilizar texto. El valor sigue saliendo del literal entero.
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -145,10 +151,19 @@ def compuesto_en_tiradas(literal: str, tiradas: list[str]) -> bool:
     """El literal (normalizado) está entero en una tirada, o se compone de trozos consecutivos de al menos
     ``TROZO_MINIMO`` caracteres, cada uno dentro de una tirada del bloque y, si se repite tirada, siempre más a la derecha
     que el trozo anterior en esa tirada (literales de varias líneas y filas con etiquetas y valores intercalados)."""
+    return componer_en_tiradas(literal, tiradas) is not None
+
+
+def componer_en_tiradas(literal: str, tiradas: list[str]) -> list[tuple[int, int, int]] | None:
+    """Como ``compuesto_en_tiradas``, pero devuelve los trozos usados ``(tirada, posición, longitud)`` (``None`` si el
+    literal no se compone)."""
     if not literal:
-        return False
-    if any(literal in t for t in tiradas):
-        return True
+        return None
+    for i, t in enumerate(tiradas):
+        p = t.find(literal)
+        if p >= 0:
+            return [(i, p, len(literal))]
+    camino: list[tuple[int, int, int]] = []
     # Búsqueda en profundidad con memoria (0.2.1): una elección voraz se equivoca con filas de ceros repetidos
     # («1 0,00 0,0000 0,00»). Tope de pasos: si se agota, no se demuestra (falla cerrado).
     fallidos: set[tuple[int, tuple[int, ...]]] = set()
@@ -184,12 +199,31 @@ def compuesto_en_tiradas(literal: str, tiradas: list[str]) -> bool:
         pasos[0] += 1
         for k, i, p in candidatos(literal[desde:], cursor, desde):
             nuevo = cursor[:i] + (p + k,) + cursor[i + 1:]
+            camino.append((i, p, k))
             if buscar(desde + k, nuevo):
                 return True
+            camino.pop()
         fallidos.add((desde, cursor))
         return False
 
-    return buscar(0, tuple(0 for _ in tiradas))
+    return list(camino) if buscar(0, tuple(0 for _ in tiradas)) else None
+
+
+# Carácter que tapa en una tirada lo ya usado por otro trozo (no aparece en el texto normalizado).
+_USADO = "\x00"
+
+
+def trozos_en_tiradas_sin_reusar(trozos: list[str], tiradas: list[str]) -> bool:
+    """0.5.0: cada trozo (normalizado) se compone en las tiradas sin reutilizar caracteres usados por los trozos
+    anteriores: dos trozos iguales necesitan dos apariciones en el bloque."""
+    tiradas = list(tiradas)
+    for trozo in trozos:
+        camino = componer_en_tiradas(trozo, tiradas)
+        if camino is None:
+            return False
+        for i, p, k in camino:
+            tiradas[i] = tiradas[i][:p] + _USADO * k + tiradas[i][p + k:]
+    return True
 
 
 # (x, y desde el borde superior, texto, vertical) de cada fragmento de pypdf; ``vertical`` = texto girado 90°.
@@ -614,6 +648,55 @@ def valores_documentados(factura: dict) -> Iterable[tuple[str, dict]]:
     yield from recorrer(factura, "")
 
 
+def trozos_multilinea(literal: str, fila_lector: str) -> list[list[str]]:
+    """0.5.0 (Pio, 2026-12-01): particiones del literal en trozos de líneas seguidas de la fila del lector.
+
+    La fila del lector separa sus líneas visuales con «|». Cada partición tiene al menos dos trozos; el trozo i son
+    palabras seguidas del literal que están, seguidas y enteras, en la línea j+i de la fila (líneas consecutivas). El
+    literal es exactamente la unión de sus trozos, en orden. Devuelve todas las particiones posibles (vacía si no hay).
+    """
+    palabras = [normalizar_estricto(p) for p in literal.split()]
+    lineas = [[normalizar_estricto(p) for p in l.split()] for l in fila_lector.split("|")]
+    if len(lineas) < 2 or len(palabras) < 2 or not all(palabras):
+        return []
+
+    def contigua(grupo: list[str], linea: list[str]) -> bool:
+        n = len(grupo)
+        return any(linea[k:k + n] == grupo for k in range(len(linea) - n + 1))
+
+    salida: list[list[str]] = []
+
+    def partir(desde: int, j: int, actual: list[list[str]]):
+        if desde == len(palabras):
+            if len(actual) >= 2:
+                salida.append([" ".join(g) for g in actual])
+            return
+        if j >= len(lineas) or len(salida) > 50:
+            return
+        for hasta in range(len(palabras), desde, -1):
+            grupo = palabras[desde:hasta]
+            if contigua(grupo, lineas[j]):
+                partir(hasta, j + 1, actual + [grupo])
+
+    for inicio in range(len(lineas) - 1):
+        partir(0, inicio, [])
+    return salida
+
+
+def _multilinea_en_su_fila(texto: TextoPdf, pagina: int, literal: str, fila_lector: str, cajas: list) -> bool | None:
+    """0.5.0: algún reparto del literal en trozos de líneas seguidas de la fila del lector con cada trozo literalmente en
+    su fila (pypdf, banda del bloque), sin que dos trozos usen el mismo texto. ``None`` si la fila no se puede evaluar;
+    ``False`` si no hay reparto que lo cumpla."""
+    en_bloque = texto._en_bloque(pagina, cajas)
+    if en_bloque is None:
+        return None
+    tiradas = [t for t, _ in en_bloque]
+    for trozos in trozos_multilinea(literal, fila_lector):
+        if trozos_en_tiradas_sin_reusar([normalizar_estricto(t) for t in trozos], tiradas):
+            return True
+    return False
+
+
 def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> ResultadoValor:
     evidencias = campo.get("evidencia") or []
     literal = campo.get("literal")
@@ -631,6 +714,7 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
         return ResultadoValor(ruta, NO_LITERAL, "SIN_EVIDENCIA_O_LITERAL", None, None)
     inicio, fin = factura.get("pagina_inicio"), factura.get("pagina_fin")
     regla_final, pagina_final, literal_final = None, None, None
+    multilinea = False
     for evidencia in evidencias:
         ubicacion = evidencia.get("ubicacion") or {}
         regla = ubicacion.get("regla")
@@ -644,18 +728,33 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
             return ResultadoValor(ruta, NO_LITERAL, "PAGINA_FUERA_DE_LA_FACTURA", regla, pagina)
         if not texto.tiene_texto(pagina):
             return ResultadoValor(ruta, NO_EVALUABLE, "PAGINA_SIN_TEXTO_PYPDF", regla, pagina)
-        if not texto.contiene(pagina, literal_ev):
-            return ResultadoValor(ruta, NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA", regla, pagina)
         cajas = [ubicacion.get("bbox_fila"), ubicacion.get("bbox")]
-        en_fila = texto.contiene_en_fila(pagina, literal_ev, cajas)
+        fila_lector = (ubicacion.get("fila_literal") or "").replace("|", " ")
+        if texto.contiene(pagina, literal_ev):
+            en_fila = texto.contiene_en_fila(pagina, literal_ev, cajas)
+        else:
+            # 0.5.0: literal de varias líneas (p. ej. la descripción de una línea de servicio de Fedefarma con los
+            # importes de la fila en medio): cada trozo literal, de líneas seguidas de la fila del lector, en su fila.
+            if not any(cajas) or "|" not in (ubicacion.get("fila_literal") or ""):
+                return ResultadoValor(ruta, NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA", regla, pagina)
+            en_fila = _multilinea_en_su_fila(texto, pagina, literal_ev, ubicacion["fila_literal"], cajas)
+            if en_fila is False:
+                return ResultadoValor(ruta, NO_LITERAL, "LITERAL_AUSENTE_EN_LA_PAGINA", regla, pagina)
+            multilinea = True
         if en_fila is None:
             motivo = "EVIDENCIA_SIN_FILA" if not any(cajas) else "FILA_NO_EVALUABLE"
             clase = NO_LITERAL if motivo == "EVIDENCIA_SIN_FILA" else NO_EVALUABLE
             return ResultadoValor(ruta, clase, motivo, regla, pagina)
         if not en_fila:
             return ResultadoValor(ruta, NO_LITERAL, "LITERAL_AUSENTE_EN_SU_FILA", regla, pagina)
-        fila_lector = (ubicacion.get("fila_literal") or "").replace("|", " ")
-        if fila_lector.strip() and not texto.fila_en_su_posicion(pagina, fila_lector, cajas):
+        # 0.5.0: con un literal de varias líneas, cada línea de la fila del lector, entera, en su posición (pypdf puede
+        # intercalar la segunda línea dentro de la primera, así que la fila no se compone de una vez).
+        lineas_fila = (ubicacion.get("fila_literal") or "").split("|") if multilinea else [fila_lector]
+        if multilinea and not trozos_en_tiradas_sin_reusar(
+                ["".join(normalizar_estricto(p) for p in l.split()) for l in lineas_fila if l.strip()],
+                [t for t, _ in texto._en_bloque(pagina, cajas) or []]):
+            return ResultadoValor(ruta, NO_LITERAL, "FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION", regla, pagina)
+        if fila_lector.strip() and not all(texto.fila_en_su_posicion(pagina, l, cajas) for l in lineas_fila if l.strip()):
             return ResultadoValor(ruta, NO_LITERAL, "FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION", regla, pagina)
         de_calculo = regla in REGLAS_CON_LITERAL_DE_CALCULO
         if normalizar_estricto(literal_ev) != normalizar_estricto(literal) and not de_calculo:
@@ -670,6 +769,8 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
         ok, motivo = REGLAS_DERIVADAS[regla_final](campo, factura, contexto)
         return ResultadoValor(ruta, DERIVADO if ok else NO_LITERAL, motivo, regla_final, pagina_final)
     ok, motivo = valor_sale_del_literal(campo.get("valor"), literal)
+    if multilinea:
+        motivo = f"{motivo}_MULTILINEA"
     return ResultadoValor(ruta, LITERAL if ok else NO_LITERAL, motivo, regla_final, pagina_final)
 
 

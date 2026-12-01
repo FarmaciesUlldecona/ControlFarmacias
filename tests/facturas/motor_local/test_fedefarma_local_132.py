@@ -1,7 +1,7 @@
 """fedefarma-local 1.3.2 (DECISION DE PIO, 2026-11-30): la direccion del destinatario sin repetir. En sombra, fuera del
 registro y sin autoridad. Repeticion contra la 1.3.1 (certificacion/repeticion.py): solo cambia la direccion. Con la
-1.3.2 la literalidad de Fedefarma pasa de 41 a 65 de 91 (quedan las 26 lineas de servicio en dos lineas) y el contrato
-sigue en 91 de 91. Espejo local (espejo_local). Sin datos de personas: no se escribe ninguna direccion."""
+1.3.2 la literalidad de Fedefarma pasa de 41 a 65 de 91 y, con la literalidad 0.5.0 (literal de varias lineas, Pio,
+2026-12-01), a 91 de 91: pasan las 26 lineas de servicio en dos lineas. El contrato sigue en 91 de 91. Espejo local (espejo_local). Sin datos de personas: no se escribe ninguna direccion."""
 from __future__ import annotations
 
 import collections
@@ -73,7 +73,7 @@ def test_la_direccion_es_la_de_la_primera_pagina_sin_repetir(fedefarma_pio):
                 assert palabras_a == palabras_b * 2
 
 
-def test_literalidad_65_de_91_y_contrato_91(fedefarma_pio):
+def test_literalidad_91_de_91_y_contrato_91(fedefarma_pio):
     import pypdfium2 as pdfium
 
     literalidad, contrato, errores = collections.Counter(), collections.Counter(), collections.Counter()
@@ -93,5 +93,5 @@ def test_literalidad_65_de_91_y_contrato_91(fedefarma_pio):
             fallos |= {f"{r.ruta.split('[')[0]}:{r.motivo}:{r.regla}" for r in informe.fallos}
     assert errores == {"DOCUMENTO_INCOMPLETO": 2}
     assert contrato == {True: 91}
-    assert literalidad == {"LITERALIDAD_OK": 65, "LITERALIDAD_FALLO": 26}
-    assert fallos == {"/movimientos_comerciales:LITERAL_AUSENTE_EN_LA_PAGINA:LINEA_ARTICULO_SERVICIO"}
+    assert literalidad == {"LITERALIDAD_OK": 91}
+    assert fallos == set()

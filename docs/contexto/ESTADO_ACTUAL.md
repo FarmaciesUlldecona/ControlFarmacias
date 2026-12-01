@@ -402,7 +402,11 @@ con confirmación expresa de Pio y lanzada una sola vez.
     Pio; fuera del registro, sin autoridad): solo la primera página; repetición contra la 1.3.1: solo cambia la
     dirección; literalidad de Fedefarma 41 → 65 de 91;
   - Fedefarma, líneas de servicio (26): descripción en dos líneas con los importes de la fila en medio; el
-    verificador exige el literal entero seguido en la página: necesita una regla de literal multilínea;
+    verificador exige el literal entero seguido en la página: necesita una regla de literal multilínea.
+    **Resuelto con la literalidad 0.5.0** (orden de Pio, 2026-12-01; sin cambiar ningún dato): un literal que no está
+    seguido en la página vale si se reparte en trozos de líneas seguidas de la fila del lector y cada trozo está
+    literalmente en su fila, sin reutilizar el texto de otro trozo. Fedefarma 1.3.2: **91 de 91**; con la 1.3.1 del
+    registro, 67 de 91 (siguen fallando las 24 direcciones repetidas);
   - HEFAME, H1 (5): la regla H1 lee la salida propia del lector (bases S.R., RE y No por fila); el modelo
     normalizado no lleva las bases por categoría.
 
@@ -479,7 +483,7 @@ con confirmación expresa de Pio y lanzada una sola vez.
 - **Desplegada en producción el 2026-12-01** (ver «45-D y R18 HEFAME»).
 - **Orden de Pio (30/11):** «NO se despliega hoy; mañana por la mañana, con preflight y mi visto bueno».
 - **Ficheros:** `sql/migrations/45_cf_paginas_no_factura_y_otra_farmacia.sql` y su rollback,
-  `pruebas/auditoria_45/desplegar_45.py` (patrón del 42; nunca ejecutado) y
+  `pruebas/auditoria_45/desplegar_45.py` (patrón del 42; ejecutado una vez por Pio el 2026-12-01, `APLICADA`) y
   `tests/facturas/runtime_supabase/test_integracion_pg17_45_paginas_otra_farmacia.py` (plantillas «45» y
   «45_rollback» en `pg17_local`).
 - **Qué hace:**
