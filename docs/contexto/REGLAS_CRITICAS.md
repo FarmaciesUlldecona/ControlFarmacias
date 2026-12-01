@@ -249,7 +249,13 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           seguido en la página, vale si se reparte en trozos de líneas seguidas de la fila del lector (separadas por
           «|»), cada trozo literalmente en su fila (pypdf, banda del `bbox_fila`) sin reutilizar el texto de otro
           trozo, y cada línea de la fila del lector en su posición; el valor sale del literal entero. Clase
-          `LITERAL` con motivo `…_MULTILINEA`;
+          `LITERAL` con motivo `…_MULTILINEA`; **literalidad 0.6.0 (DECISIÓN DE PIO, 2026-12-01):** H1 en el
+          modelo normalizado se comprueba sobre la salida propia del lector (sus albaranes y movimientos con las
+          bases S.R., RE y No.), sin ampliar el modelo; mismo recálculo y mismas condiciones; el detalle del lector
+          tiene que ser el de la factura verificada (cada albarán, en orden, con el número y la base del albarán
+          normalizado; los movimientos, en orden, con el cargo en la misma posición y cada abono por devolución o
+          APROAFA con la base del movimiento normalizado); el campo tiene que ser del único movimiento normalizado
+          del cargo; sin la salida del lector, con más de una factura o con otro detalle, falla cerrado;
         - **bonificación positiva de Fedefarma:** decide el cuadre; con CARGO cuadra (VN2605-0003545) y se queda;
         - **páginas que no son factura:** el lector las declara con su tipo (`paginas_no_factura`, tipo
           `RESUMEN`); el inventario son las páginas de factura más las declaradas, sin solaparse; una página sin

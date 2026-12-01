@@ -408,7 +408,12 @@ con confirmación expresa de Pio y lanzada una sola vez.
     literalmente en su fila, sin reutilizar el texto de otro trozo. Fedefarma 1.3.2: **91 de 91**; con la 1.3.1 del
     registro, 67 de 91 (siguen fallando las 24 direcciones repetidas);
   - HEFAME, H1 (5): la regla H1 lee la salida propia del lector (bases S.R., RE y No por fila); el modelo
-    normalizado no lleva las bases por categoría.
+    normalizado no lleva las bases por categoría. **Resuelto con la literalidad 0.6.0** (orden de Pio, 2026-12-01;
+    sin ampliar el modelo ni cambiar datos): `verificar_documento` recibe la salida propia del lector y H1 se
+    recalcula sobre ella (subtotal de la página 1 con pypdf menos albaranes, abonos por devolución y APROAFA del
+    lector), y ese detalle tiene que ser el de la factura verificada (albaranes con el mismo número y base,
+    movimientos en el mismo orden y con la misma base); el campo tiene que ser del único movimiento normalizado del
+    cargo. Sin la salida del lector o con otro detalle, falla cerrado. HEFAME: **17 de 17**.
 
 ### Suavinex: la 1.2.0 en el registro y modo SIN_DESGLOSE (contrato 1.4.0) (2026-11-30, tarde)
 

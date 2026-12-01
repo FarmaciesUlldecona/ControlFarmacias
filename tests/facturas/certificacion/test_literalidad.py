@@ -218,7 +218,7 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
 
 
 def test_version_0_4_0():
-    assert lit.VERSION == "0.5.0"
+    assert lit.VERSION == "0.6.0"
 
 
 def test_lista_cerrada_de_reglas():
@@ -605,3 +605,91 @@ def test_multilinea_fuera_de_su_fila_y_sin_posiciones():
 
 def test_multilinea_el_valor_sale_del_literal_entero():
     assert _resultado_servicio(_servicio(valor="OTRA COSA")) == (lit.NO_LITERAL, "TEXTO_DISTINTO_MULTILINEA")
+
+
+# --------------------------------------------------------------------- 0.6.0: H1 sobre la salida del lector (Pio, 2026-12-01)
+
+def _h1_normalizada(cargo=80.0):
+    """Factura en el modelo normalizado (movimientos_comerciales, sin bases por categoria) con el cargo H1 y los dos
+    albaranes de la pagina (numero y base verificados como literales)."""
+    lineas, texto = _h1_texto()
+
+    def h1(valor, literal):
+        return _h1_campo(lineas, 3, valor, literal, regla=H1, literal_evidencia="121,17")
+
+    def albaran(i, base):
+        return {"numero": _h1_campo(lineas, i, lineas[i].split()[1], lineas[i].split()[1]),
+                "importe_base": _h1_campo(lineas, i, base, lineas[i].split()[2])}
+
+    movimiento = {"tipo": "OTRO", "descripcion_literal": h1("CARGO_COOPERATIVO_HEFAME", "DECISION_PIO_H1_CARGO_COOPERATIVO"),
+                  "base": h1(cargo, "DIFERENCIA BASE_S_R"), "iva": None, "recargo_equivalencia": None,
+                  "importe": h1(cargo, "DIFERENCIA BASE_S_R")}
+    factura = {"pagina_inicio": 1, "pagina_fin": 1,
+               "fecha_factura": _h1_campo(lineas, 0, {"iso": "2026-06-30", "literal": "30/06/2026"}, "30/06/2026"),
+               "albaranes": [albaran(1, 30.0), albaran(2, 11.17)], "movimientos_comerciales": [movimiento]}
+    return factura, texto
+
+
+def _salida_lector(bases=(30.0, 11.17), numeros=("0012345678", "0012345679"), cargos=1, facturas=1):
+    from types import SimpleNamespace
+
+    albaranes = [SimpleNamespace(numero_albaran=n, bases_por_categoria={"BASE_S_R": b, "BASE_RE": 0.0, "BASE_NO": 0.0})
+                 for n, b in zip(numeros, bases)]
+    return SimpleNamespace(facturas=[{}] * facturas, movimientos=[{"concepto_normalizado": "COMISION_HEFAME"}] * cargos,
+                           albaranes=albaranes)
+
+
+def _h1_normalizada_resultados(salida, **kw):
+    factura, texto = _h1_normalizada(**kw)
+    return {r.ruta: (r.clase, r.motivo) for r in lit.verificar_factura(factura, texto, salida).resultados
+            if r.regla == H1}
+
+
+def test_h1_normalizado_sobre_la_salida_del_lector_es_derivado():
+    factura, texto = _h1_normalizada()
+    informe = lit.verificar_factura(factura, texto, _salida_lector())
+    h1 = {r.ruta: (r.clase, r.motivo) for r in informe.resultados if r.regla == H1}
+    assert h1 == {f"/movimientos_comerciales[0]/{c}": (lit.DERIVADO, "H1_IGUAL_AL_RECALCULADO_SALIDA_DEL_LECTOR")
+                  for c in ("descripcion_literal", "base", "importe")}
+    assert informe.estado == "LITERALIDAD_OK"
+
+
+@pytest.mark.parametrize("salida, motivo", [
+    (None, "H1_SIN_SALIDA_DEL_LECTOR"),
+    (_salida_lector(facturas=2), "H1_SIN_SALIDA_DEL_LECTOR"),
+    (_salida_lector(cargos=2), "H1_CARGO_NO_UNICO"),
+    (_salida_lector(cargos=0), "H1_CARGO_NO_UNICO"),
+    # el detalle del lector tiene que ser el de la factura verificada: mismos albaranes (numero y base)
+    (_salida_lector(bases=(30.0, 11.18)), "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"),
+    (_salida_lector(numeros=("0012345678", "0099999999")), "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"),
+    (_salida_lector(bases=(30.0,)), "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"),
+])
+def test_h1_normalizado_falla_cerrado(salida, motivo):
+    assert set(_h1_normalizada_resultados(salida).values()) == {(lit.NO_LITERAL, motivo)}
+
+
+def test_h1_normalizado_desfase_no_autorizado():
+    """Detalle de la factura (verificado) con un desfase que no es el de H1: el subtotal impreso no cambia."""
+    factura, texto = _h1_normalizada()
+    factura["albaranes"][1]["importe_base"]["valor"] = 11.16  # el literal es 11,17: tambien falla como literal
+    r = {x.ruta: x.motivo for x in lit.verificar_factura(factura, texto, _salida_lector(bases=(30.0, 11.16))).resultados
+         if x.regla == H1}
+    assert set(r.values()) == {"H1_DESFASE_NO_AUTORIZADO"}
+
+
+def test_h1_normalizado_valor_distinto_del_recalculado():
+    r = _h1_normalizada_resultados(_salida_lector(), cargo=81.0)
+    assert r["/movimientos_comerciales[0]/importe"] == (lit.NO_LITERAL, "H1_DISTINTO_DEL_RECALCULADO")
+    assert r["/movimientos_comerciales[0]/descripcion_literal"] == (
+        lit.DERIVADO, "H1_IGUAL_AL_RECALCULADO_SALIDA_DEL_LECTOR")
+
+
+def test_h1_normalizado_campo_fuera_del_cargo():
+    factura, texto = _h1_normalizada()
+    otro = dict(factura["movimientos_comerciales"][0])
+    otro["descripcion_literal"] = dict(otro["descripcion_literal"], valor="OTRA COSA")
+    factura["movimientos_comerciales"].insert(0, otro)
+    r = {x.ruta: x.motivo for x in lit.verificar_factura(factura, texto, _salida_lector()).resultados if x.regla == H1}
+    assert r["/movimientos_comerciales[0]/importe"] == "H1_CAMPO_FUERA_DEL_CARGO"
+    # el lector tiene un solo movimiento y el modelo dos: el detalle no es el de la factura
+    assert r["/movimientos_comerciales[1]/importe"] == "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"

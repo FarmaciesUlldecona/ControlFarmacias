@@ -39,7 +39,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
 # 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
@@ -50,6 +50,9 @@ VERSION = "0.5.0"
 #        en trozos de lineas seguidas de la fila del lector («|») y cada trozo esta literalmente en su fila (pypdf), sin
 #        reutilizar el texto de otro trozo; cada linea de la fila del lector, entera, en su posicion, y las lineas de la
 #        fila tambien sin reutilizar texto. El valor sigue saliendo del literal entero.
+# 0.6.0 (Pio, 2026-12-01): H1 en el modelo normalizado, comprobado sobre la salida propia del lector (sus movimientos y
+#        albaranes con las bases S.R., RE y No.), que se pasa a verificar_documento; sin ampliar el modelo. Sin la salida
+#        del lector, H1 falla cerrado.
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -423,9 +426,118 @@ def _h1_base_de(item: dict, categoria: str) -> Decimal | None:
     return None
 
 
+def _h1_detalle_del_lector(salida_lector: Any) -> tuple[list[dict], list[dict]] | None:
+    """0.6.0: movimientos y albaranes de la salida propia del lector (``DocumentoExtraidoLocal``): los movimientos con
+    sus bases por categoría y los albaranes con ``bases_por_categoria``. ``None`` si no es una salida de una sola
+    factura (el detalle del lector es del documento entero)."""
+    if salida_lector is None or len(getattr(salida_lector, "facturas", None) or []) != 1:
+        return None
+    movimientos = [m for m in getattr(salida_lector, "movimientos", None) or [] if isinstance(m, dict)]
+    albaranes = []
+    for a in getattr(salida_lector, "albaranes", None) or []:
+        leer = a.get if isinstance(a, dict) else (lambda k, a=a: getattr(a, k, None))
+        albaranes.append({"bases_por_categoria": dict(leer("bases_por_categoria") or {}),
+                          "numero_albaran": leer("numero_albaran")})
+    return movimientos, albaranes
+
+
+def _h1_suma_categorias(item: dict) -> Decimal | None:
+    bases = [_h1_base_de(item, c) for c in H1_CATEGORIAS]
+    return None if any(b is None for b in bases) else sum(bases, _CERO)
+
+
+def _h1_detalle_coincide(factura: dict, normalizados: list[dict], movimientos_lector: list[dict],
+                         albaranes_lector: list[dict]) -> bool:
+    """0.6.0: el detalle del lector es el de la factura verificada. Cada albarán del lector, en orden, tiene el número
+    y la base (suma de sus categorías) del albarán normalizado, cuya base ya se verifica en la misma factura (los
+    sumandos anclados en su fila); y los movimientos del lector, en orden, son los normalizados: el cargo en la misma
+    posición y cada abono por devolución o APROAFA con la base del movimiento normalizado verificado."""
+    albaranes = [a for a in factura.get("albaranes") or [] if isinstance(a, dict)]
+    if len(albaranes) != len(albaranes_lector):
+        return False
+    for norm, lector in zip(albaranes, albaranes_lector):
+        if normalizar_alfanumerico(str((norm.get("numero") or {}).get("valor") or "")) != normalizar_alfanumerico(
+                str(lector.get("numero_albaran") or "")) or not normalizar_alfanumerico(str(lector.get("numero_albaran") or "")):
+            return False
+        base = _valor_decimal(norm.get("importe_base"))
+        if base is None or base != _h1_suma_categorias(lector):
+            return False
+    if len(normalizados) != len(movimientos_lector):
+        return False
+    for norm, lector in zip(normalizados, movimientos_lector):
+        es_cargo = ((norm.get("descripcion_literal") or {}).get("valor")) == H1_DESCRIPCION
+        if es_cargo != (lector.get("concepto_normalizado") == H1_CONCEPTO):
+            return False
+        if lector.get("concepto_normalizado") in H1_MOVIMIENTOS_DEL_DETALLE:
+            base = _valor_decimal(norm.get("base"))
+            if base is None or base != _h1_suma_categorias(lector):
+                return False
+    return True
+
+
+def _h1_cargo_normalizado(campo: dict, factura: dict, contexto: dict) -> tuple[bool, str]:
+    """0.6.0 (Pio, 2026-12-01): H1 en el modelo normalizado, comprobado sobre la salida propia del lector sin ampliar el
+    modelo. El recálculo (subtotal S.R., RE y No. de la página 1 con pypdf menos albaranes, abonos por devolución y
+    APROAFA del lector) es el mismo; el campo tiene que ser del único movimiento normalizado del cargo."""
+    texto, ruta = contexto.get("texto"), str(contexto.get("ruta") or "")
+    detalle_lector = _h1_detalle_del_lector(contexto.get("salida_lector"))
+    if detalle_lector is None:
+        return False, "H1_SIN_SALIDA_DEL_LECTOR"
+    movimientos_lector, albaranes_lector = detalle_lector
+    if texto is None:
+        return False, "H1_SIN_TEXTO"
+    if contexto.get("pagina") != 1:
+        return False, "H1_EVIDENCIA_FUERA_DE_LA_PAGINA_1"
+    subtotal = h1_subtotal_pedidos(texto, 1)
+    if subtotal is None:
+        return False, "H1_SIN_SUBTOTAL_PEDIDOS_EN_LA_PAGINA_1"
+    if importe_desde_literal(str(contexto.get("literal_evidencia") or "")) != subtotal[0]:
+        return False, "H1_EVIDENCIA_NO_ES_EL_SUBTOTAL_S_R"
+    fecha = _h1_fecha(factura)
+    if fecha is None:
+        return False, "H1_SIN_FECHA_DE_FACTURA"
+    if (fecha + datetime.timedelta(days=1)).day != 1:
+        return False, "H1_FUERA_DEL_FIN_DE_MES"
+    if len([m for m in movimientos_lector if m.get("concepto_normalizado") == H1_CONCEPTO]) != 1:
+        return False, "H1_CARGO_NO_UNICO"
+    normalizados = [m for m in factura.get("movimientos_comerciales") or [] if isinstance(m, dict)]
+    cargos = [i for i, m in enumerate(normalizados)
+              if ((m.get("descripcion_literal") or {}).get("valor")) == H1_DESCRIPCION]
+    if len(cargos) != 1:
+        return False, "H1_CARGO_NO_UNICO"
+    prefijo = f"/movimientos_comerciales[{cargos[0]}]/"
+    if not ruta.startswith(prefijo):
+        return False, "H1_CAMPO_FUERA_DEL_CARGO"
+    if not _h1_detalle_coincide(factura, normalizados, movimientos_lector, albaranes_lector):
+        return False, "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"
+    items = albaranes_lector + [m for m in movimientos_lector
+                                if m.get("concepto_normalizado") in H1_MOVIMIENTOS_DEL_DETALLE]
+    detalle = []
+    for categoria in H1_CATEGORIAS:
+        suma = _CERO
+        for item in items:
+            base = _h1_base_de(item, categoria)
+            if base is None:
+                return False, "H1_DETALLE_INCOMPLETO"
+            suma += base
+        detalle.append(suma)
+    if [subtotal[i] - detalle[i] for i in range(3)] != [H1_CARGO_BASE_S_R, _CERO, _CERO]:
+        return False, "H1_DESFASE_NO_AUTORIZADO"
+    campo_rel = ruta[len(prefijo):]
+    if campo_rel == "descripcion_literal":
+        ok = campo.get("valor") == H1_DESCRIPCION
+    elif campo_rel in ("base", "importe"):
+        ok = _valor_decimal(campo) == H1_CARGO_BASE_S_R
+    else:
+        return False, "H1_CAMPO_NO_PREVISTO"
+    return ok, ("H1_IGUAL_AL_RECALCULADO_SALIDA_DEL_LECTOR" if ok else "H1_DISTINTO_DEL_RECALCULADO")
+
+
 def _h1_cargo_cooperativo(campo: dict, factura: dict, contexto: dict | None = None) -> tuple[bool, str]:
     """H1: recalcula el cargo cooperativo desde la página 1 (pypdf) y comprueba el campo del movimiento del cargo."""
     contexto = contexto or {}
+    if "movimientos_comerciales" in factura and "movimientos" not in factura:
+        return _h1_cargo_normalizado(campo, factura, contexto)
     texto, ruta = contexto.get("texto"), str(contexto.get("ruta") or "")
     if texto is None:
         return False, "H1_SIN_TEXTO"
@@ -697,7 +809,8 @@ def _multilinea_en_su_fila(texto: TextoPdf, pagina: int, literal: str, fila_lect
     return False
 
 
-def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> ResultadoValor:
+def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf,
+                     salida_lector: Any = None) -> ResultadoValor:
     evidencias = campo.get("evidencia") or []
     literal = campo.get("literal")
     # 0.3.0: DERIVADO:LECTOR no tiene literal impreso (el CIF va en imagen): se verifica solo su procedencia.
@@ -765,7 +878,8 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
             return ResultadoValor(ruta, DECISION_PIO if ok else NO_LITERAL, motivo, regla, pagina_final)
         return ResultadoValor(ruta, NO_LITERAL, "DECISION_PIO_NO_RECONOCIDA", regla, pagina_final)
     if regla_final in REGLAS_DERIVADAS:
-        contexto = {"ruta": ruta, "texto": texto, "pagina": pagina_final, "literal_evidencia": literal_final}
+        contexto = {"ruta": ruta, "texto": texto, "pagina": pagina_final, "literal_evidencia": literal_final,
+                    "salida_lector": salida_lector}
         ok, motivo = REGLAS_DERIVADAS[regla_final](campo, factura, contexto)
         return ResultadoValor(ruta, DERIVADO if ok else NO_LITERAL, motivo, regla_final, pagina_final)
     ok, motivo = valor_sale_del_literal(campo.get("valor"), literal)
@@ -774,14 +888,16 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf) -> 
     return ResultadoValor(ruta, LITERAL if ok else NO_LITERAL, motivo, regla_final, pagina_final)
 
 
-def verificar_factura(factura: dict, texto: TextoPdf) -> InformeFactura:
+def verificar_factura(factura: dict, texto: TextoPdf, salida_lector: Any = None) -> InformeFactura:
+    """``salida_lector`` (0.6.0): la salida propia del lector (``DocumentoExtraidoLocal``), solo para las reglas que se
+    comprueban sobre ella (H1 en el modelo normalizado). Sin ella, esas reglas fallan cerrado."""
     numero = ((factura.get("numero_factura") or {}).get("valor"))
     informe = InformeFactura(numero)
     for ruta, campo in valores_documentados(factura):
-        informe.resultados.append(_verificar_valor(ruta, campo, factura, texto))
+        informe.resultados.append(_verificar_valor(ruta, campo, factura, texto, salida_lector))
     return informe
 
 
-def verificar_documento(normalizado: dict, texto: TextoPdf) -> list[InformeFactura]:
+def verificar_documento(normalizado: dict, texto: TextoPdf, salida_lector: Any = None) -> list[InformeFactura]:
     """Verifica todas las facturas de un documento normalizado (``{"facturas": [...]}``)."""
-    return [verificar_factura(f, texto) for f in normalizado.get("facturas") or []]
+    return [verificar_factura(f, texto, salida_lector) for f in normalizado.get("facturas") or []]

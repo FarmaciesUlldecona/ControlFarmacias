@@ -13,9 +13,9 @@ sumando anclado en su fila), «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de
 el contrato 1.3.1 (NETOS estricto). Listas cerradas (lo que queda):
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
 - Suavinex (desde el 2026-11-30, suavinex-local 1.2.0 y modo SIN_DESGLOSE): sin rechazos;
-- literalidad: evidencias del lector (filas geometricas de Cofares, direccion repetida de Fedefarma 1.3.1, H1 de
-  HEFAME). Desde la literalidad 0.5.0 (literal de varias lineas, Pio, 2026-12-01) pasan las lineas de servicio de
-  Fedefarma en dos lineas.
+- literalidad: evidencias del lector (filas geometricas de Cofares, direccion repetida de Fedefarma 1.3.1). Desde la
+  literalidad 0.5.0 (literal de varias lineas, Pio, 2026-12-01) pasan las lineas de servicio de Fedefarma en dos lineas
+  y desde la 0.6.0 (H1 sobre la salida propia del lector, Pio, 2026-12-01), HEFAME 17 de 17.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ BANCOS = {
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
-LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 12, "fedefarma-local": 67, "suavinex-local": 26}
+LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 17, "fedefarma-local": 67, "suavinex-local": 26}
 # Bases con DERIVADO:SUMA (albaranes y, desde la tarde del 30/11, las bases de movimiento de Cofares con una evidencia
 # por columna). Las 5 NO_LITERAL de Cofares son las de la fila con una palabra suelta de un texto vecino.
 SUMAS = {"cofares-local": {"DERIVADO": 85, "NO_LITERAL": 5}, "hefame-local": {"DERIVADO": 96},
@@ -63,7 +63,8 @@ LITERALIDAD_EXPLICADA = {
         # La fila del lector se lleva una palabra suelta de un texto vecino (otra columna): no se ancla.
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:DERIVADO:SUMA",
         "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE"},
-    "hefame-local": {"/movimientos_comerciales:H1_CARGO_NO_UNICO:DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"},
+    # 0.6.0 (Pio, 2026-12-01): H1 comprobado sobre la salida propia del lector: sin fallos.
+    "hefame-local": set(),
     "fedefarma-local": {
         "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO"},
     "suavinex-local": set(),
@@ -102,7 +103,8 @@ def bancos():
             except ValueError as exc:
                 salida[lector]["errores"][sha] = str(exc)
                 continue
-            literal = {i.factura: i for i in lit.verificar_documento(n, lit.TextoPdf.desde_pdf(datos))}
+            # 0.6.0: la salida propia del lector, para H1 (HEFAME) en el modelo normalizado.
+            literal = {i.factura: i for i in lit.verificar_documento(n, lit.TextoPdf.desde_pdf(datos), local)}
             for factura, informe in zip(n["facturas"], c.evaluar_documento(n)):
                 l = literal[informe.factura]
                 salida[lector]["facturas"].append({
