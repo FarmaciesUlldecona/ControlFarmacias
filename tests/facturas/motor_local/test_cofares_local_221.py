@@ -1,5 +1,5 @@
 """cofares-local 2.2.1 (DECISION DE PIO, 2026-11-30): solo la geometria de la fila de las evidencias de los movimientos.
-En sombra, fuera del registro y sin autoridad. Repeticion contra la 2.2.0 (certificacion/repeticion.py): ningun valor
+En sombra y sin autoridad; desde el 2026-12-02 (Pio) sustituye a la 2.2.0 en el registro. Repeticion contra la 2.2.0 (certificacion/repeticion.py): ningun valor
 cambia; solo ``fila_literal``, ``contexto`` y ``bbox_fila``. Con la 2.2.1 los 23 PDF de Cofares de PIO pasan la
 literalidad entera y el contrato. Espejo local (espejo_local)."""
 from __future__ import annotations
@@ -25,10 +25,15 @@ PDF_PIO = ("19ab09c9c0d6 24726f09fb7c 25d4f9debad3 29ad0ba1a2ba 4243688f2939 457
 SOLO_EVIDENCIA_DE_FILA = {"bbox_fila", "contexto", "fila_literal"}
 
 
-def test_en_sombra_fuera_del_registro_sin_autoridad():
+def test_sustituye_a_la_220_en_el_registro_sin_autoridad():
+    """Desde el 2026-12-02 (DECISION DE PIO): la 2.2.1 en el registro en lugar de la 2.2.0, nunca las dos."""
     assert (AdaptadorCofares221.id, AdaptadorCofares221.version) == ("cofares-local", "2.2.1")
     assert issubclass(AdaptadorCofares221, AdaptadorCofares)
-    assert [e.clase for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "cofares-local"] == [AdaptadorCofares]
+    assert [e.clase for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "cofares-local"] == [
+        AdaptadorCofares221]
+    assert all(e.clase is not AdaptadorCofares for e in registro.REGISTRO_ADAPTADORES_LOCALES)
+    from src.facturas.certificacion.maestro_emisores import MAESTRO_EMISORES
+    assert (MAESTRO_EMISORES["A80904576"].lector, MAESTRO_EMISORES["A80904576"].version) == ("cofares-local", "2.2.1")
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     assert ("cofares-local", "2.2.1") in ng.PARES_CERTIFICADOS
 

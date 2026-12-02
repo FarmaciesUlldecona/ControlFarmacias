@@ -13,7 +13,8 @@ sumando anclado en su fila), «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» de
 el contrato 1.3.1 (NETOS estricto). Listas cerradas (lo que queda):
 - Fedefarma, 2 PDF ``DOCUMENTO_INCOMPLETO`` por el lector (VN2605-0001387-NVE a cero y la copia sin detalle);
 - Suavinex (desde el 2026-11-30, suavinex-local 1.2.0 y modo SIN_DESGLOSE): sin rechazos;
-- literalidad: evidencias del lector (filas geometricas de Cofares, direccion repetida de Fedefarma 1.3.1). Desde la
+- literalidad: evidencias del lector (direccion repetida de Fedefarma 1.3.1; las filas geometricas de Cofares se
+  resuelven con cofares-local 2.2.1 en el registro, Pio, 2026-12-02: Cofares 23 de 23). Desde la
   literalidad 0.5.0 (literal de varias lineas, Pio, 2026-12-01) pasan las lineas de servicio de Fedefarma en dos lineas
   y desde la 0.6.0 (H1 sobre la salida propia del lector, Pio, 2026-12-01), HEFAME 17 de 17.
 """
@@ -53,16 +54,16 @@ BANCOS = {
 DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
-LITERALIDAD_OK = {"cofares-local": 18, "hefame-local": 17, "fedefarma-local": 67, "suavinex-local": 26}
+# Cofares 18 -> 23 desde el 2026-12-02 (Pio): cofares-local 2.2.1 en el registro (medido).
+LITERALIDAD_OK = {"cofares-local": 23, "hefame-local": 17, "fedefarma-local": 67, "suavinex-local": 26}
 # Bases con DERIVADO:SUMA (albaranes y, desde la tarde del 30/11, las bases de movimiento de Cofares con una evidencia
-# por columna). Las 5 NO_LITERAL de Cofares son las de la fila con una palabra suelta de un texto vecino.
-SUMAS = {"cofares-local": {"DERIVADO": 85, "NO_LITERAL": 5}, "hefame-local": {"DERIVADO": 96},
+# por columna). Con la 2.2.0, 85 DERIVADO y 5 NO_LITERAL (fila con una palabra suelta de un texto vecino); con la 2.2.1
+# en el registro (Pio, 2026-12-02), 90 DERIVADO (medido).
+SUMAS = {"cofares-local": {"DERIVADO": 90}, "hefame-local": {"DERIVADO": 96},
          "fedefarma-local": {"DERIVADO": 422}, "suavinex-local": {}}
 LITERALIDAD_EXPLICADA = {
-    "cofares-local": {
-        # La fila del lector se lleva una palabra suelta de un texto vecino (otra columna): no se ancla.
-        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:DERIVADO:SUMA",
-        "/movimientos_comerciales:FILA_DEL_LECTOR_AUSENTE_EN_SU_POSICION:CONCEPTO_VISIBLE"},
+    # 2.2.1 en el registro (Pio, 2026-12-02): la fila de la evidencia es su zona de la linea; sin fallos.
+    "cofares-local": set(),
     # 0.6.0 (Pio, 2026-12-01): H1 comprobado sobre la salida propia del lector: sin fallos.
     "hefame-local": set(),
     "fedefarma-local": {

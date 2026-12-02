@@ -6,7 +6,7 @@ from typing import TypeAlias
 from ..catalogo import BackendLocalRequerido, ProveedorLocal
 from .alliance_133 import AdaptadorAlliance133
 from .base import AdaptadorBase
-from .cofares import AdaptadorCofares
+from .cofares_221 import AdaptadorCofares221
 from .fedefarma import AdaptadorFedefarma
 from .gold_pequenos import (
     AdaptadorEcoceutics,
@@ -50,7 +50,9 @@ class EntradaAdaptadorLocal:
 
 
 REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
-    EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares),
+    # cofares-local 2.2.1 SUSTITUYE a la 2.2.0 (DECISION DE PIO, 2026-12-02): nunca las dos a la vez (LAYOUT_AMBIGUO).
+    # Solo cambia la fila de la evidencia de los movimientos; ningun valor. En sombra, sin autoridad.
+    EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares221),
     EntradaAdaptadorLocal(ProveedorLocal.HEFAME, AdaptadorHefame),
     EntradaAdaptadorLocal(ProveedorLocal.HPLUS_CONSUMO, AdaptadorHplusConsumo),
     EntradaAdaptadorLocal(ProveedorLocal.FEDEFARMA, AdaptadorFedefarma),

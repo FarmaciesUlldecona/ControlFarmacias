@@ -66,7 +66,7 @@ def test_modelos_geometria_y_serializacion_deterministas():
 def test_registro_local_contiene_cofares_hefame_fedefarma_y_alliance():
     motor = MotorDocumentoLocal(BackendFalso(_documento_cofares_falso()))
     assert [(a.id, a.version) for a in motor.adaptadores] == [
-        ("cofares-local", "2.2.0"),  # 2.2.0: lineas opcionales y codigo propio (Pio, 2026-11-29)
+        ("cofares-local", "2.2.1"),  # 2.2.0: lineas opcionales y codigo propio (Pio, 2026-11-29); 2.2.1: fila de la evidencia (Pio, 2026-12-02)
         ("hefame-local", "1.3.0"),
         ("hplus-consumo-local", "1.0.0"),
         ("fedefarma-local", "1.3.1"),  # 1.3.1: sin abonaments, suelta, variantes de servicio; 1.3.0: dos paginas, lineas opcionales, -NVE, serie CF y retencion (Pio, 2026-11-29)

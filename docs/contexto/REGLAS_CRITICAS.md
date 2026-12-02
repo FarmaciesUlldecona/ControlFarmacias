@@ -221,8 +221,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         **regla general (DECISIÓN DE PIO, 2026-11-30)** también para la base de cualquier movimiento documentada con
         una evidencia por sumando: cada sumando literal, en su orden y en la misma fila (misma página y `bbox_fila`);
         valor y literal sin cambios;
-        **`cofares-local` 2.2.1 (DECISIÓN DE PIO, 2026-11-30), en sombra, fuera del registro (sigue la 2.2.0) y sin
-        autoridad:** la fila de las evidencias de los movimientos (`fila_literal`, `contexto`, `bbox_fila`) es la de
+        **`cofares-local` 2.2.1 (DECISIÓN DE PIO, 2026-11-30), en sombra y sin autoridad; desde el 2026-12-02
+        (DECISIÓN DE PIO) sustituye a la 2.2.0 en el registro y en el maestro de emisores (1.3.0), nunca las dos
+        (`LAYOUT_AMBIGUO`):** la fila de las evidencias de los movimientos (`fila_literal`, `contexto`, `bbox_fila`) es la de
         su zona de la línea, de donde salen los valores, no la línea entera con el texto vecino de la otra columna.
         Repetición contra la 2.2.0: ningún valor cambia; literalidad de los 23 PDF de PIO, 23/23;
         D2 también por concepto impreso (`D2_CONCEPTOS`, DECISIÓN DE PIO, 2026-11-30): «ABONO DTO POR VOLUMEN

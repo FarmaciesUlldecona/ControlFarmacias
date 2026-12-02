@@ -1,4 +1,5 @@
-"""cofares-local 2.2.1 (DECISIÓN DE PIO, 2026-11-30). En sombra, FUERA del registro y SIN autoridad productiva.
+"""cofares-local 2.2.1 (DECISIÓN DE PIO, 2026-11-30). En sombra y SIN autoridad productiva; desde el 2026-12-02
+(DECISIÓN DE PIO) sustituye a la 2.2.0 en el registro.
 
 Igual que la 2.2.0 (``AdaptadorCofares``) salvo la **geometría de la fila** de las evidencias de los movimientos: la
 2.2.0 lee los valores de cada movimiento solo de su zona de la línea (``zonas_relativas``: la mitad de la página donde
@@ -7,7 +8,8 @@ columna (p. ej. una «a» suelta). La 2.2.1 documenta ``fila_literal``, ``contex
 la misma zona de la que salen los valores. Ningún valor, literal ni ``bbox`` de valor cambia (repetición contra la
 2.2.0 con ``certificacion/repeticion.py``: valores idénticos).
 
-La 2.2.0 sigue en el registro; la 2.2.1 solo se ejecuta con un motor de lista explícita hasta que Pio decida.
+Desde el 2026-12-02 la 2.2.1 está en el registro en lugar de la 2.2.0 (nunca las dos: LAYOUT_AMBIGUO); la 2.2.0 solo se
+ejecuta con un motor de lista explícita.
 """
 from __future__ import annotations
 
