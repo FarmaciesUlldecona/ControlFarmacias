@@ -1349,6 +1349,24 @@ def test_definicion_del_revisor_usa_la_consulta():
     ("cat logs/noche.log", "logs"),
     ("Get-Content C:/ControlFarmacias/Programa/logs/identidad.log", "logs"),
     ("type logs\\x.txt", "logs"),
+    # DECISIÓN DE PIO (2026-12-02): core.hooksPath con cualquier mayúscula, GIT_CONFIG_* y git commit -n.
+    ("git -c core.hooksPath=NUL commit -F msg.txt", "git_hookspath"),
+    ("git -c CORE.HOOKSPATH=NUL commit -m x", "git_hookspath"),
+    ("git -c Core.HooksPath=/dev/null commit -m x", "git_hookspath"),
+    ("git commit -m x -c core.hookspath=NUL", "git_hookspath"),
+    ("git config --local CoRe.HoOkSpAtH x", "git_hookspath"),
+    ("git -C . -c core.hooksPath= commit -m x", "git_hookspath"),
+    ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath git commit -m x", "git_hookspath"),
+    ("$env:GIT_CONFIG_COUNT=1", "git_config_entorno"),
+    ("export GIT_CONFIG_PARAMETERS=x", "git_config_entorno"),
+    ("set GIT_CONFIG_GLOBAL=x", "git_config_entorno"),
+    ("$env:git_config_key_0='x'", "git_config_entorno"),
+    ("git commit -n -m x", "git_commit_n"),
+    ("git commit -m x -n", "git_commit_n"),
+    ("git commit -nm x", "git_commit_n"),
+    ("git commit -an -m x", "git_commit_n"),
+    ("git -C . commit -n -F msg.txt", "git_commit_n"),
+    ("git add a.py; git commit -n -m x", "git_commit_n"),
 ])
 @pytest.mark.parametrize("herramienta", ["Bash", "PowerShell"])
 def test_permisos_1_bloquea_en_el_hook(herramienta, comando, motivo):
@@ -1361,6 +1379,8 @@ def test_permisos_1_bloquea_en_el_hook(herramienta, comando, motivo):
     "python -m src.facturas.runtime_supabase.compositor_manual",
     "Get-Content docs/blogs/a.md", "git log --oneline",
     "pytest tests/test_pushover.py --basetemp=x",
+    # DECISIÓN DE PIO (2026-12-02): lo de git que no salta hooks sigue pasando por esta barrera.
+    "git log -n 3", "git log --name-only -3", "git diff --name-only HEAD", "git show --no-patch HEAD",
 ])
 def test_permisos_1_no_bloquea_lo_permitido(comando):
     assert _bash(comando).codigo == 0

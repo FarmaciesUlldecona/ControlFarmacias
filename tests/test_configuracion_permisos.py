@@ -409,6 +409,18 @@ CASOS_COMANDOS = [
     (AMBAS, "git push --no-verify", "deny"),
     (AMBAS, "git merge --no-verify rama", "deny"),
     (AMBAS, "git commit -F msg.txt", "ask"),
+    # DECISIÓN DE PIO (2026-12-02): git commit -n, GIT_CONFIG_* y core.hooksPath en mayúsculas. Cualquier otra
+    # combinación de mayúsculas en Bash la para el hook (barrera_permisos_1).
+    (AMBAS, "git -c CORE.HOOKSPATH=NUL commit -m x", "deny"),
+    (("PowerShell",), "git -c Core.HooksPath=NUL commit -m x", "deny"),
+    (AMBAS, "git commit -n -m x", "deny"),
+    (AMBAS, "git commit -m x -n", "deny"),
+    (AMBAS, "git -C . commit -n -F msg.txt", "deny"),
+    (AMBAS, "GIT_CONFIG_COUNT=1 git commit -m x", "deny"),
+    (AMBAS, "export GIT_CONFIG_PARAMETERS=x", "deny"),
+    (("PowerShell",), "$env:GIT_CONFIG_KEY_0='core.hooksPath'", "deny"),
+    (AMBAS, "git commit --no-edit -m x", "ask"),
+    (AMBAS, "git log -n 3", "allow"),
 ]
 
 

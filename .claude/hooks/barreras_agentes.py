@@ -352,6 +352,13 @@ RE_TAREA_PROGRAMADA = re.compile(
 # src.facturas.runtime_supabase.compositor_manual.
 RE_CONEXION_SUPABASE = re.compile(r"postgres(?:ql)?://|\.supabase\.co")
 RE_LOGS_COMANDO = re.compile(r"(?<![\w.-])logs[\\/]")
+# DECISIÓN DE PIO (2026-12-02): saltarse los hooks de git. core.hooksPath con cualquier mayúscula (el texto llega en
+# minúsculas) en un comando con git; GIT_CONFIG_* (configuración por variables de entorno) en cualquier comando; y
+# ``git commit -n`` (forma corta de --no-verify), también dentro de un grupo de opciones cortas (``-an``).
+RE_GIT = re.compile(r"\bgit\b")
+RE_GIT_COMMIT_ARGUMENTOS = re.compile(
+    rf"(?:^|[\s;&|()\"'/])git(?:\.exe)?[\"']?\s+(?:{_OPCION_GIT}\s+)*commit(?![\w-])(?P<argumentos>[^;&|\r\n]*)")
+RE_OPCION_CORTA_N = re.compile(r"(?<!\S)-(?!-)[a-z]*n")
 
 
 def barrera_permisos_1(texto: str) -> Decision:
@@ -366,6 +373,13 @@ def barrera_permisos_1(texto: str) -> Decision:
         return bloquear("conexion_supabase", "una URL o un host de Supabase no van en un comando.")
     if RE_LOGS_COMANDO.search(texto):
         return bloquear("logs", BLOQUEO_LOGS)
+    if "core.hookspath" in texto and RE_GIT.search(texto):
+        return bloquear("git_hookspath", "core.hooksPath no se toca: los hooks de git no se saltan.")
+    if "git_config_" in texto:
+        return bloquear("git_config_entorno", "GIT_CONFIG_* no se usa: los hooks de git no se saltan.")
+    for commit in RE_GIT_COMMIT_ARGUMENTOS.finditer(texto):
+        if RE_OPCION_CORTA_N.search(commit.group("argumentos")):
+            return bloquear("git_commit_n", "git commit -n salta los hooks: no se usa.")
     return PERMITIR
 
 
