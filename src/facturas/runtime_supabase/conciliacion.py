@@ -24,7 +24,14 @@ VENTANA_FECHA_DIAS = 15
 # R15c (2BA): sin coincidencia de numero (solo PUC) la ventana es de +-3 dias.
 VENTANA_SIN_NUMERO_DIAS = 3
 # Clases de numero que cuentan como coincidencia (ventana +-15, PUC o PVP, preferentes).
-COINCIDENCIAS_NUMERO = frozenset({"EXACTA", "LETRA_FINAL", "FINAL_DOCUMENTAL"})
+COINCIDENCIAS_NUMERO = frozenset({"EXACTA", "LETRA_FINAL", "FINAL_DOCUMENTAL", "FORMATO_COFARES"})
+# Coincidencias de numero que el numero exacto desplaza y que, si el importe no las separa, no casan.
+_COINCIDENCIAS_NO_EXACTAS = ("LETRA_FINAL", "FINAL_DOCUMENTAL", "FORMATO_COFARES")
+# DECISION DE PIO (2026-12-02), EN SOMBRA Y SIN AUTORIDAD: el albaran de Cofares en Farmatic es "1" + los 10 digitos
+# del numero del PDF + 1 digito. Solo con ``formato_cofares_habilitado`` (por defecto apagado; produccion no lo enciende).
+_COFARES_FORMATO_FARMATIC = re.compile(r"^1(\d{10})\d$")
+_COFARES_NUMERO_PDF = re.compile(r"^\d{10}$")
+PROVEEDOR_CANONICO_COFARES = "COFARES"
 # R15b (2BA): numeracion interna de Farmatic (p. ej. Q039904/2026).
 _NUMERO_INTERNO_FARMATIC = re.compile(r"^[A-Z]\d{6}/\d{4}$")
 # Decision Pio (2BA): numero Alliance + una letra final = mismo numero (08C52171A = 08C52171).
@@ -118,6 +125,7 @@ class ResultadoBusquedaAlbaran:
     candidatos_importe: int
     candidatos_finales: int
     # 2BA: EXACTA | LETRA_FINAL | FINAL_DOCUMENTAL | INTERNO | PROVEEDOR | SIN_PATRON | NO_DISPONIBLE
+    # (y FORMATO_COFARES, solo con ``formato_cofares_habilitado``, en sombra)
     clase_numero: str | None = None
     # 2BE (R17, estado MATCH_R17): albaran interno de la misma recepcion que completa la linea.
     # R20 (migracion 36, estado MATCH_R20): variante con letra final del mismo numero, misma recepcion.
@@ -186,12 +194,15 @@ def comparar_numeros_albaran(documental: str | None, operacional: str | None) ->
     return "DIFERENTE"
 
 
-def clasificar_numero_albaran(documental: str | None, operacional: str | None, *, alliance: bool) -> str:
+def clasificar_numero_albaran(documental: str | None, operacional: str | None, *, alliance: bool,
+                              cofares: bool = False) -> str:
     """R15b (2BA) y decisiones de Pio sobre la comparacion de numeros de albaran.
 
     - EXACTA: mismo numero normalizado.
     - LETRA_FINAL (solo Alliance): 08+letra+5 digitos y una letra final sobre el numero documental.
     - FINAL_DOCUMENTAL: numero Farmatic de >= 8 digitos que es el final del documental.
+    - FORMATO_COFARES (solo con ``cofares``; DECISION DE PIO, 2026-12-02, en sombra): numero del PDF de 10 digitos y
+      numero Farmatic "1" + esos 10 digitos + 1 digito.
     - INTERNO: numeracion interna de Farmatic; puede casar por PUC con numero distinto.
     - PROVEEDOR (solo Alliance): cualquier otro numero (formato Alliance distinto, SAFA de
       12 digitos...): nunca casa por importe (falla cerrado).
@@ -209,6 +220,9 @@ def clasificar_numero_albaran(documental: str | None, operacional: str | None, *
             return "LETRA_FINAL"
         if op.isdigit() and len(op) >= _FINAL_DOCUMENTAL_MIN_DIGITOS and len(doc) > len(op) and doc.endswith(op):
             return "FINAL_DOCUMENTAL"
+        formato = _COFARES_FORMATO_FARMATIC.match(op)
+        if cofares and formato and _COFARES_NUMERO_PDF.match(doc) and formato.group(1) == doc:
+            return "FORMATO_COFARES"
     if op is None:
         return "NO_DISPONIBLE"
     if _NUMERO_INTERNO_FARMATIC.match(op_literal):
@@ -291,9 +305,11 @@ def _seleccionar(
     ocupados: frozenset[tuple[str, int]],
     numeros_otras_facturas: frozenset[str],
     aplicar_r15b: bool = True,
+    formato_cofares_habilitado: bool = False,
 ) -> ResultadoBusquedaAlbaran:
     alliance = provider_key == PROVEEDOR_CANONICO_ALLIANCE
     hefame = provider_key == PROVEEDOR_CANONICO_HEFAME_MERCANCIA
+    cofares = formato_cofares_habilitado and provider_key == PROVEEDOR_CANONICO_COFARES
     libres = [row for row in by_provider if _clave_albaran(row) not in ocupados]
     if hefame:
         clases = {row.id_contador: comparar_numeros_albaran(documental.numero, row.numero_albaran) for row in libres}
@@ -303,7 +319,8 @@ def _seleccionar(
         ]
     else:
         clases = {
-            row.id_contador: clasificar_numero_albaran(documental.numero, row.numero_albaran, alliance=alliance)
+            row.id_contador: clasificar_numero_albaran(documental.numero, row.numero_albaran, alliance=alliance,
+                                                       cofares=cofares)
             for row in libres
         }
         by_date = [
@@ -312,9 +329,10 @@ def _seleccionar(
                           ventana_sin_numero_dias=ventana_sin_numero_dias,
                           numeros_otras_facturas=numeros_otras_facturas)
         ]
-        # Decision Pio (2BA): el numero exacto se impone a la letra final y al final del documental.
+        # Decision Pio (2BA): el numero exacto se impone a la letra final y al final del documental (y al formato
+        # de Cofares, en sombra).
         if any(clases[row.id_contador] == "EXACTA" for row in by_date):
-            by_date = [row for row in by_date if clases[row.id_contador] not in ("LETRA_FINAL", "FINAL_DOCUMENTAL")]
+            by_date = [row for row in by_date if clases[row.id_contador] not in _COINCIDENCIAS_NO_EXACTAS]
         if aplicar_r15b:
             by_date = [row for row in by_date if clases[row.id_contador] != "PROVEEDOR"]
     amounts = []
@@ -369,7 +387,7 @@ def _seleccionar(
         finalists = closest_amount
     # Decision Pio (2BA): varias coincidencias por letra final o final del documental que el
     # importe no separa -> no casa (la fecha no desempata).
-    sin_desempate = len(finalists) > 1 and any(item[2] in ("LETRA_FINAL", "FINAL_DOCUMENTAL") for item in finalists)
+    sin_desempate = len(finalists) > 1 and any(item[2] in _COINCIDENCIAS_NO_EXACTAS for item in finalists)
     with_exact_date = [item for item in finalists if documental.fecha == item[0].fecha]
     if len(with_exact_date) == 1 and not sin_desempate:
         finalists = with_exact_date
@@ -403,6 +421,7 @@ def buscar_candidato_albaran(
     ventana_sin_numero_dias: int = VENTANA_SIN_NUMERO_DIAS,
     ocupados: Iterable[tuple[str, int]] = (),
     numeros_otras_facturas: Iterable[str] = (),
+    formato_cofares_habilitado: bool = False,
 ) -> ResultadoBusquedaAlbaran:
     """Selecciona solo una coincidencia demostrable; nunca resuelve ambiguedad por orden.
 
@@ -411,7 +430,8 @@ def buscar_candidato_albaran(
     documental de otra factura (``numeros_otras_facturas``, normalizados). R15b/R15c y las
     decisiones de Pio sobre la letra final y el final del documental: ``clasificar_numero_albaran``.
     Si la linea solo encuentra un albaran ocupado: ``ALBARAN_YA_CONCILIADO``; si solo un
-    numero de proveedor distinto: ``NUMERO_PROVEEDOR_DISTINTO``.
+    numero de proveedor distinto: ``NUMERO_PROVEEDOR_DISTINTO``. ``formato_cofares_habilitado`` (en sombra, apagado
+    por defecto) activa la clase ``FORMATO_COFARES``, solo para Cofares.
     """
     tolerancia_decimal = dinero(tolerancia)
     if tolerancia_decimal < 0 or ventana_dias < 0 or ventana_sin_numero_dias < 0:
@@ -421,7 +441,7 @@ def buscar_candidato_albaran(
     ocupados_set = frozenset(ocupados)
     numeros_set = frozenset(n for n in (normalizar_numero_albaran(x) for x in numeros_otras_facturas) if n)
     parametros = dict(ventana_dias=ventana_dias, ventana_sin_numero_dias=ventana_sin_numero_dias,
-                      numeros_otras_facturas=numeros_set)
+                      numeros_otras_facturas=numeros_set, formato_cofares_habilitado=formato_cofares_habilitado)
     resultado = _seleccionar(documental, by_provider, provider_key, tolerancia_decimal,
                              ocupados=ocupados_set, **parametros)
     if resultado.candidato is not None or resultado.estado not in ("SIN_COINCIDENCIA", "NUMERO_AUSENTE",
@@ -453,6 +473,7 @@ def buscar_albaranes_factura(
     ventana_sin_numero_dias: int = VENTANA_SIN_NUMERO_DIAS,
     r20_habilitada: bool = False,
     r21_habilitada: bool = False,
+    formato_cofares_habilitado: bool = False,
 ) -> tuple[ResultadoBusquedaAlbaran, ...]:
     """R15 (2BA) para todas las lineas de una factura; resultados en el orden documental.
 
@@ -461,16 +482,18 @@ def buscar_albaranes_factura(
     para que una linea por importe no se lleve el albaran que otra tiene por numero.
     Despues, R17 (2BE) para las lineas que quedan ``SIN_COINCIDENCIA``: ``_parejas_r17``; R20 (migracion 36,
     solo con ``r20_habilitada``, que el repositorio activa si detecta la 36 en la BD): ``_parejas_r20``; y R21
-    (migracion 39, solo con ``r21_habilitada``): ``_combinaciones_r21``.
+    (migracion 39, solo con ``r21_habilitada``): ``_combinaciones_r21``. ``formato_cofares_habilitado``: regla de
+    formato de Cofares (DECISION DE PIO, 2026-12-02), en sombra y apagada por defecto; R17, R20 y R21 no la usan.
     """
     docs = tuple(documentales)
     rows = tuple(candidatos)
     provider_key, by_provider = _filas_del_proveedor(rows, proveedor_literal, farmatic_id_proveedor)
     alliance = provider_key == PROVEEDOR_CANONICO_ALLIANCE
+    cofares = formato_cofares_habilitado and provider_key == PROVEEDOR_CANONICO_COFARES
 
     def con_numero(documental: AlbaranDocumentalTrabajo) -> bool:
         return documental.fecha is not None and any(
-            clasificar_numero_albaran(documental.numero, row.numero_albaran, alliance=alliance)
+            clasificar_numero_albaran(documental.numero, row.numero_albaran, alliance=alliance, cofares=cofares)
             in COINCIDENCIAS_NUMERO
             and abs((row.fecha - documental.fecha).days) <= ventana_dias
             for row in by_provider
@@ -486,6 +509,7 @@ def buscar_albaranes_factura(
             docs[i], rows, proveedor_literal=proveedor_literal, farmatic_id_proveedor=farmatic_id_proveedor,
             tolerancia=tolerancia, ventana_dias=ventana_dias, ventana_sin_numero_dias=ventana_sin_numero_dias,
             ocupados=externos | propios, numeros_otras_facturas=numeros,
+            formato_cofares_habilitado=formato_cofares_habilitado,
         )
         if resultado.candidato is not None and resultado.importe_compatible is not None:
             propios.add(_clave_albaran(resultado.candidato))
