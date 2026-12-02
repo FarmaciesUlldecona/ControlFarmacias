@@ -29,6 +29,7 @@ from .modelos import (
 )
 from .conciliacion import ReglaTolerancia
 from .multifactura import adaptar_resultado_local
+from .normalizador_generico import adaptar_resultado_generico
 from .repositorios import RepositorioRuntimeSupabase
 from .worker_automatico import WorkerAutomatico, construir_worker_automatico
 from .worker_conciliacion import construir_worker_conciliacion
@@ -47,6 +48,10 @@ AUTORIDAD_COMPOSITOR_MANUAL: Mapping[ProveedorLocal, str] = MappingProxyType({
     ProveedorLocal.ALLIANCE: "alliance-local",
 })
 LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local"})
+# Puente por layout (DISENO_PUENTE_COFARES P1; DECISIONES DE PIO, 2026-12-02): Cofares por el normalizador generico.
+# EN SOMBRA Y SIN AUTORIDAD: ``adaptar_por_layout`` solo se llama para un layout con autoridad
+# (``autoridad_manual_habilitada``: AUTORIDAD_COMPOSITOR_MANUAL y LAYOUTS_CON_PUENTE_CERTIFICADO), y Cofares no la tiene.
+LAYOUTS_CON_PUENTE_GENERICO = frozenset({"cofares-local"})
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -141,6 +146,28 @@ def _sustituir_ruta(valor: Any, ruta: str, reemplazo: str) -> Any:
     return valor
 
 
+def texto_pdf(ruta_pdf: Path) -> str:
+    """Capa de texto PDFium del mismo PDF ya verificado por SHA256 (DERIVADO:LECTOR del normalizador generico)."""
+    import pypdfium2 as pdfium
+
+    documento = pdfium.PdfDocument(str(ruta_pdf))
+    try:
+        return "\n".join(documento[i].get_textpage().get_text_range() for i in range(len(documento)))
+    finally:
+        documento.close()
+
+
+def adaptar_por_layout(local, texto: Callable[[], str]) -> dict:
+    """``alliance-local`` por el puente multifactura (sin cambios); los layouts de ``LAYOUTS_CON_PUENTE_GENERICO``,
+    por el normalizador generico con la capa de texto; cualquier otro falla cerrado."""
+    layout = local.documento.get("layout")
+    if layout == "alliance-local":
+        return adaptar_resultado_local(local)
+    if layout in LAYOUTS_CON_PUENTE_GENERICO:
+        return adaptar_resultado_generico(local, texto())
+    raise ValueError(f"PUENTE_NO_DEFINIDO: {layout}")
+
+
 def _motor_local_productivo():
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
     from src.facturas.motor_local.servicio import MotorDocumentoLocal
@@ -188,7 +215,7 @@ class ExtractorDocumentalAutorizado:
         if local.documento_completo_demostrado is not True:
             return ResultadoEtapa(provenance={**base, "motivo": "DOCUMENTO_INCOMPLETO"})
         try:
-            normalizado = adaptar_resultado_local(local)
+            normalizado = adaptar_por_layout(local, lambda: texto_pdf(ruta_pdf))
         except Exception as exc:
             return ResultadoEtapa(provenance={
                 **base, "motivo": "ADAPTACION_NO_CERTIFICADA", "error": str(exc),

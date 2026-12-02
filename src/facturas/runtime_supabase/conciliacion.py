@@ -57,6 +57,16 @@ _ALIASES_HEFAME_MERCANCIA_AUTORIZADOS = frozenset({
     "HEFAME",
     "HDADFMCTCAMEDITSCL",
 })
+# DECISION DE PIO (2026-12-02): identidad de Cofares declarada en el codigo, como Alliance y HEFAME. "GRUPO COFARES"
+# (literal de la factura), "7.- COFARES" (Farmatic) y "COFARES" son el proveedor 185 de Farmatic. El catalogo de
+# proveedores en la BD se hara mas adelante (Pio).
+_ALIASES_COFARES_AUTORIZADOS = frozenset({
+    "COFARES",
+    "GRUPOCOFARES",
+    "7COFARES",
+})
+# Id de Farmatic de un proveedor con identidad declarada en el codigo, para la factura sin ``proveedor_id`` en la BD.
+_ID_FARMATIC_DECLARADO = {PROVEEDOR_CANONICO_COFARES: "185"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +165,8 @@ def canonicalizar_proveedor(valor: str | None) -> str | None:
         return PROVEEDOR_CANONICO_ALLIANCE
     if normalizado in _ALIASES_HEFAME_MERCANCIA_AUTORIZADOS:
         return PROVEEDOR_CANONICO_HEFAME_MERCANCIA
+    if normalizado in _ALIASES_COFARES_AUTORIZADOS:
+        return PROVEEDOR_CANONICO_COFARES
     return normalizado
 
 
@@ -258,6 +270,9 @@ def _filas_del_proveedor(
 ) -> tuple[str | None, list[CandidatoAlbaranSupabase]]:
     provider_key = canonicalizar_proveedor(proveedor_literal)
     provider_id = conservar_id_proveedor(farmatic_id_proveedor)
+    if provider_id is None:
+        # Identidad declarada en el codigo (Cofares = 185, Pio 2026-12-02): se elige por id de Farmatic (R9).
+        provider_id = _ID_FARMATIC_DECLARADO.get(provider_key)
     if provider_id is not None:
         provider_comparable = _id_proveedor_grupo(provider_id)
         return provider_key, [
