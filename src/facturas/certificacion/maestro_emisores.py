@@ -2,7 +2,7 @@
 
 Asocia cada CIF de proveedor a su lector local, la version y su estado:
 
-- ``CERTIFICADO``: el lector tiene autoridad en la ruta automatica (hoy solo ``alliance-local`` 1.3.3, desde el 2026-11-30);
+- ``CERTIFICADO``: el lector tiene autoridad en la ruta automatica (hoy solo ``alliance-local`` 1.3.4, desde el 2026-12-02);
 - ``SOMBRA``: el lector existe y esta registrado en sombra, sin autoridad;
 - ``SIN_LECTOR``: proveedor conocido (inventario del 2026-11-27) sin lector.
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-VERSION = "1.3.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02)
+VERSION = "1.4.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02); 1.4.0: alliance-local 1.3.4 certificado (Pio, 2026-12-02)
 
 CERTIFICADO = "CERTIFICADO"
 SOMBRA = "SOMBRA"
@@ -38,7 +38,7 @@ def _e(cif, proveedor, lector=None, version=None, estado=SIN_LECTOR) -> tuple[st
 
 
 MAESTRO_EMISORES = MappingProxyType(dict([
-    _e("A50004324", "ALLIANCE HEALTHCARE", "alliance-local", "1.3.3", CERTIFICADO),
+    _e("A50004324", "ALLIANCE HEALTHCARE", "alliance-local", "1.3.4", CERTIFICADO),  # 1.3.4 sustituye a la 1.3.3 (Pio, 2026-12-02)
     # F30004444 y A80904576 comprobados sobre la imagen de la pagina 1 de un PDF de cada uno (orden de Pio del
     # 2026-11-29): junto a "HDAD.FMCTCA.MEDIT.,S.C.L." y junto a "COFARES CATALUNA Y ARAGON" (marca difale); el de
     # Cofares solo esta en la imagen, no en la capa de texto.

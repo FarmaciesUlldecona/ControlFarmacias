@@ -1,8 +1,9 @@
 """Compositor productivo de la ruta AUTOMATICA (Hito AUTO-A, decision D1 de Pio, 2026-11-12).
 
-Autoridad de extraccion SOLO para Alliance y SOLO en su version certificada (``alliance-local`` 1.3.3 desde el
-2026-11-30, DECISION DE PIO: PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal, banco de 179 con 172 en el contrato
-y 179 en literalidad, ``estrategia_facturas/alliance_133/INFORME_ALLIANCE_133.md``; antes 1.3.2, con el puente
+Autoridad de extraccion SOLO para Alliance y SOLO en su version certificada (``alliance-local`` 1.3.4 desde el
+2026-12-02, DECISION DE PIO: tipos de pedido no certificados de la 1.3.3, banco de 179 con 179 en el contrato y 179 en
+literalidad el 2026-11-30, y de 183 con 182 en el contrato y 183 en literalidad el 2026-12-02; antes 1.3.3 desde el 2026-11-30, DECISION DE PIO: PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal,
+banco de 179 con 172 en el contrato, ``estrategia_facturas/alliance_133/INFORME_ALLIANCE_133.md``; antes 1.3.2, con el puente
 multifactura certificado; DECISION DE PIO, 2026-11-14: R10 ampliada con "ENCARGO", banco Alliance 1.3.0 frente a
 1.3.1 sin otras diferencias; DECISION DE PIO, 2026-11-24: "ABONOS CLUBS" -> ABONO solo con importe negativo, 1.3.2,
 banco Alliance 1.3.1 frente a 1.3.2 en ``pruebas/auditoria_r21/DISENO.md``). Reutiliza las piezas del compositor manual del 2AP (Storage privado, PDF verificado,
@@ -39,9 +40,9 @@ from .worker_normalizacion import WorkerNormalizacion
 
 
 # D1 (Pio, 2026-11-12): solo Alliance, solo su version certificada (1.3.1 desde el 2026-11-14; 1.3.2 desde el 2026-11-24;
-# 1.3.3 desde el 2026-11-30, que sustituye a la 1.3.2 en el registro).
+# 1.3.3 desde el 2026-11-30, que sustituye a la 1.3.2 en el registro; 1.3.4 desde el 2026-12-02, que sustituye a la 1.3.3).
 AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = MappingProxyType({
-    ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.3"),
+    ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.4"),
 })
 
 

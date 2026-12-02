@@ -3,15 +3,22 @@ Alliance: banco de 94 documentos con la lista cerrada de rechazos esperados; 080
 COMERCIAL»). Cadena oficial en memoria (motor local + puente multifactura), sin red. Usa el espejo local de PDF
 (FACTURES PIO); se salta solo si falta el espejo entero (espejo_local). Evidencia: C:\\ControlFarmacias\\estrategia_facturas\\contrato_42\\ (SHA256SUMS.txt).
 
-Desde el 2026-11-30 (DECISION DE PIO) el registro lleva alliance-local 1.3.3 en lugar de la 1.3.2: el motor por defecto
-da 172 de 179 en el contrato y 179 de 179 en literalidad 0.2.2. La 1.3.2 se ejecuta con un motor de lista explicita
-como referencia: sus 11 rechazos, debajo, son la lista cerrada historica.
+Desde el 2026-12-02 (DECISION DE PIO) el registro lleva alliance-local 1.3.4 en lugar de la 1.3.3 (y esta, desde el
+2026-11-30, en lugar de la 1.3.2). La 1.3.3 y la 1.3.2 se ejecutan con un motor de lista explicita como referencia.
 
-Las 11 facturas que el contrato rechaza con la 1.3.2 son todas TOTAL_DOCUMENTAL_NO_EXPLICADO, con causa documental explicada (el
-residuo, tras sumar lo que falta, es de 0,12 o menos):
+Banco: 94 documentos y 179 facturas hasta el 2026-12-02; ese dia entra en el espejo un PDF de PIO de diciembre (primera
+decena) con 4 facturas mas (08014332 a 08014335): 95 documentos y 183 facturas. Con el registro (1.3.4): 182 de 183 en
+el contrato y 183 en literalidad; la unica rechazada es 08014334 (RECHAZOS_ESPERADOS_REGISTRO: dos filas con tipo de
+pedido «DIRECTO», que no esta en ninguna lista y no se promueve, falla cerrado). La 1.3.3 da 174 de 183
+(RECHAZOS_ESPERADOS_133) y la 1.3.2, 170.
+
+Las 13 facturas que el contrato rechaza con la 1.3.2 son todas TOTAL_DOCUMENTAL_NO_EXPLICADO, con causa documental
+explicada. En las 11 del banco del 2026-11-28 el residuo, tras sumar lo que falta, es de 0,12 o menos:
 - PACTO COMERCIAL o RAPPEL MENSUAL solo en el resumen fiscal, sin movimiento (el lector 1.3.2 no lo proyecta);
 - filas de albaran que el lector no promueve (TIPO_PEDIDO_NO_CERTIFICADO: ALVITA, NORMAL ACUSTICO, NORMAL, DEVOL.
   MASIVAS, CARGO/ABONO DIRECT, RECOGE CLIENTE).
+Las 2 del 2026-12-02 tambien son de filas no promovidas: 08014332 (CARGO/ABONO DIRECT, que la 1.3.4 ya explica) y
+08014334 (DIRECTO, que ninguna version promueve).
 """
 from __future__ import annotations
 
@@ -38,7 +45,11 @@ RECHAZOS_ESPERADOS = {
     "08001585": ("-166.65", (NO_PROMOVIDAS,)),
     "08002058": ("-94.31", (NO_PROMOVIDAS,)),
     "08014713": ("-44.59", (NO_PROMOVIDAS,)),
+    "08014332": ("20.03", (NO_PROMOVIDAS,)),  # PDF del 2026-12-02
+    "08014334": ("106.17", (NO_PROMOVIDAS,)),  # PDF del 2026-12-02
 }
+# Con el registro (1.3.4): solo 08014334, por las dos filas «DIRECTO» (PDF del 2026-12-02).
+RECHAZOS_ESPERADOS_REGISTRO = {"08014334": "106.17"}
 
 
 @pytest.fixture(scope="module")
@@ -53,9 +64,10 @@ def banco():
 
     from src.facturas.certificacion import literalidad as lit
     from src.facturas.motor_local.adaptadores.alliance import AdaptadorAlliance
+    from src.facturas.motor_local.adaptadores.alliance_133 import AdaptadorAlliance133
 
     vistos, documentos, sin_salida, facturas_132, facturas_133, literalidad = set(), 0, 0, [], [], collections.Counter()
-    versiones = set()
+    versiones, facturas_registro = set(), []
     for pdf in sorted(p for p in ESPEJO.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"):
         datos = pdf.read_bytes()
         sha = hashlib.sha256(datos).hexdigest()
@@ -70,28 +82,36 @@ def banco():
         if "A50004324" not in texto.upper():
             continue
         documentos += 1
-        local = MotorDocumentoLocal(BackendPdfium()).extraer(pdf)  # el registro: alliance-local 1.3.3
+        local = MotorDocumentoLocal(BackendPdfium()).extraer(pdf)  # el registro: alliance-local 1.3.4 (Pio, 2026-12-02)
         if local.documento.get("layout") != "alliance-local":
             sin_salida += 1  # con el CIF de Alliance en el texto pero sin factura Alliance (como el banco 0a)
             continue
         versiones.add(local.documento.get("layout_version"))
         normalizado = json.loads(json.dumps(adaptar_resultado_local(local), ensure_ascii=False, default=str))
-        facturas_133.extend(c.evaluar_documento(normalizado))
+        facturas_registro.extend(c.evaluar_documento(normalizado))
         literalidad.update(inf.estado for inf in lit.verificar_documento(normalizado, lit.TextoPdf.desde_pdf(datos)))
+        # alliance-local 1.3.3 (fuera del registro desde el 2026-12-02), con un motor de lista explicita, como referencia.
+        local_133 = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorAlliance133(),)).extraer(pdf)
+        facturas_133.extend(c.evaluar_documento(json.loads(json.dumps(
+            adaptar_resultado_local(local_133), ensure_ascii=False, default=str))))
         # alliance-local 1.3.2 (ya fuera del registro), con un motor de lista explicita, como referencia.
         local_132 = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorAlliance(),)).extraer(pdf)
         facturas_132.extend(c.evaluar_documento(json.loads(json.dumps(
             adaptar_resultado_local(local_132), ensure_ascii=False, default=str))))
-    return documentos, sin_salida, facturas_132, facturas_133, literalidad, versiones
+    return documentos, sin_salida, facturas_132, facturas_133, literalidad, versiones, facturas_registro
 
 
 def test_banco_alliance_completo_con_el_lector_del_registro(banco):
-    documentos, sin_salida, facturas_132, facturas_133, literalidad, versiones = banco
-    assert versiones == {"1.3.3"}  # el registro elige la 1.3.3
-    assert (documentos, sin_salida, len(facturas_133)) == (94, 13, 179)
-    assert sum(f.cumple for f in facturas_133) == 172
-    assert literalidad == {"LITERALIDAD_OK": 179}
-    assert len(facturas_132) == 179 and sum(f.cumple for f in facturas_132) == 168
+    documentos, sin_salida, facturas_132, facturas_133, literalidad, versiones, facturas_registro = banco
+    assert versiones == {"1.3.4"}  # el registro elige la 1.3.4 (Pio, 2026-12-02)
+    assert (documentos, sin_salida, len(facturas_registro)) == (95, 13, 183)
+    assert sum(f.cumple for f in facturas_registro) == 182
+    rechazadas = {f.factura: f.fallos for f in facturas_registro if not f.cumple}
+    assert {k: v[0]["diferencia"] for k, v in rechazadas.items()} == RECHAZOS_ESPERADOS_REGISTRO
+    assert all([x["codigo"] for x in v] == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"] for v in rechazadas.values())
+    assert literalidad == {"LITERALIDAD_OK": 183}
+    assert len(facturas_133) == 183 and sum(f.cumple for f in facturas_133) == 174
+    assert len(facturas_132) == 183 and sum(f.cumple for f in facturas_132) == 170
 
 
 def test_lista_cerrada_de_rechazos_esperados_132(banco):
@@ -105,28 +125,35 @@ def test_lista_cerrada_de_rechazos_esperados_132(banco):
     assert "08005254" in rechazadas and PACTO in RECHAZOS_ESPERADOS["08005254"][1]
 
 
-def test_alliance_no_rompe_los_otros_cuatro_controles(banco):
-    facturas = banco[3]
+@pytest.mark.parametrize("indice", [6, 3], ids=["registro_134", "referencia_133"])
+def test_alliance_no_rompe_los_otros_cuatro_controles(banco, indice):
+    facturas = banco[indice]
     resultados = collections.Counter(
         (f.controles["cif_emisor"]["resultado"], f.controles["tipo_documento"]["resultado"],
          f.controles["vencimientos"]["resultado"], f.controles["cuadre_fiscal"]["resultado"]) for f in facturas)
-    assert resultados == {("OK", "OK", "NO_APLICA (DERIVADO R14)", "OK"): 179}
+    assert resultados == {("OK", "OK", "NO_APLICA (DERIVADO R14)", "OK"): 183}
     assert {f.controles["tipo_documento"]["tipo"] for f in facturas} == {"FACTURA_DUPLICADO"}
     assert {f.controles["cif_emisor"]["cif"] for f in facturas} == {"A50004324"}
 
 
-# alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; en el registro y con autoridad desde el 2026-11-30): PACTO COMERCIAL = CARGO si es positivo y RAPPEL
+def test_ninguna_que_cumplia_con_la_133_deja_de_cumplir_con_el_registro(banco):
+    facturas_133, facturas_registro = banco[3], banco[6]
+    assert not ({f.factura for f in facturas_133 if f.cumple} - {f.factura for f in facturas_registro if f.cumple})
+
+
+# alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; en el registro y con autoridad del 2026-11-30 al 2026-12-02): PACTO COMERCIAL = CARGO si es positivo y RAPPEL
 # MENSUAL = ABONO si es negativo. Las 4 que solo tenian esos conceptos pasan; quedan las 5 de filas no promovidas y las 2
 # con las dos causas (con la diferencia de sus filas no promovidas: 1,82 y 478,80, residuo 0,08).
 RECHAZOS_ESPERADOS_133 = {
     "08016111": "-260.44", "08015655": "637.31", "08001585": "-166.65", "08002058": "-94.31", "08014713": "-44.59",
     "08001115": "-1.74", "08010973": "478.88",
+    "08014332": "20.03", "08014334": "106.17",  # PDF del 2026-12-02
 }
 
 
 def test_banco_alliance_133(banco):
     facturas, facturas_133 = banco[2], banco[3]
-    assert len(facturas_133) == 179 and sum(f.cumple for f in facturas_133) == 172
+    assert len(facturas_133) == 183 and sum(f.cumple for f in facturas_133) == 174
     rechazadas = {f.factura: f.fallos for f in facturas_133 if not f.cumple}
     assert {k: v[0]["diferencia"] for k, v in rechazadas.items()} == RECHAZOS_ESPERADOS_133
     assert all([x["codigo"] for x in v] == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"] for v in rechazadas.values())

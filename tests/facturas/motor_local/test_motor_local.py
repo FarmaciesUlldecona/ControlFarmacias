@@ -70,7 +70,7 @@ def test_registro_local_contiene_cofares_hefame_fedefarma_y_alliance():
         ("hefame-local", "1.3.0"),
         ("hplus-consumo-local", "1.0.0"),
         ("fedefarma-local", "1.3.1"),  # 1.3.1: sin abonaments, suelta, variantes de servicio; 1.3.0: dos paginas, lineas opcionales, -NVE, serie CF y retencion (Pio, 2026-11-29)
-        ("alliance-local", "1.3.3"),  # 2AZ: R10, D8 y R14; 1.3.1: "ENCARGO"; 1.3.2: ABONOS CLUBS; 1.3.3: PACTO/RAPPEL (Pio, 2026-11-30)
+        ("alliance-local", "1.3.4"),  # 2AZ: R10, D8 y R14; 1.3.1: "ENCARGO"; 1.3.2: ABONOS CLUBS; 1.3.3: PACTO/RAPPEL (Pio, 2026-11-30); 1.3.4: tipos de pedido (Pio, 2026-12-02)
         ("ecoceutics-local", "1.1.0"),
         ("eports-local", "1.1.0"),
         ("logista-pharma-local", "1.0.0"),

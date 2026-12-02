@@ -1,5 +1,7 @@
-"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7). En sombra, FUERA del registro y SIN autoridad: la
-autoridad sigue en la 1.3.3. Solo se ejecuta con un motor de lista explicita (``certificacion/repeticion.py``).
+"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7). CON AUTORIDAD desde el 2026-12-02 (DECISION DE PIO):
+sustituye a la 1.3.3 en ``registro.REGISTRO_ADAPTADORES_LOCALES`` y en la tupla de ``compositor_automatico``, en el
+mismo commit (nunca dos versiones de Alliance en el registro: LAYOUT_AMBIGUO). Hasta entonces estuvo en sombra, fuera
+del registro y sin autoridad, y solo se ejecutaba con un motor de lista explicita (``certificacion/repeticion.py``).
 
 Igual que la 1.3.3 (``alliance_133.AdaptadorAlliance133``) salvo las filas de albaran que la 1.3.3 deja sin promover
 por ``TIPO_PEDIDO_NO_CERTIFICADO`` (con sentido y signo coherentes; la 1.3.3 lo comprueba antes):
@@ -93,7 +95,7 @@ def resolver_desglose(suma: Decimal, sentido: str, conceptos: list[dict[str, Any
 
 
 class AdaptadorAlliance134(AdaptadorAlliance133):
-    version = "1.3.4"  # 1.3.4 (Pio, 2026-11-30): tipos de pedido no certificados; en sombra y fuera del registro
+    version = "1.3.4"  # 1.3.4 (Pio, 2026-11-30): tipos de pedido no certificados; en el registro y con autoridad desde 02/12
 
     def _clasificar_fila_economica(self, candidato, relacion):
         return clasificar_fila_economica_alliance_134(candidato, relacion)

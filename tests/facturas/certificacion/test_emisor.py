@@ -30,7 +30,7 @@ def test_maestro_cif_validos_estados_y_lectores_registrados():
 
 def test_solo_el_lector_con_autoridad_esta_certificado():
     certificados = {(x.lector, x.version) for x in MAESTRO_EMISORES.values() if x.estado == CERTIFICADO}
-    assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.3")}
+    assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.4")}
 
 
 def test_hefame_y_suavinex_en_sombra_con_su_version():

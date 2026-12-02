@@ -284,8 +284,10 @@ def test_numeros_de_un_cambio_r18():
 
 def test_autoridad_automatica_solo_alliance_certificada():
     assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO) and all(
-        v == ("alliance-local", "1.3.3") for v in AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
-    assert autoridad_automatica_habilitada("alliance-local", "1.3.3") is True
+        v == ("alliance-local", "1.3.4") for v in AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is True
+    # Pio, 2026-12-02: la 1.3.4 sustituye a la 1.3.3, que deja de estar certificada para la ruta automatica.
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.3") is False
     # Pio, 2026-11-30: la 1.3.3 sustituye a la 1.3.2, que deja de estar certificada para la ruta automatica.
     assert autoridad_automatica_habilitada("alliance-local", "1.3.2") is False
     # Pio, 2026-11-24: la 1.3.1 (sin "ABONOS CLUBS" -> ABONO) deja de estar certificada para la ruta automatica.
@@ -295,7 +297,7 @@ def test_autoridad_automatica_solo_alliance_certificada():
     assert autoridad_automatica_habilitada("alliance-local", "1.2.0") is False
     assert autoridad_automatica_habilitada("alliance-local", None) is False
     for layout in ("hefame-local", "cofares-local", "fedefarma-local", None, "inventado"):
-        assert autoridad_automatica_habilitada(layout, "1.3.3") is False
+        assert autoridad_automatica_habilitada(layout, "1.3.4") is False
     # El compositor manual no cambia.
     assert autoridad_manual_habilitada("alliance-local") is True
 

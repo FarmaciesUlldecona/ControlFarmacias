@@ -1,5 +1,7 @@
-"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; FACTURAS-0). CON AUTORIDAD desde el 2026-11-30 (DECISION DE PIO):
-sustituye a la 1.3.2 en ``registro.REGISTRO_ADAPTADORES_LOCALES`` y en la tupla de ``compositor_automatico``.
+"""alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; FACTURAS-0). CON AUTORIDAD del 2026-11-30 al 2026-12-02 (DECISION
+DE PIO): sustituyo a la 1.3.2 en ``registro.REGISTRO_ADAPTADORES_LOCALES`` y en la tupla de ``compositor_automatico``.
+Desde el 2026-12-02 (DECISION DE PIO) la 1.3.4 la sustituye en los dos sitios: la 1.3.3 queda fuera del registro y sin
+autoridad, y solo se ejecuta con un motor de lista explicita (repeticion y bancos de referencia).
 
 Igual que la 1.3.2 (``alliance.AdaptadorAlliance``) salvo dos conceptos del resumen fiscal de la hoja de totales, que la
 1.3.2 no proyecta como movimiento y dejaban sin explicar el total documental (contrato minimo, banco del 2026-11-28):
@@ -11,11 +13,11 @@ Los importes se leen literalmente de su fila del resumen (base, IVA, RE y total)
 sentido es una decision funcional de Pio condicionada al signo (como ABONOS CLUBS en la 1.3.2): con el signo contrario,
 nulo o ilegible el sentido queda null (falla cerrado: el movimiento no explica el total).
 
-Hasta el 2026-11-30 estuvo fuera del registro y sin autoridad. Ahora la SUSTITUYE en el registro: nunca estan las dos,
-porque el motor elige un unico lector por contenido y dos versiones de Alliance empatarian (LAYOUT_AMBIGUO). La 1.3.2
-(``alliance.AdaptadorAlliance``) solo se ejecuta ya con un motor de lista explicita, por ejemplo en la repeticion
-fuera de linea version contra version (``certificacion/repeticion.py``). Tupla de autoridad: ``("alliance-local",
-"1.3.3")`` en ``compositor_automatico``.
+Hasta el 2026-11-30 estuvo fuera del registro y sin autoridad; ese dia sustituyo a la 1.3.2 en el registro: nunca estan
+dos, porque el motor elige un unico lector por contenido y dos versiones de Alliance empatarian (LAYOUT_AMBIGUO). La
+1.3.2 (``alliance.AdaptadorAlliance``) y, desde el 2026-12-02, la 1.3.3 solo se ejecutan con un motor de lista
+explicita, por ejemplo en la repeticion fuera de linea version contra version (``certificacion/repeticion.py``).
+Tupla de autoridad desde el 2026-12-02: ``("alliance-local", "1.3.4")`` en ``compositor_automatico``.
 """
 from __future__ import annotations
 
@@ -68,7 +70,7 @@ def documentar_sentido_concepto_resumen_133(literal: str, importe: float | None)
 
 
 class AdaptadorAlliance133(AdaptadorAlliance):
-    version = "1.3.3"  # 1.3.3 (Pio, 2026-11-28): PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal; en el registro desde 30/11
+    version = "1.3.3"  # 1.3.3 (Pio, 2026-11-28): PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal; en el registro del 30/11 al 02/12
 
     def _movimientos(self, documento: DocumentoLocal, pagina, filas: list[LineaLocal]) -> list[dict[str, Any]]:
         """El de la 1.3.2, mas los dos conceptos del resumen (``CONCEPTOS_RESUMEN_133``) en su orden de fila."""

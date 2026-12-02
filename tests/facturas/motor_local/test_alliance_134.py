@@ -1,5 +1,6 @@
-"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7): en sombra, fuera del registro y sin autoridad (la
-autoridad sigue en la 1.3.3). Repeticion fuera de linea contra la 1.3.3 (certificacion/repeticion.py) y banco de 179.
+"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7). CON AUTORIDAD desde el 2026-12-02 (DECISION DE PIO):
+sustituye a la 1.3.3 en el registro y en la tupla de autoridad. Repeticion fuera de linea contra la 1.3.3
+(certificacion/repeticion.py) y banco del espejo (179 facturas; 183 desde el 2026-12-02).
 
 - NORMAL, DEVOL. MASIVAS, PEDIDO ALVITA, CANJE DEVOL. y RECOGE CLIENTE en CARGOS: albaran de mercancia (CARGO).
 - CARGO/ABONO DIRECT y NORMAL ACUSTICO en ABONOS: abono sin albaran (ABONO), en el total documental y «sin albaran,
@@ -34,16 +35,19 @@ from src.facturas.motor_local.adaptadores.alliance_134 import (
 from src.facturas.runtime_supabase.compositor_automatico import AUTORIDAD_COMPOSITOR_AUTOMATICO
 from src.facturas.runtime_supabase.multifactura import adaptar_resultado_local
 
-RECHAZADAS_133 = {"08016111", "08015655", "08001585", "08002058", "08014713", "08001115", "08010973"}
+RECHAZADAS_133 = {"08016111", "08015655", "08001585", "08002058", "08014713", "08001115", "08010973",
+                  "08014332", "08014334"}  # las dos ultimas, del PDF que entra en el espejo el 2026-12-02
+# Con la 1.3.4, solo 08014334 (PDF del 2026-12-02): dos filas con tipo de pedido «DIRECTO», fuera de las listas (falla cerrado).
+RECHAZADAS_134 = {"08014334"}
 
 
-def test_en_sombra_fuera_del_registro_y_sin_autoridad():
+def test_sustituye_a_la_133_en_el_registro_y_tiene_la_autoridad():
     assert (AdaptadorAlliance134.id, AdaptadorAlliance134.version) == ("alliance-local", "1.3.4")
     assert issubclass(AdaptadorAlliance134, AdaptadorAlliance133)
     alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
-    assert [(e.clase, e.version) for e in alliance] == [(AdaptadorAlliance133, "1.3.3")]
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.3")
-    assert "alliance_134" not in Path(registro.__file__).read_text(encoding="utf-8")
+    assert [(e.clase, e.version) for e in alliance] == [(AdaptadorAlliance134, "1.3.4")]  # nunca dos
+    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO) == {next(iter(AUTORIDAD_COMPOSITOR_AUTOMATICO)): ("alliance-local", "1.3.4")}
+    assert "alliance_133" not in Path(registro.__file__).read_text(encoding="utf-8")
 
 
 def _candidato(tipo, sentido, total):
@@ -116,10 +120,11 @@ def banco():
     return salida
 
 
-def test_contrato_179_de_179_y_literalidad(banco):
-    assert len(banco["134"]) == 179 and all(f.cumple for f in banco["134"]), [
-        (f.factura, f.fallos) for f in banco["134"] if not f.cumple]
-    assert banco["literalidad_134"] == {"LITERALIDAD_OK": 179}
+def test_contrato_182_de_183_y_literalidad(banco):
+    # 179 de 179 en el banco del 2026-11-30; desde el 2026-12-02, 183 facturas con 08014334 rechazada.
+    assert len(banco["134"]) == 183
+    assert {f.factura for f in banco["134"] if not f.cumple} == RECHAZADAS_134
+    assert banco["literalidad_134"] == {"LITERALIDAD_OK": 183}
     assert {f.factura for f in banco["133"] if not f.cumple} == RECHAZADAS_133
     # Ninguna que cumplia con la 1.3.3 deja de cumplir.
     assert not ({f.factura for f in banco["133"] if f.cumple} - {f.factura for f in banco["134"] if f.cumple})
@@ -172,7 +177,8 @@ def test_repeticion_solo_cambian_las_facturas_con_esos_tipos(banco):
                for numero, difs in comparacion["facturas"].items() if difs}
     # Las 7 rechazadas y dos que ya cuadraban porque sus filas no promovidas se compensan (CANJE y DEVOL. MASIVAS con
     # sus CARGO/ABONO DIRECT en 08014266; CARGO/ABONO DIRECT en 08006123, que se compensa con su resumen).
-    assert cambian == RECHAZADAS_133 | CAMBIAN_SIN_ESTAR_RECHAZADAS
+    # 08014334 no cambia: sus filas «DIRECTO» siguen sin promover en las dos versiones.
+    assert cambian == (RECHAZADAS_133 - RECHAZADAS_134) | CAMBIAN_SIN_ESTAR_RECHAZADAS
     assert all(comparacion["documento"] == [] for comparacion in banco["repeticion"].values())
 
 
