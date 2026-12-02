@@ -396,6 +396,19 @@ CASOS_COMANDOS = [
     # Piloto de subagentes (2026-10-23): schtasks pasa de ask a deny.
     (AMBAS, "schtasks /query /tn ControlFarmacias", "deny"),
     (AMBAS, "echo $SUPABASE_SERVICE_ROLE_KEY", "deny"),
+    # DECISIÓN DE PIO (2026-12-02): «core.hooksPath» y «--no-verify», en cualquier orden git, a deny.
+    (AMBAS, "git -c core.hooksPath=NUL commit -F msg.txt", "deny"),
+    (AMBAS, "git commit -F msg.txt -c core.hooksPath=NUL", "deny"),
+    (AMBAS, "git -c core.hookspath=/dev/null commit -m x", "deny"),
+    (AMBAS, "git -C . -c core.hooksPath=NUL commit -m x", "deny"),
+    (AMBAS, "git config core.hooksPath x", "deny"),
+    (AMBAS, "git config --local core.hooksPath x", "deny"),
+    (AMBAS, "git commit --no-verify -m x", "deny"),
+    (AMBAS, "git commit -m x --no-verify", "deny"),
+    (AMBAS, "git -C . commit --no-verify -F msg.txt", "deny"),
+    (AMBAS, "git push --no-verify", "deny"),
+    (AMBAS, "git merge --no-verify rama", "deny"),
+    (AMBAS, "git commit -F msg.txt", "ask"),
 ]
 
 
