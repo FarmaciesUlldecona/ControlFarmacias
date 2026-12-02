@@ -374,6 +374,17 @@ con confirmación expresa de Pio y lanzada una sola vez.
   Sin autoridad, el extractor sigue dejando Cofares en `PROVEEDOR_NO_SOPORTADO_MANUAL`. Con la autoridad simulada
   solo en el test, los 23 PDF de Cofares del banco se adaptan igual que con el normalizador directo y las 23
   facturas cumplen el contrato (`tests/facturas/runtime_supabase/test_puente_cofares.py`).
+- **PostgreSQL 17 local, plantilla «45»** (`tests/facturas/runtime_supabase/test_integracion_pg17_puente_cofares.py`,
+  con la autoridad simulada solo en el test):
+  - **Persistencia.** Los 23 PDF dan 23 documentos `COMPLETA` y 22 facturas: 22 `PERSISTIDAS` y una copia
+    `DUPLICADA` por la identidad económica. Todas con el literal «GRUPO COFARES». Hay 15 de mercancía (14 `MIXTA` y
+    1 `MERCANCIA`), con 380 líneas de albarán, y 7 rectificativas de servicio sin albaranes.
+  - **BLOQUEO MEDIDO, para decisión de Pio.** La elegibilidad de la base de datos (`cf_evaluar_elegibilidad_conciliacion`,
+    migraciones 14 y 21) exige que, en una factura `MIXTA`, todos sus movimientos tengan importe. El normalizador
+    genérico de Cofares da 28 de los 36 movimientos de esas facturas solo con base, porque el importe no está impreso.
+    Resultado: **14 de las 15 facturas de mercancía quedan `NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE`** y no llegan
+    a conciliarse, aunque Farmatic tenga todos sus albaranes (probado con 5450054110 y albaranes sintéticos). Solo
+    concilian las 7 rectificativas. No se inventa el importe: hace falta una decisión de Pio.
 - **Pendiente para la autoridad, en un solo commit cuando Pio la dé:**
   - Cofares en `AUTORIDAD_COMPOSITOR_MANUAL`, en `LAYOUTS_CON_PUENTE_CERTIFICADO` y en la tupla automática
     (`cofares-local` 2.2.1);
