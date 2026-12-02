@@ -1,4 +1,5 @@
-"""Bancos del normalizador generico (orden de Pio, 2026-11-30; DISENO del normalizador §6): Cofares 2.2.0, HEFAME 1.3.0,
+"""Bancos del normalizador generico (orden de Pio, 2026-11-30; DISENO del normalizador §6): Cofares 2.2.1 (2.2.0 hasta el
+2026-12-02), HEFAME 1.3.0,
 Suavinex 1.1.0 y Fedefarma 1.3.1 sobre FACTURES PIO, con el contrato 1.2.0 y la literalidad 0.2.2, cada uno con su
 lista cerrada de rechazos; y las 296 lecturas de la IA como testigo independiente. El banco de Alliance (179) no pasa
 por aqui: lo fija test_contrato_banco_alliance, sin cambios. Sin autoridad para ningun lector.
