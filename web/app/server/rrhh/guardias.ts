@@ -26,6 +26,17 @@
  * Los tipos ya previstos dan nombre, código y color: Turno de guardia (G), Localizada (L) y Festivo (F). TA3 no crea
  * filas en eventos_calendario: las horas salen de estas tablas.
  *
+ * TA4-4 (migración 41, en producción):
+ *  - Persona por asignar: en PIO y RITA la persona de guardia (semanal y festiva) puede ser null; OTRA, siempre sin
+ *    persona. Si se envía persona, las mismas reglas de antes. El apoyo del sábado se admite con la guardia por
+ *    asignar; si guardia = apoyo, error (guardias_semana_apoyo_distinto). Sin persona, no computa a nadie.
+ *  - estado PLANIFICADO | CONFIRMADO (por defecto CONFIRMADO; lo creado a mano entra CONFIRMADO y el relleno por
+ *    rotación, PLANIFICADO). Cambiar el estado es un UPDATE de la fila (mismo id), en los dos sentidos; el historial
+ *    lleva el autor.
+ *  - Deshacer por registro: las escrituras admiten `esperado` (id y valores de la fila creada por el paso que se
+ *    deshace): solo se aplican si la fila vigente es esa y sigue igual; si no, MODIFICADO_DESPUES y no se toca nada.
+ *    Editar = anular + crear (id nuevo, también en FIXTURES), así que un registro cambiado después nunca coincide.
+ *
  * Solo sintaxis TypeScript borrable.
  */
 import { esFecha, type FarmaciaRrhh, type Trabajadora } from './contrato.ts';
@@ -54,12 +65,15 @@ export const COLOR_FESTIVA_GUARDIA: Readonly<Record<FarmaciaGuardia, string>> = 
  * festivos.descripcion (1–100) y la guardia de festivo exige un festivo común ese día (migración 34).
  */
 export const NOMBRE_FESTIVO_POR_DEFECTO = 'Festivo';
-/** TA4: «6/1 Reis · Guardia festiva: RITA · Raquel Ferrer» (OTRA: «Otra farmacia»; sin guardia: «sin asignar»). */
-export function textoGuardiaFestiva(f: { fecha: string; nombre: string; guardia: { farmacia: FarmaciaGuardia; persona: { nombre: string } | null } | null }): string {
+/**
+ * TA4: «6/1 Reis · Guardia festiva: RITA · Raquel Ferrer» (OTRA: «Otra farmacia»; sin guardia: «sin asignar»). TA4-4:
+ * sin persona, «RITA · persona por asignar»; planificada, « (planificada)» al final.
+ */
+export function textoGuardiaFestiva(f: { fecha: string; nombre: string; guardia: { farmacia: FarmaciaGuardia; persona: { nombre: string } | null; estado?: EstadoGuardia } | null }): string {
   const dm = `${Number(f.fecha.slice(8))}/${Number(f.fecha.slice(5, 7))}`;
   const g = f.guardia === null ? 'sin asignar'
-    : f.guardia.farmacia === 'OTRA' ? 'Otra farmacia' : `${f.guardia.farmacia}${f.guardia.persona ? ` · ${f.guardia.persona.nombre}` : ''}`;
-  return `${dm} ${f.nombre} · Guardia festiva: ${g}`;
+    : f.guardia.farmacia === 'OTRA' ? 'Otra farmacia' : `${f.guardia.farmacia} · ${f.guardia.persona ? f.guardia.persona.nombre : `persona ${TEXTO_POR_ASIGNAR}`}`;
+  return `${dm} ${f.nombre} · Guardia festiva: ${g}${f.guardia?.estado === 'PLANIFICADO' ? ' (planificada)' : ''}`;
 }
 
 export interface Tramo { desde: string; hasta: string }
@@ -99,14 +113,25 @@ export const TEXTO_AMBITO: Readonly<Record<AmbitoFestivoTa3, string>> = { LOCAL:
 // Tablas (migración 34)
 // ---------------------------------------------------------------------------
 
+/** TA4-4 (migración 41): estado de una guardia (semanal o festiva). */
+export const ESTADOS_GUARDIA = ['PLANIFICADO', 'CONFIRMADO'] as const;
+export type EstadoGuardia = (typeof ESTADOS_GUARDIA)[number];
+export const ESTADO_GUARDIA_POR_DEFECTO: EstadoGuardia = 'CONFIRMADO';
+export const TEXTO_ESTADO_GUARDIA: Readonly<Record<EstadoGuardia, string>> = { PLANIFICADO: 'planificada', CONFIRMADO: 'confirmada' };
+export const esEstadoGuardia = (v: unknown): v is EstadoGuardia => (ESTADOS_GUARDIA as readonly unknown[]).includes(v);
+/** TA4-4: texto de la persona por asignar (PIO/RITA sin persona). */
+export const TEXTO_POR_ASIGNAR = 'por asignar';
+
 export interface GuardiaSemana {
   id: string;
   /** YYYY-MM-DD, siempre lunes. */
   lunes: string;
   farmacia: FarmaciaGuardia;
-  /** null solo en OTRA. */
+  /** null en OTRA; TA4-4: también en PIO/RITA (por asignar). */
   persona_guardia_id: string | null;
   persona_apoyo_sabado_id: string | null;
+  /** TA4-4 (migración 41). */
+  estado: EstadoGuardia;
   anulada: boolean;
 }
 /** Festivo común (festivos con farmacia null); nombre = descripcion. */
@@ -121,10 +146,27 @@ export interface GuardiaFestivo {
   id: string;
   fecha: string;
   farmacia: FarmaciaGuardia;
-  /** null solo en OTRA. */
+  /** null en OTRA; TA4-4: también en PIO/RITA (por asignar). */
   persona_id: string | null;
+  /** TA4-4 (migración 41). */
+  estado: EstadoGuardia;
   anulada: boolean;
 }
+
+/**
+ * TA4-4: deshacer por registro. Lo que dejó el paso que se deshace en esa clave (lunes o fecha): la fila vigente tiene
+ * que ser esa (mismo id) y seguir con esos valores; si no, MODIFICADO_DESPUES (no se deshace).
+ */
+export interface EsperadoSemana { id: string; farmacia: FarmaciaGuardia; persona_guardia_id: string | null; persona_apoyo_sabado_id: string | null; estado: EstadoGuardia }
+export interface EsperadoGuardiaFestivo { id: string; farmacia: FarmaciaGuardia; persona_id: string | null; estado: EstadoGuardia }
+/** Festivo: su id y su guardia (null: sin guardia), que la BD anula con él. */
+export interface EsperadoFestivo { id: string; guardia: EsperadoGuardiaFestivo | null }
+export const coincideSemana = (s: GuardiaSemana | undefined, e: EsperadoSemana) => s !== undefined && s.id === e.id && s.farmacia === e.farmacia
+  && s.persona_guardia_id === e.persona_guardia_id && s.persona_apoyo_sabado_id === e.persona_apoyo_sabado_id && s.estado === e.estado;
+export const coincideGuardiaFestivo = (g: GuardiaFestivo | undefined, e: EsperadoGuardiaFestivo) => g !== undefined && g.id === e.id
+  && g.farmacia === e.farmacia && g.persona_id === e.persona_id && g.estado === e.estado;
+export const coincideFestivo = (f: FestivoTa3 | undefined, g: GuardiaFestivo | undefined, e: EsperadoFestivo) => f !== undefined && f.id === e.id
+  && (e.guardia === null ? g === undefined : coincideGuardiaFestivo(g, e.guardia));
 
 // ---------------------------------------------------------------------------
 // DTO de la API /api/rrhh/guardias y /api/rrhh/festivos
@@ -134,10 +176,15 @@ export interface PersonaGuardia { id: string; nombre: string; farmacia: Farmacia
 export interface SemanaGuardiaVista {
   lunes: string;
   domingo: string;
+  /** TA4-4: id de la fila vigente (deshacer por registro); null = semana sin asignar. */
+  id: string | null;
   /** null = semana sin asignar. */
   farmacia: FarmaciaGuardia | null;
+  /** TA4-4: en PIO/RITA, null = persona por asignar. */
   guardia: PersonaGuardia | null;
   apoyo: PersonaGuardia | null;
+  /** TA4-4: null = semana sin asignar. */
+  estado: EstadoGuardia | null;
   /** Horas fuera de cómputo de la semana (los festivos de fin de semana las sustituyen). */
   horas_guardia: number;
   horas_apoyo: number;
@@ -145,11 +192,13 @@ export interface SemanaGuardiaVista {
   festivos: string[];
 }
 export interface FestivoVista {
+  /** TA4-4: id del festivo (deshacer por registro). */
+  id: string;
   fecha: string;
   nombre: string;
   ambito: AmbitoFestivoTa3;
-  /** null = sin guardia asignada. */
-  guardia: { farmacia: FarmaciaGuardia; persona: PersonaGuardia | null } | null;
+  /** null = sin guardia asignada. TA4-4: id de la fila y estado; en PIO/RITA, persona null = por asignar. */
+  guardia: { id: string; farmacia: FarmaciaGuardia; persona: PersonaGuardia | null; estado: EstadoGuardia } | null;
   /** Guardia de esa semana (para la persona por defecto). */
   semana: { farmacia: FarmaciaGuardia; guardia: PersonaGuardia | null } | null;
 }
@@ -192,7 +241,11 @@ export const LUNES_MAX = lunesDe(FECHA_MAX);
 export const esLunesAdmitido = (f: unknown): f is string => esFecha(f) && diaSemana(f) === 0 && f >= LUNES_MIN && f <= LUNES_MAX;
 export const enAniosGuardia = (f: string) => f >= FECHA_MIN && f <= FECHA_MAX;
 
-export interface DatosGuardiaSemana { lunes: string; farmacia: FarmaciaGuardia; persona_guardia_id: string | null; persona_apoyo_sabado_id: string | null }
+export interface DatosGuardiaSemana {
+  lunes: string; farmacia: FarmaciaGuardia; persona_guardia_id: string | null; persona_apoyo_sabado_id: string | null;
+  /** TA4-4: por defecto CONFIRMADO (lo creado a mano); el relleno por rotación, PLANIFICADO. */
+  estado?: EstadoGuardia;
+}
 
 /** Persona: uuid o null/ausente. */
 function leerPersona(b: Record<string, unknown>, k: string, errores: ErroresGuardia): string | null {
@@ -201,22 +254,73 @@ function leerPersona(b: Record<string, unknown>, k: string, errores: ErroresGuar
   if (typeof v !== 'string' || !UUID.test(v)) { errores[k] = 'Persona no válida'; return null; }
   return v;
 }
+/** TA4-4: estado opcional (por defecto CONFIRMADO). */
+function leerEstado(b: Record<string, unknown>, errores: ErroresGuardia): EstadoGuardia {
+  if (b.estado === undefined) return ESTADO_GUARDIA_POR_DEFECTO;
+  if (!esEstadoGuardia(b.estado)) { errores.estado = 'Estado: planificado o confirmado'; return ESTADO_GUARDIA_POR_DEFECTO; }
+  return b.estado;
+}
+const personaONula = (v: unknown) => v === null || (typeof v === 'string' && UUID.test(v));
+/** TA4-4: precondición de deshacer por registro de una semana (opcional; null = sin precondición). */
+function leerEsperadoSemana(v: unknown, errores: ErroresGuardia): EsperadoSemana | null {
+  if (v === undefined || v === null) return null;
+  const ok = esObjeto(v) && Object.keys(v).length === 5 && typeof v.id === 'string' && UUID.test(v.id) && esFarmaciaGuardia(v.farmacia)
+    && personaONula(v.persona_guardia_id) && personaONula(v.persona_apoyo_sabado_id) && esEstadoGuardia(v.estado);
+  if (!ok) { errores.esperado = 'Precondición no válida'; return null; }
+  return v as unknown as EsperadoSemana;
+}
+function leerEsperadoGuardiaFestivo(v: unknown, errores: ErroresGuardia): EsperadoGuardiaFestivo | null {
+  if (v === undefined || v === null) return null;
+  const ok = esObjeto(v) && Object.keys(v).length === 4 && typeof v.id === 'string' && UUID.test(v.id) && esFarmaciaGuardia(v.farmacia)
+    && personaONula(v.persona_id) && esEstadoGuardia(v.estado);
+  if (!ok) { errores.esperado = 'Precondición no válida'; return null; }
+  return v as unknown as EsperadoGuardiaFestivo;
+}
+function leerEsperadoFestivo(v: unknown, errores: ErroresGuardia): EsperadoFestivo | null {
+  if (v === undefined || v === null) return null;
+  if (!esObjeto(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string' || !UUID.test(v.id) || !('guardia' in v)) { errores.esperado = 'Precondición no válida'; return null; }
+  const guardia = v.guardia === null ? null : leerEsperadoGuardiaFestivo(v.guardia, errores);
+  if (errores.esperado || (v.guardia !== null && guardia === null)) { errores.esperado = 'Precondición no válida'; return null; }
+  return { id: v.id, guardia };
+}
 
-/** Cuerpo de PUT /api/rrhh/guardias/:lunes: { farmacia, persona_guardia_id?, persona_apoyo_sabado_id? }. Falla cerrado. */
-export function validarGuardiaSemana(lunes: unknown, cuerpo: unknown): { ok: true; datos: DatosGuardiaSemana } | { ok: false; errores: ErroresGuardia } {
+/**
+ * Cuerpo de PUT /api/rrhh/guardias/:lunes: { farmacia, persona_guardia_id?, persona_apoyo_sabado_id?, estado?, esperado? }.
+ * TA4-4: en PIO/RITA la persona de guardia es opcional (por asignar). Falla cerrado.
+ */
+export function validarGuardiaSemana(lunes: unknown, cuerpo: unknown): { ok: true; datos: DatosGuardiaSemana; esperado: EsperadoSemana | null } | { ok: false; errores: ErroresGuardia } {
   if (!esObjeto(cuerpo)) return { ok: false, errores: { _: 'Datos no válidos' } };
   const errores: ErroresGuardia = {};
-  for (const k of Object.keys(cuerpo)) if (!['farmacia', 'persona_guardia_id', 'persona_apoyo_sabado_id'].includes(k)) errores[k] = 'Campo no admitido';
+  for (const k of Object.keys(cuerpo)) if (!['farmacia', 'persona_guardia_id', 'persona_apoyo_sabado_id', 'estado', 'esperado'].includes(k)) errores[k] = 'Campo no admitido';
   if (!esLunesAdmitido(lunes)) errores.lunes = 'La semana empieza en lunes, dentro de los años del convenio';
   const farmacia = esFarmaciaGuardia(cuerpo.farmacia) ? cuerpo.farmacia : null;
   if (farmacia === null) errores.farmacia = 'Elige PIO, RITA u OTRA';
   const guardia = leerPersona(cuerpo, 'persona_guardia_id', errores);
   const apoyo = leerPersona(cuerpo, 'persona_apoyo_sabado_id', errores);
+  const estado = leerEstado(cuerpo, errores);
+  const esperado = leerEsperadoSemana(cuerpo.esperado, errores);
   if (farmacia === 'OTRA' && (guardia !== null || apoyo !== null)) errores.farmacia = 'La farmacia ajena (OTRA) no lleva personas';
-  if ((farmacia === 'PIO' || farmacia === 'RITA') && guardia === null && !errores.persona_guardia_id) errores.persona_guardia_id = 'Elige la persona de guardia';
   if (guardia !== null && guardia === apoyo) errores.persona_apoyo_sabado_id = 'El apoyo del sábado tiene que ser otra persona';
   if (Object.keys(errores).length > 0) return { ok: false, errores };
-  return { ok: true, datos: { lunes: lunes as string, farmacia: farmacia as FarmaciaGuardia, persona_guardia_id: guardia, persona_apoyo_sabado_id: apoyo } };
+  return { ok: true, datos: { lunes: lunes as string, farmacia: farmacia as FarmaciaGuardia, persona_guardia_id: guardia, persona_apoyo_sabado_id: apoyo, estado }, esperado };
+}
+
+/** TA4-4: cuerpo de las anulaciones de guardia: { confirmar: true, esperado? } (esperado: deshacer por registro). */
+export function validarAnulacionGuardia(cuerpo: unknown, tipo: 'semana' | 'guardia_festivo' | 'festivo'):
+  { ok: true; esperado: EsperadoSemana | EsperadoGuardiaFestivo | EsperadoFestivo | null } | { ok: false; errores: ErroresGuardia } {
+  if (!esObjeto(cuerpo) || cuerpo.confirmar !== true || Object.keys(cuerpo).some((k) => k !== 'confirmar' && k !== 'esperado')) {
+    return { ok: false, errores: { confirmar: 'Confirma la anulación' } };
+  }
+  const errores: ErroresGuardia = {};
+  const esperado = tipo === 'semana' ? leerEsperadoSemana(cuerpo.esperado, errores)
+    : tipo === 'guardia_festivo' ? leerEsperadoGuardiaFestivo(cuerpo.esperado, errores) : leerEsperadoFestivo(cuerpo.esperado, errores);
+  return Object.keys(errores).length > 0 ? { ok: false, errores } : { ok: true, esperado };
+}
+
+/** TA4-4: cuerpo de PUT …/estado: { estado: PLANIFICADO | CONFIRMADO }. */
+export function validarEstadoGuardia(cuerpo: unknown): { ok: true; estado: EstadoGuardia } | { ok: false; errores: ErroresGuardia } {
+  if (!esObjeto(cuerpo) || Object.keys(cuerpo).length !== 1 || !esEstadoGuardia(cuerpo.estado)) return { ok: false, errores: { estado: 'Estado: planificado o confirmado' } };
+  return { ok: true, estado: cuerpo.estado };
 }
 
 /** Nombre del festivo: una línea (espacios normalizados), 1–60 caracteres, sin caracteres de control ni < >. */
@@ -245,27 +349,33 @@ export function validarFestivo(cuerpo: unknown): { ok: true; fecha: string; nomb
 }
 
 /**
- * Cuerpo de PUT /api/rrhh/festivos/:fecha/guardia: { farmacia, persona_id? }. Sin persona en PIO/RITA = la de guardia
- * de esa semana si es la misma farmacia (la resuelve el almacén).
+ * Cuerpo de PUT /api/rrhh/festivos/:fecha/guardia: { farmacia, persona_id?, estado?, esperado? }. Sin el campo
+ * persona_id en PIO/RITA = la de guardia de esa semana si es la misma farmacia (la resuelve el almacén). TA4-4:
+ * persona_id: null explícito = por asignar.
  */
-export function validarGuardiaFestivo(cuerpo: unknown): { ok: true; farmacia: FarmaciaGuardia; persona_id: string | null } | { ok: false; errores: ErroresGuardia } {
+export function validarGuardiaFestivo(cuerpo: unknown): {
+  ok: true; farmacia: FarmaciaGuardia; persona_id: string | null | undefined; estado: EstadoGuardia; esperado: EsperadoGuardiaFestivo | null;
+} | { ok: false; errores: ErroresGuardia } {
   if (!esObjeto(cuerpo)) return { ok: false, errores: { _: 'Datos no válidos' } };
   const errores: ErroresGuardia = {};
-  for (const k of Object.keys(cuerpo)) if (k !== 'farmacia' && k !== 'persona_id') errores[k] = 'Campo no admitido';
+  for (const k of Object.keys(cuerpo)) if (!['farmacia', 'persona_id', 'estado', 'esperado'].includes(k)) errores[k] = 'Campo no admitido';
   const farmacia = esFarmaciaGuardia(cuerpo.farmacia) ? cuerpo.farmacia : null;
   if (farmacia === null) errores.farmacia = 'Elige PIO, RITA u OTRA';
-  const persona = leerPersona(cuerpo, 'persona_id', errores);
-  if (farmacia === 'OTRA' && persona !== null) errores.farmacia = 'La farmacia ajena (OTRA) no lleva personas';
+  const persona = 'persona_id' in cuerpo ? leerPersona(cuerpo, 'persona_id', errores) : undefined;
+  const estado = leerEstado(cuerpo, errores);
+  const esperado = leerEsperadoGuardiaFestivo(cuerpo.esperado, errores);
+  if (farmacia === 'OTRA' && persona !== null && persona !== undefined) errores.farmacia = 'La farmacia ajena (OTRA) no lleva personas';
   if (Object.keys(errores).length > 0) return { ok: false, errores };
-  return { ok: true, farmacia: farmacia as FarmaciaGuardia, persona_id: persona };
+  return { ok: true, farmacia: farmacia as FarmaciaGuardia, persona_id: farmacia === 'OTRA' ? null : persona, estado, esperado };
 }
 
 // ---------------------------------------------------------------------------
 // Reglas de personas y horas (puras)
 // ---------------------------------------------------------------------------
 
+/** TA4-4: MODIFICADO_DESPUES = deshacer por registro: la fila vigente ya no es la que dejó el paso (no se toca). */
 export type ErrorGuardia = 'PERSONA_NO_VALIDA' | 'APOYO_IGUAL_GUARDIA' | 'OTRA_SIN_PERSONAS' | 'PERSONA_OBLIGATORIA'
-  | 'NO_ES_FESTIVO' | 'FESTIVO_DUPLICADO' | 'SIN_FESTIVO' | 'SIN_GUARDIA';
+  | 'NO_ES_FESTIVO' | 'FESTIVO_DUPLICADO' | 'SIN_FESTIVO' | 'SIN_GUARDIA' | 'MODIFICADO_DESPUES';
 
 export const sabadoDe = (lunes: string) => sumarDias(lunes, 5);
 export const domingoDe = (lunes: string) => sumarDias(lunes, 6);
@@ -275,12 +385,11 @@ export function personaValida(t: Trabajadora | undefined, farmacia: FarmaciaGuar
   return !!t && farmacia !== 'OTRA' && t.farmacia === farmacia && fechas.every((f) => deAltaEl(t, f));
 }
 
-/** Reglas de una guardia semanal sobre las fichas vigentes; null = válida. */
-export function reglasSemana(d: DatosGuardiaSemana, ficha: (id: string) => Trabajadora | undefined): ErrorGuardia | null {
+/** Reglas de una guardia semanal sobre las fichas vigentes; null = válida. TA4-4: la persona de guardia, opcional. */
+export function reglasSemana(d: Omit<DatosGuardiaSemana, 'estado'>, ficha: (id: string) => Trabajadora | undefined): ErrorGuardia | null {
   if (d.farmacia === 'OTRA') return d.persona_guardia_id !== null || d.persona_apoyo_sabado_id !== null ? 'OTRA_SIN_PERSONAS' : null;
-  if (d.persona_guardia_id === null) return 'PERSONA_OBLIGATORIA';
-  if (d.persona_guardia_id === d.persona_apoyo_sabado_id) return 'APOYO_IGUAL_GUARDIA';
-  if (!personaValida(ficha(d.persona_guardia_id), d.farmacia, [sabadoDe(d.lunes), domingoDe(d.lunes)])) return 'PERSONA_NO_VALIDA';
+  if (d.persona_guardia_id !== null && d.persona_guardia_id === d.persona_apoyo_sabado_id) return 'APOYO_IGUAL_GUARDIA';
+  if (d.persona_guardia_id !== null && !personaValida(ficha(d.persona_guardia_id), d.farmacia, [sabadoDe(d.lunes), domingoDe(d.lunes)])) return 'PERSONA_NO_VALIDA';
   if (d.persona_apoyo_sabado_id !== null && !personaValida(ficha(d.persona_apoyo_sabado_id), d.farmacia, [sabadoDe(d.lunes)])) return 'PERSONA_NO_VALIDA';
   return null;
 }
@@ -357,8 +466,8 @@ export interface SemillaGuardias {
 }
 
 /** Semanas de la rotación de ejemplo (puras; check_fixtures las vuelve a comprobar con las reglas). */
-export function semanasDeRotacion(r: SemillaGuardias['rotacion']): Omit<GuardiaSemana, 'id'>[] {
-  const res: Omit<GuardiaSemana, 'id'>[] = [];
+export function semanasDeRotacion(r: SemillaGuardias['rotacion']): Omit<GuardiaSemana, 'id' | 'estado'>[] {
+  const res: Omit<GuardiaSemana, 'id' | 'estado'>[] = [];
   const turnos: Record<FarmaciaGuardia, number> = { PIO: 0, RITA: 0, OTRA: 0 };
   for (let i = 0, l = r.desde; l <= r.hasta; i++, l = sumarDias(l, 7)) {
     const farmacia = r.farmacias[i % r.farmacias.length];
@@ -381,17 +490,26 @@ export type ResultadoFestivo = FestivoVista | ErrorGuardia;
  * TA3-REAL: interfaz común de guardias y festivos. FIXTURES: almacén en memoria (síncrono). REAL: tablas de la
  * migración 34 con cf_trabajadores_web (asíncrono; cada escritura en su transacción con cf.autor).
  */
+/** TA4-4: opciones de la guardia de un festivo: estado (por defecto CONFIRMADO) y precondición de deshacer. */
+export interface OpcionesGuardiaFestivo { estado?: EstadoGuardia; esperado?: EsperadoGuardiaFestivo | null }
+
 export interface GuardiasTa3 {
   vista(desde: string, hasta: string): Quizas<GuardiasDTO>;
-  guardarSemana(d: DatosGuardiaSemana, quien: string): Quizas<ResultadoSemana>;
+  /** TA4-4: `esperado` = deshacer por registro (solo si la vigente es esa fila y sigue igual). */
+  guardarSemana(d: DatosGuardiaSemana, quien: string, esperado?: EsperadoSemana | null): Quizas<ResultadoSemana>;
   crearFestivo(fecha: string, nombre: string, ambito: AmbitoFestivoTa3, quien: string): Quizas<ResultadoFestivo>;
   /** Baja del festivo: lo anula (y su guardia: en REAL la anula la BD). */
-  anularFestivo(fecha: string, quien: string): Quizas<ResultadoFestivo>;
-  guardarGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, persona: string | null, quien: string): Quizas<ResultadoFestivo>;
+  anularFestivo(fecha: string, quien: string, esperado?: EsperadoFestivo | null): Quizas<ResultadoFestivo>;
+  /** persona: id, null (TA4-4: por asignar) o undefined (la de guardia de esa semana si es la misma farmacia). */
+  guardarGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, persona: string | null | undefined, quien: string, o?: OpcionesGuardiaFestivo): Quizas<ResultadoFestivo>;
   /** TA3-4 (goma del calendario): anula la guardia de una semana (PIO, RITA u OTRA); queda sin asignar. */
-  anularSemana(lunes: string, quien: string): Quizas<ResultadoSemana>;
+  anularSemana(lunes: string, quien: string, esperado?: EsperadoSemana | null): Quizas<ResultadoSemana>;
   /** TA3-4 (goma del calendario): anula la guardia de un festivo; el festivo sigue. */
-  anularGuardiaFestivo(fecha: string, quien: string): Quizas<ResultadoFestivo>;
+  anularGuardiaFestivo(fecha: string, quien: string, esperado?: EsperadoGuardiaFestivo | null): Quizas<ResultadoFestivo>;
+  /** TA4-4: cambia el estado de la guardia vigente de la semana (misma fila). */
+  estadoSemana(lunes: string, estado: EstadoGuardia, quien: string): Quizas<ResultadoSemana>;
+  /** TA4-4: cambia el estado de la guardia vigente del festivo (misma fila). */
+  estadoGuardiaFestivo(fecha: string, estado: EstadoGuardia, quien: string): Quizas<ResultadoFestivo>;
   /** TA3-2: fechas de los festivos dados de alta en un año (puente en las vacaciones de la ficha anual). */
   fechasFestivo(anio: number): Quizas<string[]>;
   resumenPersona(tid: string, anio: number): Quizas<ResumenGuardiasPersona>;
@@ -399,12 +517,14 @@ export interface GuardiasTa3 {
 
 export interface AlmacenGuardias extends GuardiasTa3 {
   vista(desde: string, hasta: string): GuardiasDTO;
-  guardarSemana(d: DatosGuardiaSemana): ResultadoSemana;
-  crearFestivo(fecha: string, nombre: string, ambito?: AmbitoFestivoTa3): ResultadoFestivo;
-  anularFestivo(fecha: string): ResultadoFestivo;
-  guardarGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, persona: string | null): ResultadoFestivo;
-  anularSemana(lunes: string): ResultadoSemana;
-  anularGuardiaFestivo(fecha: string): ResultadoFestivo;
+  guardarSemana(d: DatosGuardiaSemana, quien?: string, esperado?: EsperadoSemana | null): ResultadoSemana;
+  crearFestivo(fecha: string, nombre: string, ambito?: AmbitoFestivoTa3, quien?: string): ResultadoFestivo;
+  anularFestivo(fecha: string, quien?: string, esperado?: EsperadoFestivo | null): ResultadoFestivo;
+  guardarGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, persona: string | null | undefined, quien?: string, o?: OpcionesGuardiaFestivo): ResultadoFestivo;
+  anularSemana(lunes: string, quien?: string, esperado?: EsperadoSemana | null): ResultadoSemana;
+  anularGuardiaFestivo(fecha: string, quien?: string, esperado?: EsperadoGuardiaFestivo | null): ResultadoFestivo;
+  estadoSemana(lunes: string, estado: EstadoGuardia, quien?: string): ResultadoSemana;
+  estadoGuardiaFestivo(fecha: string, estado: EstadoGuardia, quien?: string): ResultadoFestivo;
   esFestivo(fecha: string): boolean;
   fechasFestivo(anio: number): string[];
   resumenPersona(tid: string, anio: number): ResumenGuardiasPersona;
@@ -439,8 +559,10 @@ export function vistaSemanaDe(lunes: string, d: DatosGuardias, persona: BuscarPe
   const h = horasSemana(lunes, ix.esFestivo);
   const conGuardia = s !== undefined && s.farmacia !== 'OTRA';
   return {
-    lunes, domingo: domingoDe(lunes), farmacia: s?.farmacia ?? null, guardia: persona(s?.persona_guardia_id ?? null), apoyo: persona(s?.persona_apoyo_sabado_id ?? null),
-    horas_guardia: conGuardia ? h.guardia : 0, horas_apoyo: conGuardia && s.persona_apoyo_sabado_id !== null ? h.apoyo : 0,
+    lunes, domingo: domingoDe(lunes), id: s?.id ?? null, farmacia: s?.farmacia ?? null, guardia: persona(s?.persona_guardia_id ?? null),
+    apoyo: persona(s?.persona_apoyo_sabado_id ?? null), estado: s?.estado ?? null,
+    // TA4-4: sin persona (por asignar) no computa a nadie.
+    horas_guardia: conGuardia && s.persona_guardia_id !== null ? h.guardia : 0, horas_apoyo: conGuardia && s.persona_apoyo_sabado_id !== null ? h.apoyo : 0,
     festivos: [0, 1, 2, 3, 4, 5, 6].map((n) => sumarDias(lunes, n)).filter(ix.esFestivo),
   };
 }
@@ -450,8 +572,8 @@ export function vistaFestivoDe(f: FestivoTa3, d: DatosGuardias, persona: BuscarP
   const g = ix.gf(f.fecha);
   const s = ix.semana(lunesDe(f.fecha));
   return {
-    fecha: f.fecha, nombre: f.nombre, ambito: f.ambito,
-    guardia: g ? { farmacia: g.farmacia, persona: persona(g.persona_id) } : null,
+    id: f.id, fecha: f.fecha, nombre: f.nombre, ambito: f.ambito,
+    guardia: g ? { id: g.id, farmacia: g.farmacia, persona: persona(g.persona_id), estado: g.estado } : null,
     semana: s ? { farmacia: s.farmacia, guardia: persona(s.persona_guardia_id) } : null,
   };
 }
@@ -477,14 +599,17 @@ export function personaPorDefecto(farmacia: FarmaciaGuardia, semana: GuardiaSema
   return semana && semana.farmacia === farmacia && farmacia !== 'OTRA' ? semana.persona_guardia_id : null;
 }
 
-/** Reglas de la guardia de un festivo (como la BD); devuelve la persona resuelta o el error. */
-export function reglasGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, personaId: string | null, o: {
+/**
+ * Reglas de la guardia de un festivo (como la BD); devuelve la persona resuelta o el error. personaId: id; null
+ * (TA4-4: por asignar); undefined (la de guardia de esa semana si es de la misma farmacia; si no hay, por asignar).
+ */
+export function reglasGuardiaFestivo(fecha: string, farmacia: FarmaciaGuardia, personaId: string | null | undefined, o: {
   esFestivoComun: boolean; semana: GuardiaSemana | undefined; ficha: (id: string) => Trabajadora | undefined;
 }): { persona: string | null } | ErrorGuardia {
   if (!o.esFestivoComun) return 'NO_ES_FESTIVO';
-  if (farmacia === 'OTRA') return personaId !== null ? 'OTRA_SIN_PERSONAS' : { persona: null };
-  const pid = personaId ?? personaPorDefecto(farmacia, o.semana);
-  if (pid === null) return 'PERSONA_OBLIGATORIA';
+  if (farmacia === 'OTRA') return personaId !== null && personaId !== undefined ? 'OTRA_SIN_PERSONAS' : { persona: null };
+  const pid = personaId === undefined ? personaPorDefecto(farmacia, o.semana) : personaId;
+  if (pid === null) return { persona: null };
   if (!personaValida(o.ficha(pid), farmacia, [fecha])) return 'PERSONA_NO_VALIDA';
   return { persona: pid };
 }
@@ -503,14 +628,23 @@ export function crearAlmacenGuardias(o: { fichas: () => Trabajadora[]; nuevoId: 
   const vistaSemana = (lunes: string) => vistaSemanaDe(lunes, datosAhora(), persona);
   const vistaFestivo = (f: FestivoTa3) => vistaFestivoDe(f, datosAhora(), persona);
 
+  // TA4-4: editar = anular la vigente + crear otra (id nuevo), como en REAL; cambiar el estado = la misma fila.
+  const anularSemanaFila = (id: string) => { semanas = semanas.map((x) => (x.id === id ? { ...x, anulada: true } : x)); };
+  const anularGfFila = (id: string) => { gfs = gfs.map((x) => (x.id === id ? { ...x, anulada: true } : x)); };
   const almacen: AlmacenGuardias = {
     vista: (desde, hasta) => vistaGuardias(desde, hasta, datosAhora(), persona),
-    guardarSemana(d) {
+    guardarSemana(d, _quien, esperado = null) {
       const e = reglasSemana(d, ficha);
       if (e) return e;
       const previa = semanaDe(d.lunes);
-      const n: GuardiaSemana = { id: previa?.id ?? o.nuevoId(), lunes: d.lunes, farmacia: d.farmacia, persona_guardia_id: d.persona_guardia_id, persona_apoyo_sabado_id: d.persona_apoyo_sabado_id, anulada: false };
-      semanas = previa ? semanas.map((s) => (s.id === previa.id ? n : s)) : [...semanas, n];
+      if (esperado && !coincideSemana(previa, esperado)) return 'MODIFICADO_DESPUES';
+      const estado = d.estado ?? ESTADO_GUARDIA_POR_DEFECTO;
+      const igual = previa && previa.farmacia === d.farmacia && previa.persona_guardia_id === d.persona_guardia_id
+        && previa.persona_apoyo_sabado_id === d.persona_apoyo_sabado_id && previa.estado === estado;
+      if (!igual) {
+        if (previa) anularSemanaFila(previa.id);
+        semanas = [...semanas, { id: o.nuevoId(), lunes: d.lunes, farmacia: d.farmacia, persona_guardia_id: d.persona_guardia_id, persona_apoyo_sabado_id: d.persona_apoyo_sabado_id, estado, anulada: false }];
+      }
       return vistaSemana(d.lunes);
     },
     crearFestivo(fecha, nombre, ambito = AMBITO_POR_DEFECTO) {
@@ -519,36 +653,57 @@ export function crearAlmacenGuardias(o: { fichas: () => Trabajadora[]; nuevoId: 
       festivos = [...festivos, f];
       return vistaFestivo(f);
     },
-    anularFestivo(fecha) {
+    anularFestivo(fecha, _quien, esperado = null) {
       const f = festivoDe(fecha);
       if (!f) return 'SIN_FESTIVO';
       const g = gfDe(fecha);
+      if (esperado && !coincideFestivo(f, g, esperado)) return 'MODIFICADO_DESPUES';
       const vista = vistaFestivo(f);
       festivos = festivos.map((x) => (x.id === f.id ? { ...x, anulado: true } : x));
-      if (g) gfs = gfs.map((x) => (x.id === g.id ? { ...x, anulada: true } : x));
+      if (g) anularGfFila(g.id);
       return vista;
     },
-    guardarGuardiaFestivo(fecha, farmacia, personaId) {
+    guardarGuardiaFestivo(fecha, farmacia, personaId, _quien, op = {}) {
       const f = festivoDe(fecha);
       const r = reglasGuardiaFestivo(fecha, farmacia, personaId, { esFestivoComun: f !== undefined, semana: semanaDe(lunesDe(fecha)), ficha });
       if (typeof r === 'string' || !f) return typeof r === 'string' ? r : 'NO_ES_FESTIVO';
       const previa = gfDe(fecha);
-      const n: GuardiaFestivo = { id: previa?.id ?? o.nuevoId(), fecha, farmacia, persona_id: r.persona, anulada: false };
-      gfs = previa ? gfs.map((g) => (g.id === previa.id ? n : g)) : [...gfs, n];
+      if (op.esperado && !coincideGuardiaFestivo(previa, op.esperado)) return 'MODIFICADO_DESPUES';
+      const estado = op.estado ?? ESTADO_GUARDIA_POR_DEFECTO;
+      if (!(previa && previa.farmacia === farmacia && previa.persona_id === r.persona && previa.estado === estado)) {
+        if (previa) anularGfFila(previa.id);
+        gfs = [...gfs, { id: o.nuevoId(), fecha, farmacia, persona_id: r.persona, estado, anulada: false }];
+      }
       return vistaFestivo(f);
     },
-    anularSemana(lunes) {
+    anularSemana(lunes, _quien, esperado = null) {
       const s = semanaDe(lunes);
       if (!s) return 'SIN_GUARDIA';
-      semanas = semanas.map((x) => (x.id === s.id ? { ...x, anulada: true } : x));
+      if (esperado && !coincideSemana(s, esperado)) return 'MODIFICADO_DESPUES';
+      anularSemanaFila(s.id);
       return vistaSemana(lunes);
     },
-    anularGuardiaFestivo(fecha) {
+    anularGuardiaFestivo(fecha, _quien, esperado = null) {
       const f = festivoDe(fecha);
       const g = gfDe(fecha);
       if (!f) return 'SIN_FESTIVO';
       if (!g) return 'SIN_GUARDIA';
-      gfs = gfs.map((x) => (x.id === g.id ? { ...x, anulada: true } : x));
+      if (esperado && !coincideGuardiaFestivo(g, esperado)) return 'MODIFICADO_DESPUES';
+      anularGfFila(g.id);
+      return vistaFestivo(f);
+    },
+    estadoSemana(lunes, estado) {
+      const s = semanaDe(lunes);
+      if (!s) return 'SIN_GUARDIA';
+      semanas = semanas.map((x) => (x.id === s.id ? { ...x, estado } : x));
+      return vistaSemana(lunes);
+    },
+    estadoGuardiaFestivo(fecha, estado) {
+      const f = festivoDe(fecha);
+      const g = gfDe(fecha);
+      if (!f) return 'SIN_FESTIVO';
+      if (!g) return 'SIN_GUARDIA';
+      gfs = gfs.map((x) => (x.id === g.id ? { ...x, estado } : x));
       return vistaFestivo(f);
     },
     esFestivo,
@@ -569,7 +724,8 @@ export function crearAlmacenGuardias(o: { fichas: () => Trabajadora[]; nuevoId: 
       const r = almacen.crearFestivo(f.fecha, n.nombre);
       if (typeof r === 'string') throw new Error(`SEMILLA_GUARDIAS: festivo ${f.fecha}: ${r}`);
       if (f.guardia) {
-        const g = almacen.guardarGuardiaFestivo(f.fecha, f.guardia.farmacia, f.guardia.persona);
+        // Persona null en la semilla = la de guardia de esa semana (si es de la misma farmacia).
+        const g = almacen.guardarGuardiaFestivo(f.fecha, f.guardia.farmacia, f.guardia.persona ?? undefined);
         if (typeof g === 'string') throw new Error(`SEMILLA_GUARDIAS: guardia del festivo ${f.fecha}: ${g}`);
       }
     }

@@ -86,6 +86,26 @@ button.cal-col-festivo { border: 0; background: var(--superficie); border-radius
 .gu-banda.activa:hover { filter: brightness(1.08); }
 .gu-banda.activa:focus-visible { outline: 2px solid var(--primario); outline-offset: 1px; }
 
+/* TA4-4: estado de la guardia. Planificada = tono claro con borde discontinuo del color de la farmacia (texto oscuro);
+   confirmada = sólida (lo de siempre). Persona por asignar: la farmacia sola en la cabecera del día («PIO ?»). */
+.gu-chip.planificado, .gu-banda.planificado, .gu-marca.planificado, .gu-festiva.planificado, .cal-dia-festivo.planificado, .gu-col-asignar.planificado {
+  background: color-mix(in srgb, var(--g) 30%, #ffffff); color: #18211e; box-shadow: inset 0 0 0 1px var(--g); outline: 1px dashed var(--g); outline-offset: -1px;
+}
+.gu-marca.a.planificado { background: #ffffff; color: var(--g); }
+.gu-franja.planificado { opacity: 0.35; background: repeating-linear-gradient(90deg, var(--g) 0 6px, transparent 6px 10px); }
+.gu-col-asignar {
+  display: inline-block; margin-top: 1px; padding: 1px 4px; border: 0; border-radius: 3px; background: var(--g); color: var(--gt);
+  font: inherit; font-size: 9.5px; font-weight: 800; letter-spacing: 0.03em; line-height: 1.2;
+}
+.gu-col-asignar.goma { pointer-events: auto; cursor: pointer; outline: 1.5px dashed var(--rojo); outline-offset: 1px; }
+.gu-estado-boton {
+  border: 1px solid var(--borde); background: var(--superficie); border-radius: 6px; padding: 1px 8px; font: inherit; font-size: 12px; font-weight: 700;
+  color: var(--azul-texto, #1f4f8a); cursor: pointer;
+}
+.gu-estado-boton:hover { background: var(--primario-fondo); }
+.cal-pendiente ul { margin: 4px 0 8px; padding-left: 20px; }
+.rl-solo-semanas { margin-left: 22px; }
+
 /* Pestaña */
 .gu { display: flex; flex-direction: column; gap: 12px; }
 .gu-solo-consulta {

@@ -15,6 +15,9 @@
  *  - 23505 por índice: guardias_semana_lunes_unico, guardias_festivo_fecha_unico, festivos_unico.
  *  - 23503 en las tablas de guardias: persona de otra farmacia (FK (persona, farmacia)).
  *  - 42501 por RLS («row-level security»): mensaje propio, distinto del permiso denegado.
+ * TA4-4 (migración 41): guardias_semana_apoyo_distinto (apoyo = guardia) con su mensaje propio; los checks
+ *  guardias_semana_estado, guardias_festivo_estado, guardias_semana_otra_sin_personas y
+ *  guardias_festivo_otra_sin_persona, en GUARDIA_SEMANA_REGLA / GUARDIA_FESTIVO_REGLA.
  * El nombre de la restricción sale de `constraint` (pg) o, si no viene, del texto del error; nunca se muestra.
  *
  * Solo sintaxis TypeScript borrable.
@@ -48,8 +51,10 @@ export const MENSAJES_BD = {
   // TA3-REAL (migración 34)
   PERSONA_NO_VALIDA: { http: 409, mensaje: `Esa persona no es de esa farmacia o no está de alta ese día. ${NADA}` },
   NO_ES_FESTIVO: { http: 409, mensaje: `Ese día no es un festivo común de las dos farmacias. ${NADA}` },
-  GUARDIA_SEMANA_REGLA: { http: 400, mensaje: `La guardia semanal no cumple las reglas: la semana empieza en lunes; PIO y RITA llevan persona de guardia, OTRA ninguna; el apoyo del sábado es opcional y otra persona. ${NADA}` },
-  GUARDIA_FESTIVO_REGLA: { http: 400, mensaje: `La guardia del festivo no cumple las reglas: PIO y RITA llevan persona; OTRA, ninguna. ${NADA}` },
+  GUARDIA_SEMANA_REGLA: { http: 400, mensaje: `La guardia semanal no cumple las reglas: la semana empieza en lunes; OTRA no lleva personas; el estado es planificado o confirmado. ${NADA}` },
+  GUARDIA_FESTIVO_REGLA: { http: 400, mensaje: `La guardia del festivo no cumple las reglas: OTRA no lleva persona; el estado es planificado o confirmado. ${NADA}` },
+  // TA4-4 (migración 41): guardias_semana_apoyo_distinto.
+  GUARDIA_APOYO_DISTINTO: { http: 400, mensaje: `El apoyo del sábado tiene que ser otra persona, distinta de la de guardia. ${NADA}` },
   FESTIVO_REGLA: { http: 400, mensaje: `El festivo no cumple las reglas: nombre de 1 a 100 caracteres y ámbito nacional, autonómico o local. ${NADA}` },
   GUARDIA_SEMANA_DUPLICADA: { http: 409, mensaje: `Esa semana ya tiene guardia (otro cambio se ha guardado antes). Actualiza y vuelve a intentarlo. ${NADA}` },
   GUARDIA_FESTIVO_DUPLICADA: { http: 409, mensaje: `Ese festivo ya tiene guardia (otro cambio se ha guardado antes). Actualiza y vuelve a intentarlo. ${NADA}` },
@@ -79,6 +84,10 @@ function restriccion(e: unknown, msg: string): string {
 
 /** TA3-REAL: errores de las tablas de guardias y festivos (null si no es de ellas). */
 function errorTa3(code: string, msg: string, nombre: string): ErrorRrhhBd | null {
+  // TA4-4 (migración 41): apoyo igual a la guardia, por la restricción (check) o por un trigger que la cite.
+  if ((code === '23514' || code === 'P0001') && (nombre.startsWith('guardias_semana_apoyo_distinto') || msg.startsWith('guardias_semana_apoyo_distinto'))) {
+    return errorBd('GUARDIA_APOYO_DISTINTO');
+  }
   if (code === 'P0001') {
     const [k, , fecha] = msg.split(':');
     if (k === 'PERSONA_NO_VALIDA' || k === 'NO_ES_FESTIVO') {

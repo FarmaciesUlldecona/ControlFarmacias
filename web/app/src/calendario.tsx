@@ -36,13 +36,14 @@ import {
   type TrazaEvento,
 } from '../server/rrhh/eventos.ts';
 import {
-  AMBITOS_FESTIVO, AMBITO_POR_DEFECTO, LARGO_NOMBRE_FESTIVO, NOMBRE_FESTIVO_POR_DEFECTO, TEXTO_AMBITO, TEXTO_FARMACIA_GUARDIA, textoGuardiaFestiva,
-  type AmbitoFestivoTa3, type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type SemanaGuardiaVista,
+  AMBITOS_FESTIVO, AMBITO_POR_DEFECTO, LARGO_NOMBRE_FESTIVO, NOMBRE_FESTIVO_POR_DEFECTO, TEXTO_AMBITO, TEXTO_FARMACIA_GUARDIA, TEXTO_POR_ASIGNAR, textoGuardiaFestiva,
+  type AmbitoFestivoTa3, type EstadoGuardia, type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type SemanaGuardiaVista,
 } from '../server/rrhh/guardias.ts';
 import {
-  candidatasFestiva, candidatasSemana, contextoGuardias, esAviso, marcasGuardia, peticionGuardia, planApoyo, planFestivo, planGomaApoyo, planGomaFestivo,
-  planGomaGuardiaFestivo, planGomaSemana, planGuardia, planGuardiaFestiva, planOtra, planSemanaElegida,
-  type ContextoGuardias, type MarcaGuardia, type OpGuardia, type PlanGuardia, type ResultadoPlan,
+  candidatasFestiva, candidatasSemana, contextoGuardias, esAviso, inversaConRegistro, marcasGuardia, peticionGuardia, planApoyo, planConfirmarAnio,
+  planEstadoFestivo, planEstadoSemana, planFestivo, planGomaApoyo, planGomaFestivo, planGomaGuardiaFestivo, planGomaSemana, planGuardia,
+  planGuardiaFestiva, planOtra, planSemanaElegida, reanclarEsperados, textoClaveOp, textoCreado,
+  type ContextoGuardias, type MarcaGuardia, type OpGuardia, type PlanGuardia, type PorAsignar, type RespuestaOp, type ResultadoPlan,
 } from '../server/rrhh/herramientas_guardia.ts';
 import { planRellenoGuardias } from '../server/rrhh/relleno_guardias.ts';
 import { ErrorApi, enviar, useApiRecargable } from './api.ts';
@@ -167,10 +168,16 @@ const HERRAMIENTAS_GUARDIA: readonly { k: HerramientaGuardia; cod: string; texto
   { k: 'festiva', cod: 'GF', texto: 'Guardia festiva', ayuda: 'Clic en un día (cabecera, persona o día del año): farmacia, persona y nombre del festivo de esa guardia' },
 ];
 const esHerramientaGuardia = (h: Herramienta): h is { k: HerramientaGuardia } => HERRAMIENTAS_GUARDIA.some((x) => x.k === h.k);
-/** Pila de deshacer de la sesión: cambios de eventos (los deshace el servidor) y de guardias (pasos inversos). */
-type PasoPila = { k: 'eventos' } | { k: 'guardia'; texto: string; inversa: OpGuardia[] }
+/**
+ * Pila de deshacer de la sesión: cambios de eventos (los deshace el servidor) y de guardias (pasos inversos). TA4-4: un
+ * paso solo sale de la pila cuando su deshacer termina bien; `hechos` = pasos inversos ya aplicados (al reintentar se
+ * sigue desde ahí) y, en el relleno, `jornada_deshecha`.
+ */
+type PasoPila = { k: 'eventos' } | { k: 'guardia'; texto: string; inversa: OpGuardia[]; hechos?: number }
   /** TA4-2: «Rellenar año completo» con guardias por rotación: un solo paso (jornada del servidor + guardias). */
-  | { k: 'relleno'; texto: string; inversa: OpGuardia[]; cambio: string | null };
+  | { k: 'relleno'; texto: string; inversa: OpGuardia[]; cambio: string | null; hechos?: number; jornada_deshecha?: boolean };
+/** TA4-4: vuelta atrás automática que no ha terminado: lo que ha quedado y los pasos que faltan («Reintentar anulación»). */
+interface Pendiente { texto: string; creado: string[]; quedan: OpGuardia[] }
 const CLAVE_PILA = 'cf.rrhh.calendario.pila.v1';
 /** Pila guardada en esta pestaña; cualquier cosa rara se descarta (falla cerrado: pila vacía). */
 function leerPila(): PasoPila[] {
@@ -200,12 +207,30 @@ const ERRORES: Readonly<Record<string, string>> = {
   EVENTO_NO_ENCONTRADO: 'Esa franja ya no tiene evento: no se ha cambiado nada.',
   EVENTO_CONFIRMADO: 'Esa franja está confirmada: quita antes la confirmación para cambiar sus horas o su nota.',
   NADA_QUE_DESHACER: 'No queda ningún cambio por deshacer.',
+  MODIFICADO_DESPUES: 'Ese registro se ha cambiado después: no se deshace.',
   NO_ES_EL_ULTIMO: 'Hay un cambio más reciente: recarga y vuelve a deshacer.',
   ESTADO_CAMBIADO: 'Los días de ese cambio ya no están como los dejó: no se ha deshecho nada.',
   DATOS_NO_VALIDOS: 'Datos no válidos: no se ha cambiado nada.',
   EVENTO_FUERA_DEL_ALTA: 'Ese día está fuera del alta o la baja de la persona: no se ha cambiado nada.',
 };
-const enviarOp = (op: OpGuardia) => { const p = peticionGuardia(op); return enviar(p.ruta, p.metodo, p.cuerpo); };
+const enviarOp = (op: OpGuardia) => { const p = peticionGuardia(op); return enviar<RespuestaOp>(p.ruta, p.metodo, p.cuerpo); };
+/**
+ * TA4-4: aplica pasos inversos en orden. Uno que choca con MODIFICADO_DESPUES (el registro cambió después) no se toca y se
+ * lista; cualquier otro error para: `hechos` = pasos tratados antes del error (para reintentar desde ahí).
+ */
+async function aplicarInversa(ops: readonly OpGuardia[]): Promise<{ hechos: number; modificados: OpGuardia[]; aplicados: { op: OpGuardia; respuesta: RespuestaOp }[]; error: unknown | null }> {
+  const modificados: OpGuardia[] = [];
+  const aplicados: { op: OpGuardia; respuesta: RespuestaOp }[] = [];
+  for (let i = 0; i < ops.length; i++) {
+    try { aplicados.push({ op: ops[i], respuesta: await enviarOp(ops[i]) }); } catch (e) {
+      if (e instanceof ErrorApi && e.codigo === 'MODIFICADO_DESPUES') { modificados.push(ops[i]); continue; }
+      return { hechos: i, modificados, aplicados, error: e };
+    }
+  }
+  return { hechos: ops.length, modificados, aplicados, error: null };
+}
+const textoNoDeshecho = (ms: readonly OpGuardia[]) => (ms.length === 0 ? ''
+  : ` No deshecho (modificado después): ${[...new Set(ms.map(textoClaveOp))].join('; ')}.`);
 function textoError(e: unknown): string {
   if (!(e instanceof ErrorApi)) return 'No se ha podido guardar.';
   if (e.codigo === 'DATOS_NO_VALIDOS' && e.errores.nota) return `${e.errores.nota}: no se ha cambiado nada.`;
@@ -299,21 +324,86 @@ function Calendario() {
 
   // --- TA3-4: herramientas de guardia ---------------------------------------------------------------------------------
   const ctx: ContextoGuardias = contextoGuardias(guardias, datos?.trabajadoras ?? []);
-  /** Guarda un plan (ya confirmado) y lo apila para deshacer; los errores de regla o de la BD, con su mensaje llano. */
+  // TA4-4: vuelta atrás automática que no ha terminado (aviso con lo creado y «Reintentar anulación»).
+  const [pendiente, setPendiente] = useState<Pendiente | null>(null);
+  /**
+   * TA4-4: un plan ha fallado a medias: se vuelve atrás con los pasos inversos (deshacer por registro). Si la vuelta
+   * atrás tampoco termina, aviso explícito con lo que ha quedado creado y los pasos que faltan.
+   */
+  const volverAtras = async (texto: string, hechas: { ops: OpGuardia[]; inversa: OpGuardia[] }[], error: unknown) => {
+    const inversa = hechas.flatMap((h) => h.inversa);
+    const r = await aplicarInversa(inversa);
+    if (r.error === null) {
+      setAviso({ ok: false, texto: `${textoError(error)} No ha quedado nada a medias.${textoNoDeshecho(r.modificados)}` });
+      return;
+    }
+    // Lo que queda: las operaciones hechas cuyos pasos inversos no se han aplicado (de la última hecha hacia atrás).
+    let n = 0;
+    const creado: string[] = [];
+    for (const h of hechas) {
+      if (n + h.inversa.length > r.hechos) for (const op of h.ops) { const t = textoCreado(op, ctx); if (t) creado.push(t); }
+      n += h.inversa.length;
+    }
+    setPendiente({ texto: `«${texto}» ha fallado (${textoError(error)}) y la vuelta atrás no ha terminado (${textoError(r.error)}).`, creado, quedan: inversa.slice(r.hechos) });
+    setAviso(null);
+  };
+  const reintentarAnulacion = () => {
+    const p = pendiente;
+    if (!p) return;
+    ejecutar(async () => {
+      const r = await aplicarInversa(p.quedan);
+      if (r.error === null) {
+        setPendiente(null);
+        setAviso({ ok: true, texto: `Anulado lo que había quedado de ${p.texto.split('»')[0]}».${textoNoDeshecho(r.modificados)}` });
+      } else {
+        setPendiente({ ...p, quedan: p.quedan.slice(r.hechos), texto: `${p.texto.split(' Reintento:')[0]} Reintento: ${textoError(r.error)}` });
+      }
+      lecturaGuardias.recargar();
+    });
+  };
+  /**
+   * Guarda un plan (ya confirmado) y lo apila para deshacer; los errores de regla o de la BD, con su mensaje llano.
+   * TA4-4: los pasos inversos llevan la precondición de la fila creada (deshacer por registro).
+   */
   const guardarPlan = (p: PlanGuardia) => ejecutar(async () => {
     // TA4: pasos previos (crear o renombrar el festivo) y después la operación; si algo falla tras los previos, se
     // vuelve a como estaba con los pasos inversos (nada a medias).
-    let hechas = 0;
+    const ops = [...(p.previas ?? []), p.op];
+    const resp: RespuestaOp[] = [];
     try {
-      for (const op of [...(p.previas ?? []), p.op]) { await enviarOp(op); hechas += 1; }
-      apilar({ k: 'guardia', texto: p.texto, inversa: p.inversa });
+      for (const op of ops) resp.push(await enviarOp(op));
+      apilar({ k: 'guardia', texto: p.texto, inversa: inversaConRegistro(ops, resp, p.inversa) });
       setAviso({ ok: true, texto: `${p.texto}.` });
     } catch (e) {
-      if (hechas > 0) { for (const op of p.inversa) { try { await enviarOp(op); } catch { /* sigue: se informa del error original */ } } }
-      setAviso({ ok: false, texto: textoError(e) });
+      if (resp.length > 0) await volverAtras(p.texto, [{ ops: ops.slice(0, resp.length), inversa: inversaConRegistro(ops.slice(0, resp.length), resp, p.inversa) }], e);
+      else setAviso({ ok: false, texto: textoError(e) });
     }
     lecturaGuardias.recargar();
   });
+  /** TA4-4: pasos con su inverso (relleno por rotación, confirmar el año), en orden; un solo paso de deshacer. */
+  const guardarPasos = (texto: string, pasos: readonly { op: OpGuardia; inversa: OpGuardia }[], despues?: () => Promise<Aviso>) => ejecutar(async () => {
+    const resp: RespuestaOp[] = [];
+    const hechos: { ops: OpGuardia[]; inversa: OpGuardia[] }[] = [];
+    try {
+      for (const p of pasos) {
+        resp.push(await enviarOp(p.op));
+        hechos.unshift({ ops: [p.op], inversa: inversaConRegistro([p.op], [resp[resp.length - 1]], [p.inversa]) });
+      }
+    } catch (e) {
+      if (hechos.length > 0) await volverAtras(texto, hechos, e);
+      else setAviso({ ok: false, texto: `No se ha cambiado nada: ${textoError(e)}` });
+      lecturaGuardias.recargar();
+      return;
+    }
+    const extra = despues ? await despues() : null;
+    apilar({ k: 'relleno', texto, inversa: hechos.flatMap((h) => h.inversa), cambio: cambioRelleno.current });
+    cambioRelleno.current = null;
+    setAviso({ ok: extra?.ok ?? true, texto: `${texto}.${extra ? ` ${extra.texto}` : ''}` });
+    recargar();
+    lecturaGuardias.recargar();
+  });
+  /** Cambio de la jornada del relleno (para el paso de deshacer), lo deja `despues`. */
+  const cambioRelleno = useRef<string | null>(null);
   const ejecutarPlan = (r: ResultadoPlan) => {
     setDialogo(null);
     if (esAviso(r)) { setAviso({ ok: false, texto: r.aviso }); return; }
@@ -350,36 +440,59 @@ function Calendario() {
   const cima = pila.length > 0 ? pila[pila.length - 1] : null;
   const deshacible = cima?.k === 'guardia' || cima?.k === 'relleno' || ultimo !== null;
   const textoDeshacer = cima?.k === 'guardia' || cima?.k === 'relleno' ? cima.texto : ultimo ? describirCambio(ultimo) : null;
+  /** TA4-4: quita de la pila ese paso (si sigue arriba) o lo sustituye por su versión con el progreso. */
+  const quitarDeLaPila = (p: PasoPila) => setPila((x) => (x[x.length - 1] === p ? x.slice(0, -1) : x));
+  const progresoEnLaPila = (p: PasoPila, n: PasoPila) => setPila((x) => (x[x.length - 1] === p ? [...x.slice(0, -1), n] : x));
+  /** TA4-4: lo restaurado al deshacer tiene id nuevo: los pasos de debajo esperan ese id si los valores coinciden. */
+  const reanclarPila = (top: PasoPila, aplicados: { op: OpGuardia; respuesta: RespuestaOp }[]) => {
+    if (aplicados.length === 0) return;
+    setPila((x) => x.map((p) => (p === top || p.k === 'eventos' ? p : { ...p, inversa: reanclarEsperados(p.inversa, aplicados) })));
+  };
+  /**
+   * TA4-4 (deshacer robusto): el paso solo sale de la pila cuando su deshacer termina bien. Si falla, se queda (con lo ya
+   * deshecho apuntado) y se puede reintentar. Lo que se cambió después no se deshace: se lista.
+   */
   const deshacer = () => {
     const top = pilaRef.current.length > 0 ? pilaRef.current[pilaRef.current.length - 1] : null;
-    if (top?.k === 'guardia') {
-      setPila((x) => x.slice(0, -1));
+    if (top?.k === 'guardia' || top?.k === 'relleno') {
       ejecutar(async () => {
-        try {
-          for (const op of top.inversa) await enviarOp(op);
-          setAviso({ ok: true, texto: `Deshecho «${top.texto}».` });
-        } catch (e) { setAviso({ ok: false, texto: `No se ha podido deshacer «${top.texto}»: ${textoError(e)}` }); }
+        let jornadaDeshecha = top.k === 'relleno' ? top.jornada_deshecha === true : true;
+        // TA4-2: primero la jornada (cambio del servidor), después las guardias (anular lo creado).
+        if (top.k === 'relleno' && top.cambio !== null && !jornadaDeshecha) {
+          try {
+            await enviar('/api/rrhh/eventos/deshacer', 'POST', { cambio_id: top.cambio });
+            jornadaDeshecha = true;
+          } catch (e) {
+            setAviso({ ok: false, texto: `No se ha podido deshacer «${top.texto}»: ${textoError(e)} Sigue en Deshacer: puedes volver a intentarlo.` });
+            recargar();
+            return;
+          }
+        }
+        const desde = top.hechos ?? 0;
+        const r = await aplicarInversa(top.inversa.slice(desde));
+        reanclarPila(top, r.aplicados);
+        if (r.error !== null) {
+          progresoEnLaPila(top, { ...top, hechos: desde + r.hechos, ...(top.k === 'relleno' ? { jornada_deshecha: jornadaDeshecha } : {}) });
+          setAviso({ ok: false, texto: `No se ha podido deshacer «${top.texto}»: ${textoError(r.error)} Sigue en Deshacer: puedes volver a intentarlo.${textoNoDeshecho(r.modificados)}` });
+        } else {
+          quitarDeLaPila(top);
+          setAviso({ ok: true, texto: `Deshecho «${top.texto}».${textoNoDeshecho(r.modificados)}` });
+        }
+        if (top.k === 'relleno') recargar();
         lecturaGuardias.recargar();
       });
       return;
     }
-    if (top?.k === 'relleno') {
-      // TA4-2: primero la jornada (cambio del servidor), después las guardias (anular lo creado).
-      setPila((x) => x.slice(0, -1));
-      ejecutar(async () => {
-        try {
-          if (top.cambio !== null) await enviar('/api/rrhh/eventos/deshacer', 'POST', { cambio_id: top.cambio });
-          for (const op of top.inversa) await enviarOp(op);
-          setAviso({ ok: true, texto: `Deshecho «${top.texto}».` });
-        } catch (e) { setAviso({ ok: false, texto: `No se ha podido deshacer «${top.texto}»: ${textoError(e)}` }); }
-        recargar();
-        lecturaGuardias.recargar();
-      });
-      return;
-    }
-    if (top?.k === 'eventos') setPila((x) => x.slice(0, -1));
     if (!ultimo) return;
-    escribir('/api/rrhh/eventos/deshacer', { cambio_id: ultimo.id });
+    const ultimoId = ultimo.id;
+    ejecutar(async () => {
+      try {
+        const r = await enviar<ResultadoCambioDTO>('/api/rrhh/eventos/deshacer', 'POST', { cambio_id: ultimoId });
+        setAviso(textoResultado(r, festivos));
+        if (top?.k === 'eventos') quitarDeLaPila(top);
+      } catch (e) { setAviso({ ok: false, texto: `${textoError(e)} Sigue en Deshacer: puedes volver a intentarlo.` }); }
+      recargar();
+    });
   };
 
   // Ctrl+Z / Cmd+Z deshace el último cambio (fuera de los campos de texto).
@@ -427,42 +540,37 @@ function Calendario() {
   const anioVacio = anual && datos !== null && idsAnio.length > 0 && !(datos.eventos.some((e) => idsAnio.includes(e.trabajadora_id)));
   // TA4-2: en la vista Año, el mismo botón también propone las guardias del año por rotación (vista previa y Confirmar).
   const conRelleno = vista === 'anio' && conGuardias && guardias !== null;
+  // TA4-4: «Solo semanas» (sin festivos ni guardias festivas).
+  const [soloSemanas, setSoloSemanas] = useState(false);
   const datosRelleno = useDatosRelleno(confirmarAnio && conRelleno, Number(anioSel));
   const planRelleno = conRelleno && guardias && datosRelleno?.estado === 'ok'
-    ? planRellenoGuardias({ anio: Number(anioSel), previo: datosRelleno.datos.previo, actual: guardias, fichas: datosRelleno.datos.fichas }) : null;
+    ? planRellenoGuardias({ anio: Number(anioSel), previo: datosRelleno.datos.previo, actual: guardias, fichas: datosRelleno.datos.fichas, soloSemanas }) : null;
   const jornadaSi = !conRelleno || incluirJornada;
   const guardiasSi = conRelleno && incluirGuardias && planRelleno !== null && planRelleno.pasos.length > 0;
   const rellenarAnio = () => {
     setConfirmarAnio(false);
     const cuerpo = { accion: 'RELLENAR', trabajadora_ids: idsAnio, desde: dq, hasta: hq };
     if (!guardiasSi || !planRelleno) { if (jornadaSi) cambioEventos(cuerpo); return; }
-    const plan = planRelleno;
-    ejecutar(async () => {
-      // Guardias primero, en orden; si una falla, se anula lo ya creado (nada a medias) y no se rellena la jornada.
-      const hechas: OpGuardia[] = [];
+    // Guardias primero, en orden; si una falla, se anula lo ya creado (nada a medias; TA4-4: si eso también falla, aviso
+    // con lo que ha quedado y «Reintentar anulación») y no se rellena la jornada.
+    guardarPasos(planRelleno.texto, planRelleno.pasos, async () => {
+      if (!jornadaSi || idsAnio.length === 0) return null;
       try {
-        for (const p of plan.pasos) { await enviarOp(p.op); hechas.unshift(p.inversa); }
-      } catch (e) {
-        for (const op of hechas) { try { await enviarOp(op); } catch { /* sigue: se informa del error original */ } }
-        setAviso({ ok: false, texto: `No se ha rellenado nada: ${textoError(e)}` });
-        lecturaGuardias.recargar();
-        return;
-      }
-      let cambio: string | null = null;
-      let jornada: Aviso = null;
-      if (jornadaSi && idsAnio.length > 0) {
-        try {
-          const r = await enviar<ResultadoCambioDTO>('/api/rrhh/eventos', 'POST', cuerpo);
-          cambio = r.cambio?.id ?? null;
-          jornada = textoResultado(r, festivos);
-        } catch (e) { jornada = { ok: false, texto: `La jornada habitual no se ha rellenado: ${textoError(e)}` }; }
-      }
-      apilar({ k: 'relleno', texto: plan.texto, inversa: hechas, cambio });
-      setAviso({ ok: jornada?.ok ?? true, texto: `${plan.texto}.${jornada ? ` ${jornada.texto}` : ''}` });
-      recargar();
-      lecturaGuardias.recargar();
+        const r = await enviar<ResultadoCambioDTO>('/api/rrhh/eventos', 'POST', cuerpo);
+        cambioRelleno.current = r.cambio?.id ?? null;
+        return textoResultado(r, festivos);
+      } catch (e) { return { ok: false, texto: `La jornada habitual no se ha rellenado: ${textoError(e)}` }; }
     });
   };
+  // TA4-4: «Confirmar todo el año» (vista Año): las guardias planificadas del año pasan a confirmadas, con vista previa.
+  const [confirmarGuardias, setConfirmarGuardias] = useState(false);
+  const planConfirmar = vista === 'anio' && guardias ? planConfirmarAnio(guardias, Number(anioSel)) : null;
+  const confirmarGuardiasAnio = () => {
+    setConfirmarGuardias(false);
+    if (planConfirmar && planConfirmar.pasos.length > 0) guardarPasos(planConfirmar.texto, planConfirmar.pasos);
+  };
+  const estadoSemana = (lunes: string, estado: EstadoGuardia) => ejecutarPlan(planEstadoSemana(ctx, lunes, estado));
+  const estadoFestivo = (fecha: string, estado: EstadoGuardia) => ejecutarPlan(planEstadoFestivo(ctx, fecha, estado));
 
   return (
     <div className="cal" data-calendario data-vista={vista} style={varsColoresGuardia(coloresGuardia)}>
@@ -525,6 +633,14 @@ function Calendario() {
           <button type="button" className="boton-secundario" disabled={idsAnio.length === 0} data-accion="rellenar-anio"
             aria-expanded={confirmarAnio} onClick={() => setConfirmarAnio(true)}>Rellenar año completo</button>
         )}
+        {/* TA4-4: confirmar las guardias planificadas del año (vista previa antes). */}
+        {vista === 'anio' && conGuardias && (
+          <button type="button" className="boton-secundario" data-accion="confirmar-guardias-anio" aria-expanded={confirmarGuardias}
+            disabled={!planConfirmar || planConfirmar.pasos.length === 0} onClick={() => setConfirmarGuardias(true)}
+            title={planConfirmar && planConfirmar.pasos.length > 0 ? 'Pasar a confirmadas las guardias planificadas del año' : 'No hay guardias planificadas este año'}>
+            Confirmar todo el año
+          </button>
+        )}
         {/* TA4: vista de impresión del año (A4 vertical), con el filtro de farmacia y los colores elegidos. */}
         {vista === 'anio' && (
           <a className="boton-secundario" href={`/trabajadores/guardias/imprimir?anio=${anioSel}${farmacia === 'AMBAS' ? '' : `&farmacia=${farmacia}`}`}
@@ -555,6 +671,11 @@ function Calendario() {
               <label><input type="checkbox" checked={incluirJornada} onChange={(e) => setIncluirJornada(e.target.checked)} data-relleno-incluir="jornada" /> Jornada habitual</label>
               <label><input type="checkbox" checked={incluirGuardias} onChange={(e) => setIncluirGuardias(e.target.checked)} data-relleno-incluir="guardias" />
                 {' '}Guardias por rotación (OTRA → PIO → RITA): semanas, festivos y guardias festivas que falten</label>
+              {/* TA4-4: solo la guardia semanal (sin festivos ni guardias festivas). */}
+              {incluirGuardias && (
+                <label className="rl-solo-semanas"><input type="checkbox" checked={soloSemanas} onChange={(e) => setSoloSemanas(e.target.checked)} data-relleno-incluir="solo-semanas" />
+                  {' '}Solo semanas (sin festivos ni guardias festivas)</label>
+              )}
             </div>
           )}
           {conRelleno && incluirGuardias && (
@@ -569,6 +690,51 @@ function Calendario() {
         </div>
       )}
 
+      {confirmarGuardias && planConfirmar && (
+        <div className="tarjeta cal-oferta cal-confirmar" role="alertdialog" aria-labelledby="t-conf-guardias" data-confirmar-guardias-anio={planConfirmar.anio}>
+          <p id="t-conf-guardias">
+            <strong>Confirmar todas las guardias planificadas de {planConfirmar.anio}</strong>: {planConfirmar.semanas.length} {planConfirmar.semanas.length === 1 ? 'semana' : 'semanas'} y{' '}
+            {planConfirmar.festivos.length} {planConfirmar.festivos.length === 1 ? 'guardia festiva' : 'guardias festivas'} pasan a confirmadas (tono sólido). Se puede deshacer de una vez.
+          </p>
+          <div className="rl-columnas" data-confirmar-previa>
+            <section aria-label="Semanas a confirmar">
+              <h4>Semanas ({planConfirmar.semanas.length})</h4>
+              <ol className="rl-lista">
+                {planConfirmar.semanas.map((s) => (
+                  <li key={s.lunes} className="planificado" data-confirmar-semana={s.lunes}>
+                    <span className="rl-fecha">{Number(s.lunes.slice(8))}/{Number(s.lunes.slice(5, 7))}</span>
+                    {s.farmacia && <span className="rl-marca" style={estiloGuardia(s.farmacia)}>{s.farmacia}</span>}
+                    <span>{s.farmacia === 'OTRA' ? 'Otra farmacia' : `G: ${s.guardia?.nombre ?? TEXTO_POR_ASIGNAR}${s.apoyo ? ` · A: ${s.apoyo.nombre}` : ''}`}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+            <section aria-label="Guardias festivas a confirmar">
+              <h4>Guardias festivas ({planConfirmar.festivos.length})</h4>
+              <ol className="rl-lista">
+                {planConfirmar.festivos.map((f) => (
+                  <li key={f.fecha} className="planificado" data-confirmar-festiva={f.fecha}>{textoGuardiaFestiva(f)}</li>
+                ))}
+              </ol>
+            </section>
+          </div>
+          <div className="rrhh-botones">
+            <button type="button" className="boton-primario" onClick={confirmarGuardiasAnio} data-confirmar-guardias-si>Confirmar</button>
+            <button type="button" className="boton-secundario" onClick={() => setConfirmarGuardias(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {/* TA4-4: la vuelta atrás automática no ha terminado: lo que ha quedado y «Reintentar anulación». */}
+      {pendiente && (
+        <div className="tarjeta rrhh-error cal-pendiente" role="alert" data-pendiente-anulacion={pendiente.quedan.length}>
+          <p>{pendiente.texto}</p>
+          <p>Ha quedado creado ({pendiente.creado.length}):</p>
+          <ul data-pendiente-creado>{pendiente.creado.map((t, i) => <li key={i}>{t}</li>)}</ul>
+          <div className="rrhh-botones">
+            <button type="button" className="boton-primario" onClick={reintentarAnulacion} data-reintentar-anulacion>Reintentar anulación</button>
+          </div>
+        </div>
+      )}
       {aviso && <p className={aviso.ok ? 'rrhh-aviso-ok' : 'rrhh-error'} role={aviso.ok ? 'status' : 'alert'} data-aviso-calendario>{aviso.texto}</p>}
       {dialogo?.k === 'festivo' && (
         <DialogoFestivo fecha={dialogo.fecha} onCancelar={() => setDialogo(null)}
@@ -589,13 +755,13 @@ function Calendario() {
       {dialogo?.k === 'festiva' && (
         <DialogoGuardiaFestiva key={`${dialogo.fecha}|${dialogo.persona ?? ''}`} fecha={dialogo.fecha} festivo={festivos.get(dialogo.fecha)} fichas={todas}
           persona={dialogo.persona} farmaciaFiltro={farmacia === 'AMBAS' ? null : farmacia} onCancelar={() => setDialogo(null)}
-          onGuardar={(f, p, n) => ejecutarPlan(planGuardiaFestiva(ctx, dialogo.fecha, f, p, n))}
+          onGuardar={(f, p, n, e) => ejecutarPlan(planGuardiaFestiva(ctx, dialogo.fecha, f, p, n, e))}
           onAnular={() => ejecutarPlan(planGomaGuardiaFestivo(ctx, dialogo.fecha))} />
       )}
       {dialogo?.k === 'selector' && (
         <SelectorSemana lunes={dialogo.lunes} papel={dialogo.papel} semana={ctx.semana(dialogo.lunes)} fichas={todas}
           farmacia={farmacia === 'AMBAS' ? null : farmacia} onCancelar={() => setDialogo(null)}
-          onGuardar={(g, a) => ejecutarPlan(planSemanaElegida(ctx, dialogo.lunes, g, a))} />
+          onGuardar={(f, g, a, e) => ejecutarPlan(planSemanaElegida(ctx, dialogo.lunes, f, g, a, e))} />
       )}
 
       {cal.carga.estado === 'cargando' && <p className="tenue">Cargando calendario…</p>}
@@ -604,11 +770,11 @@ function Calendario() {
         <p className="tarjeta rrhh-vacio" data-calendario-vacio>Ninguna persona con estos filtros. Cambia la persona o la categoría.</p>
       )}
 
-      {rango && <CabeceraGuardias datos={guardias} />}
+      {rango && <CabeceraGuardias datos={guardias} onEstadoSemana={estadoSemana} onEstadoFestivo={estadoFestivo} />}
       {datos && visibles.length > 0 && rango && (
         <RejillaPeriodo vista={vista} desde={desde} hasta={hasta} hoyF={hoyF} trabajadoras={visibles} agrupar={farmacia === 'AMBAS'}
           eventos={eventos} sel={sel} herr={herr} colores={colores} tipoFiltro={tipoFiltro} onAplicar={aplicar} festivos={festivos}
-          capa={conGuardias ? { de: marcas.de, otra: marcas.otra, goma: herr.k === 'goma', onGoma: gomaMarca, festivo: (f) => festivos.get(f) } : null}
+          capa={conGuardias ? { de: marcas.de, otra: marcas.otra, porAsignar: marcas.porAsignar, goma: herr.k === 'goma', onGoma: gomaMarca, festivo: (f) => festivos.get(f) } : null}
           onCabecera={esHerramientaGuardia(herr) ? (f) => guardiaEnCabecera(herr.k, f) : null} />
       )}
       {datos && vista === 'anio' && visibles.length > 0 && (
@@ -628,7 +794,7 @@ function Calendario() {
       {datos && vista === 'persona' && (elegida
         ? <VistaPersona t={elegida} anio={anioSel} hoyF={hoyF} eventos={eventos} sel={sel} herr={herr} colores={colores}
             tipoFiltro={tipoFiltro} onAplicar={aplicar}
-            capa={conGuardias ? { de: marcas.de, otra: new Set(), goma: herr.k === 'goma', onGoma: gomaMarca, festivo: (f) => festivos.get(f) } : null} />
+            capa={conGuardias ? { de: marcas.de, otra: new Set(), porAsignar: new Map(), goma: herr.k === 'goma', onGoma: gomaMarca, festivo: (f) => festivos.get(f) } : null} />
         : <p className="tarjeta rrhh-vacio">No hay personas en esta farmacia.</p>)}
 
       {sel.size > 0 && vista !== 'anio' && (
@@ -769,6 +935,8 @@ interface CapaGuardias {
   de: (tid: string, fecha: string) => MarcaGuardia | undefined;
   /** Días de semanas de farmacia ajena (cabecera en gris). */
   otra: ReadonlySet<string>;
+  /** TA4-4: días con guardia sin persona (por asignar): la farmacia sola en la cabecera del día. */
+  porAsignar: ReadonlyMap<string, PorAsignar>;
   /** Goma activa: las marcas son botones que anulan. */
   goma: boolean;
   onGoma: (m: MarcaGoma, fecha: string) => void;
@@ -778,24 +946,29 @@ interface CapaGuardias {
 /** TA4: marca diaria de la guardia festiva: color de la farmacia (festiva) + iniciales; OTRA en gris; sin guardia, «GF». */
 function MarcaFestiva({ fe, compacta = false }: { fe: FestivoVista; compacta?: boolean }) {
   const g = fe.guardia;
+  // TA4-4: sin persona, la farmacia sola; planificada, en tono claro.
   const texto = g === null ? 'GF' : g.farmacia === 'OTRA' ? 'OTRA' : `${compacta ? '' : `${g.farmacia} `}${g.persona?.iniciales ?? ''}`.trim() || g.farmacia;
   return (
-    <span className={`gu-festiva${g === null ? ' sin' : ''}`} style={g ? estiloGuardiaFestiva(g.farmacia) : undefined} title={textoGuardiaFestiva(fe)}
-      data-marca-festiva={fe.fecha} data-festiva-farmacia={g?.farmacia ?? ''}>{texto}</span>
+    <span className={`gu-festiva${g === null ? ' sin' : ''}${g?.estado === 'PLANIFICADO' ? ' planificado' : ''}`} style={g ? estiloGuardiaFestiva(g.farmacia) : undefined} title={textoGuardiaFestiva(fe)}
+      data-marca-festiva={fe.fecha} data-festiva-farmacia={g?.farmacia ?? ''} data-estado-guardia={g?.estado ?? ''}>{texto}</span>
   );
 }
 const TEXTO_GOMA: Readonly<Record<MarcaGoma, string>> = {
   semana: 'Quitar la guardia de esa semana', apoyo: 'Quitar el apoyo de ese sábado', guardia_festivo: 'Quitar la guardia de ese festivo', festivo: 'Dar de baja el festivo',
 };
 /** Marca de guardia: texto; con la goma, botón que la anula. */
-function Marca({ clase, f, festiva = false, texto, titulo, goma, onGoma, datos }: {
+function Marca({ clase, f, festiva = false, texto, titulo, goma, onGoma, datos, estado = null }: {
   clase: string; f: FarmaciaGuardia; festiva?: boolean; texto: string; titulo: string; goma: MarcaGoma | null; onGoma?: () => void; datos: Record<string, string>;
+  /** TA4-4: planificada = tono claro (borde discontinuo); confirmada = sólida. */
+  estado?: EstadoGuardia | null;
 }) {
   const estilo = festiva ? estiloGuardiaFestiva(f) : estiloGuardia(f);
+  const plan = estado === 'PLANIFICADO' ? ' planificado' : '';
+  const t = `${titulo}${estado === 'PLANIFICADO' ? ' (planificada)' : ''}`;
   return goma && onGoma
-    ? <button type="button" className={`gu-marca ${clase} goma`} style={estilo} title={`${TEXTO_GOMA[goma]}: ${titulo}`} aria-label={`${TEXTO_GOMA[goma]}: ${titulo}`}
-        onClick={onGoma} data-goma-marca={goma} {...datos}>{texto}</button>
-    : <span className={`gu-marca ${clase}`} style={estilo} title={titulo} {...datos}>{texto}</span>;
+    ? <button type="button" className={`gu-marca ${clase} goma${plan}`} style={estilo} title={`${TEXTO_GOMA[goma]}: ${t}`} aria-label={`${TEXTO_GOMA[goma]}: ${t}`}
+        onClick={onGoma} data-goma-marca={goma} data-estado-guardia={estado ?? ''} {...datos}>{texto}</button>
+    : <span className={`gu-marca ${clase}${plan}`} style={estilo} title={t} data-estado-guardia={estado ?? ''} {...datos}>{texto}</span>;
 }
 /** Al pie de la celda: franja de la guardia (toda la semana) con «G» el primer día visible; «A» y «GF». */
 function CapaCelda({ m, tid, fecha, primero, capa }: { m: MarcaGuardia; tid: string; fecha: string; primero: boolean; capa: CapaGuardias }) {
@@ -803,14 +976,14 @@ function CapaCelda({ m, tid, fecha, primero, capa }: { m: MarcaGuardia; tid: str
   const d = (tipo: string) => ({ [`data-marca-${tipo}`]: `${tid}|${fecha}` });
   return (
     <span className="gu-capa" data-capa-guardia={`${tid}|${fecha}`}>
-      {m.guardia && <span className="gu-franja" style={estiloGuardia(m.guardia)} data-franja-guardia={m.guardia} aria-hidden="true" />}
+      {m.guardia && <span className={`gu-franja${m.estado === 'PLANIFICADO' ? ' planificado' : ''}`} style={estiloGuardia(m.guardia)} data-franja-guardia={m.guardia} aria-hidden="true" />}
       {m.guardia && primero && (
-        <Marca clase="g" f={m.guardia} texto="G" titulo={`guardia ${m.guardia}`} goma={goma ? 'semana' : null} onGoma={() => capa.onGoma('semana', fecha)} datos={d('g')} />
+        <Marca clase="g" f={m.guardia} texto="G" titulo={`guardia ${m.guardia}`} goma={goma ? 'semana' : null} onGoma={() => capa.onGoma('semana', fecha)} datos={d('g')} estado={m.estado} />
       )}
-      {m.apoyo && <Marca clase="a" f={m.apoyo} texto="A" titulo={`apoyo del sábado ${m.apoyo}`} goma={goma ? 'apoyo' : null} onGoma={() => capa.onGoma('apoyo', fecha)} datos={d('a')} />}
+      {m.apoyo && <Marca clase="a" f={m.apoyo} texto="A" titulo={`apoyo del sábado ${m.apoyo}`} goma={goma ? 'apoyo' : null} onGoma={() => capa.onGoma('apoyo', fecha)} datos={d('a')} estado={m.estado} />}
       {m.festivo && (
         <Marca clase="gf" f={m.festivo} festiva texto="GF" titulo={capa.festivo(fecha) ? textoGuardiaFestiva(capa.festivo(fecha) as FestivoVista) : `guardia festiva ${m.festivo}`}
-          goma={goma ? 'guardia_festivo' : null} onGoma={() => capa.onGoma('guardia_festivo', fecha)} datos={d('gf')} />
+          goma={goma ? 'guardia_festivo' : null} onGoma={() => capa.onGoma('guardia_festivo', fecha)} datos={d('gf')} estado={m.estadoFestivo} />
       )}
     </span>
   );
@@ -944,6 +1117,17 @@ function Rejilla({ variante, columnas, filas, nombres, eventos, sel, herr, color
                         ? <button type="button" className="gu-col-otra goma" onClick={() => capa.onGoma('semana', c.clave)} data-goma-otra={c.clave} data-marca-otra={c.clave}
                             title="Quitar la guardia OTRA de esa semana" aria-label="Quitar la guardia OTRA de esa semana">OTRA</button>
                         : <span className="gu-col-otra" data-marca-otra={c.clave}>OTRA</span>)}
+                      {/* TA4-4: guardia semanal por asignar: la farmacia sola, en el primer día visible de la semana. */}
+                      {(() => {
+                        const pa = capa?.porAsignar.get(c.clave);
+                        if (!capa || !pa || pa.festivo || !(diaSemana(c.clave) === 0 || j === 0)) return null;
+                        const titulo = `Guardia ${pa.farmacia} · persona ${TEXTO_POR_ASIGNAR}${pa.estado === 'PLANIFICADO' ? ' (planificada)' : ''}`;
+                        const clase = `gu-col-asignar${pa.estado === 'PLANIFICADO' ? ' planificado' : ''}`;
+                        return capa.goma
+                          ? <button type="button" className={`${clase} goma`} style={estiloGuardia(pa.farmacia)} onClick={() => capa.onGoma('semana', c.clave)}
+                              data-marca-por-asignar={c.clave} title={`Quitar la guardia de esa semana: ${titulo}`} aria-label={`Quitar la guardia de esa semana: ${titulo}`}>{pa.farmacia} ?</button>
+                          : <span className={clase} style={estiloGuardia(pa.farmacia)} title={titulo} data-marca-por-asignar={c.clave} data-estado-guardia={pa.estado ?? ''}>{pa.farmacia} ?</span>;
+                      })()}
                     </>
                   )}
                 </th>
@@ -1186,9 +1370,10 @@ function VistaAnio({ anio, hoyF, trabajadoras, eventos, colores, tipoFiltro, onD
               onClick={() => (conHerr ? onDiaHerramienta(f) : onDia(f))}>
               <span className="cal-dia-num">{Number(f.slice(8))}</span>
               {fe && (
-                <span className={`cal-dia-festivo${fe.guardia ? ' con-guardia' : ''}`} style={fe.guardia ? estiloGuardiaFestiva(fe.guardia.farmacia) : undefined} aria-hidden="true"
-                  data-marca-festiva={f} data-festiva-farmacia={fe.guardia?.farmacia ?? ''}>
-                  {fe.guardia === null ? CODIGO_TIPO_EVENTO.FESTIVO : fe.guardia.farmacia === 'OTRA' ? 'OT' : (fe.guardia.persona?.iniciales ?? fe.guardia.farmacia.charAt(0))}
+                <span className={`cal-dia-festivo${fe.guardia ? ' con-guardia' : ''}${fe.guardia?.estado === 'PLANIFICADO' ? ' planificado' : ''}`}
+                  style={fe.guardia ? estiloGuardiaFestiva(fe.guardia.farmacia) : undefined} aria-hidden="true"
+                  data-marca-festiva={f} data-festiva-farmacia={fe.guardia?.farmacia ?? ''} data-estado-guardia={fe.guardia?.estado ?? ''}>
+                  {fe.guardia === null ? CODIGO_TIPO_EVENTO.FESTIVO : fe.guardia.farmacia === 'OTRA' ? 'OT' : (fe.guardia.persona?.iniciales ?? `${fe.guardia.farmacia.charAt(0)}?`)}
                 </span>
               )}
               {faltan.length > 0 && (
@@ -1263,19 +1448,21 @@ function DialogoFestivo({ fecha, onCrear, onCancelar }: { fecha: string; onCrear
  */
 function DialogoGuardiaFestiva({ fecha, festivo, fichas, persona, farmaciaFiltro, onGuardar, onAnular, onCancelar }: {
   fecha: string; festivo: FestivoVista | undefined; fichas: Trabajadora[]; persona: string | null; farmaciaFiltro: FarmaciaRrhh | null;
-  onGuardar: (farmacia: FarmaciaGuardia, persona: string | null, nombre: string) => void; onAnular: () => void; onCancelar: () => void;
+  onGuardar: (farmacia: FarmaciaGuardia, persona: string | null, nombre: string, estado: EstadoGuardia) => void; onAnular: () => void; onCancelar: () => void;
 }) {
   const deFila = persona ? fichas.find((t) => t.id === persona) : undefined;
   const inicial: FarmaciaGuardia = festivo?.guardia?.farmacia ?? deFila?.farmacia ?? farmaciaFiltro ?? 'PIO';
   const [farmacia, setFarmacia] = useState<FarmaciaGuardia>(inicial);
   const [quien, setQuien] = useState<string>(deFila?.id ?? festivo?.guardia?.persona?.id ?? '');
   const [nombre, setNombre] = useState(festivo?.nombre ?? '');
+  // TA4-4: estado (lo creado a mano, confirmado por defecto; con guardia, el suyo).
+  const [estado, setEstado] = useState<EstadoGuardia>(festivo?.guardia?.estado ?? 'CONFIRMADO');
   const campo = useRef<HTMLSelectElement>(null);
   useEffect(() => { campo.current?.focus(); }, [fecha]);
   const candidatas = candidatasFestiva(fichas, farmacia, fecha);
-  // Al cambiar de farmacia, la persona tiene que ser de la nueva farmacia.
+  // Al cambiar de farmacia, la persona tiene que ser de la nueva farmacia. TA4-4: vacía = por asignar.
   const valida = candidatas.some((t) => t.id === quien) ? quien : '';
-  const guardar = (e: FormEvent) => { e.preventDefault(); onGuardar(farmacia, farmacia === 'OTRA' ? null : valida || null, nombre); };
+  const guardar = (e: FormEvent) => { e.preventDefault(); onGuardar(farmacia, farmacia === 'OTRA' ? null : valida || null, nombre, estado); };
   return (
     <form className="tarjeta cal-oferta gu-dialogo" onSubmit={guardar} noValidate aria-labelledby="t-guardia-festiva" data-dialogo-festiva={fecha}
       onKeyDown={(e) => { if (e.key === 'Escape') onCancelar(); }}>
@@ -1292,11 +1479,17 @@ function DialogoGuardiaFestiva({ fecha, festivo, fichas, persona, farmaciaFiltro
         {farmacia !== 'OTRA' && (
           <label className="rrhh-campo">Persona
             <select name="persona_festiva" value={valida} onChange={(e) => setQuien(e.target.value)} data-festiva-campo="persona">
-              <option value="">Elige…</option>
+              <option value="">Por asignar</option>
               {candidatas.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
             </select>
           </label>
         )}
+        <label className="rrhh-campo">Estado
+          <select name="estado_festiva" value={estado} onChange={(e) => setEstado(e.target.value as EstadoGuardia)} data-festiva-campo="estado">
+            <option value="CONFIRMADO">Confirmada</option>
+            <option value="PLANIFICADO">Planificada</option>
+          </select>
+        </label>
         <label className="rrhh-campo gu-alta-nombre">Nombre del festivo <span className="rrhh-campo-pista">opcional · {nombre.length}/{LARGO_NOMBRE_FESTIVO}</span>
           <input name="nombre_festiva" maxLength={LARGO_NOMBRE_FESTIVO} value={nombre} autoComplete="off" placeholder={festivo ? festivo.nombre : `p. ej. Reis (si no: «${NOMBRE_FESTIVO_POR_DEFECTO}»)`}
             onChange={(e) => setNombre(e.target.value)} data-festiva-campo="nombre" />
@@ -1316,13 +1509,15 @@ function SelectorSemana({ lunes, papel, semana, fichas, farmacia, onGuardar, onC
   lunes: string; papel: 'guardia' | 'apoyo'; semana: SemanaGuardiaVista | undefined; fichas: Trabajadora[];
   /** Farmacia del filtro del calendario (null: AMBAS, se elige aquí). */
   farmacia: FarmaciaRrhh | null;
-  onGuardar: (guardia: string, apoyo: string | null) => void; onCancelar: () => void;
+  /** TA4-4: guardia null = por asignar; estado planificado / confirmado. */
+  onGuardar: (farmacia: FarmaciaRrhh, guardia: string | null, apoyo: string | null, estado: EstadoGuardia) => void; onCancelar: () => void;
 }) {
   const inicial: FarmaciaRrhh = farmacia ?? (semana?.farmacia === 'PIO' || semana?.farmacia === 'RITA' ? semana.farmacia : 'PIO');
   const misma = semana?.farmacia === inicial;
   const [f, setF] = useState<FarmaciaRrhh>(inicial);
   const [guardia, setGuardia] = useState(misma ? semana?.guardia?.id ?? '' : '');
   const [apoyo, setApoyo] = useState(misma ? semana?.apoyo?.id ?? '' : '');
+  const [estado, setEstado] = useState<EstadoGuardia>(misma ? semana?.estado ?? 'CONFIRMADO' : 'CONFIRMADO');
   const opcionesG = candidatasSemana(fichas, f, lunes, 'guardia');
   const opcionesA = candidatasSemana(fichas, f, lunes, 'apoyo').filter((t) => t.id !== guardia);
   const cambiarF = (n: FarmaciaRrhh) => {
@@ -1330,7 +1525,7 @@ function SelectorSemana({ lunes, papel, semana, fichas, farmacia, onGuardar, onC
     const igual = semana?.farmacia === n;
     setGuardia(igual ? semana?.guardia?.id ?? '' : ''); setApoyo(igual ? semana?.apoyo?.id ?? '' : '');
   };
-  const guardar = (e: FormEvent) => { e.preventDefault(); onGuardar(guardia, apoyo === '' ? null : apoyo); };
+  const guardar = (e: FormEvent) => { e.preventDefault(); onGuardar(f, guardia === '' ? null : guardia, apoyo === '' ? null : apoyo, estado); };
   return (
     <form className="tarjeta cal-oferta gu-dialogo" onSubmit={guardar} noValidate aria-labelledby="t-selector-semana" data-selector-semana={lunes}
       onKeyDown={(e) => { if (e.key === 'Escape') onCancelar(); }}>
@@ -1346,7 +1541,7 @@ function SelectorSemana({ lunes, papel, semana, fichas, farmacia, onGuardar, onC
         )}
         <label className="rrhh-campo">Guardia (sábado y domingo)
           <select value={guardia} onChange={(e) => { setGuardia(e.target.value); if (e.target.value === apoyo) setApoyo(''); }} data-selector-campo="guardia">
-            <option value="">Elige…</option>
+            <option value="">Por asignar</option>
             {opcionesG.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
         </label>
@@ -1356,9 +1551,15 @@ function SelectorSemana({ lunes, papel, semana, fichas, farmacia, onGuardar, onC
             {opcionesA.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
         </label>
+        <label className="rrhh-campo">Estado
+          <select value={estado} onChange={(e) => setEstado(e.target.value as EstadoGuardia)} data-selector-campo="estado">
+            <option value="CONFIRMADO">Confirmada</option>
+            <option value="PLANIFICADO">Planificada</option>
+          </select>
+        </label>
       </div>
       <div className="rrhh-botones">
-        <button type="submit" className="boton-primario" disabled={guardia === ''} data-selector-guardar>Guardar semana</button>
+        <button type="submit" className="boton-primario" data-selector-guardar>Guardar semana</button>
         <button type="button" className="boton-secundario" onClick={onCancelar}>Cancelar</button>
       </div>
     </form>

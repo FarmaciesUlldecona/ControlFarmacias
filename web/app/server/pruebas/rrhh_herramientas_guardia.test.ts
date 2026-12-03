@@ -8,11 +8,12 @@ import Fastify from 'fastify';
 import { crearAdaptadorRrhhFixtures, type AdaptadorRrhhFixtures } from '../rrhh/adaptador_fixtures.ts';
 import type { Trabajadora } from '../rrhh/contrato.ts';
 import {
-  candidatasFestiva, candidatasSemana, contextoGuardias, esAviso, marcasGuardia, peticionGuardia, planApoyo, planFestivo, planGomaApoyo, planGomaFestivo,
-  planGomaGuardiaFestivo, planGomaSemana, planGuardia, planGuardiaFestiva, planOtra, planSemanaElegida, restaurarFestivo,
-  type ContextoGuardias, type OpGuardia, type PlanGuardia, type ResultadoPlan,
+  candidatasFestiva, candidatasSemana, contextoGuardias, esAviso, inversaConRegistro, marcasGuardia, peticionGuardia, planApoyo, planConfirmarAnio,
+  planEstadoFestivo, planEstadoSemana, planFestivo, planGomaApoyo, planGomaFestivo,
+  planGomaGuardiaFestivo, planGomaSemana, planGuardia, planGuardiaFestiva, planOtra, planSemanaElegida, reanclarEsperados, restaurarFestivo, textoCreado,
+  type ContextoGuardias, type OpGuardia, type PlanGuardia, type RespuestaOp, type ResultadoPlan,
 } from '../rrhh/herramientas_guardia.ts';
-import { NOMBRE_FESTIVO_POR_DEFECTO, textoGuardiaFestiva } from '../rrhh/guardias.ts';
+import { NOMBRE_FESTIVO_POR_DEFECTO, textoGuardiaFestiva, type FestivoVista, type SemanaGuardiaVista } from '../rrhh/guardias.ts';
 import { esEscrituraRrhh, registrarRrhh } from '../rrhh/rutas.ts';
 
 const ID = (n: number) => `e0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -27,6 +28,16 @@ const ctxDe = (a: AdaptadorRrhhFixtures, desde = '2026-10-01', hasta = '2027-03-
   contextoGuardias(a.guardiasTa3.vista(desde, hasta), fichas);
 const plan = (r: ResultadoPlan): PlanGuardia => { assert.ok(!esAviso(r), JSON.stringify(r)); return r as PlanGuardia; };
 const aviso = (r: ResultadoPlan): string => { assert.ok(esAviso(r), JSON.stringify(r)); return (r as { aviso: string }).aviso; };
+/** TA4-4: editar y restaurar crean filas nuevas (ids nuevos): la vista se compara sin los ids de fila (sí los de persona). */
+const vistaSinIds = (a: AdaptadorRrhhFixtures) => {
+  const v = a.guardiasTa3.vista('2026-11-01', '2027-03-31');
+  if (!v.disponible) return JSON.stringify(v);
+  return JSON.stringify({
+    ...v,
+    semanas: v.semanas.map(({ id: _i, ...s }) => s),
+    festivos: v.festivos.map(({ id: _i, guardia, ...f }) => ({ ...f, guardia: guardia && { farmacia: guardia.farmacia, persona: guardia.persona, estado: guardia.estado } })),
+  });
+};
 
 describe('Guardia: clic en una persona → guardia de su farmacia toda la semana; en un festivo, guardia del festivo', () => {
   const a = nuevo();
@@ -41,7 +52,7 @@ describe('Guardia: clic en una persona → guardia de su farmacia toda la semana
   test('semana PIO (9 nov 2026: titular, apoyo Aina): sustituye la guardia y conserva el apoyo; si el apoyo pasa a guardia, sin apoyo', () => {
     const p = plan(planGuardia(ctx, CLARA, '2026-11-12'));
     assert.deepEqual(p.op, { k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: CLARA, apoyo: AINA });
-    assert.deepEqual(p.inversa, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA }]);
+    assert.deepEqual(p.inversa, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA, estado: 'CONFIRMADO' }]);
     assert.equal(p.confirmar, null); // misma farmacia: sin pregunta
     const q = plan(planGuardia(ctx, AINA, '2026-11-09'));
     assert.deepEqual([q.op.k === 'semana' && q.op.guardia, q.op.k === 'semana' && q.op.apoyo], [AINA, null]);
@@ -53,7 +64,7 @@ describe('Guardia: clic en una persona → guardia de su farmacia toda la semana
     assert.deepEqual(p.op, { k: 'semana', lunes: '2026-12-07', farmacia: 'PIO', guardia: AINA, apoyo: null }); // el apoyo de RITA no sigue
     const o = plan(planGuardia(ctx, LAURA, '2026-12-16')); // 14 dic: OTRA
     assert.match(o.confirmar ?? '', /es de OTRA \(farmacia ajena\)\. ¿Sustituirla por la guardia de RITA \(Laura Serra Coll\)\?/);
-    assert.deepEqual(o.inversa, [{ k: 'semana', lunes: '2026-12-14', farmacia: 'OTRA', guardia: null, apoyo: null }]);
+    assert.deepEqual(o.inversa, [{ k: 'semana', lunes: '2026-12-14', farmacia: 'OTRA', guardia: null, apoyo: null, estado: 'CONFIRMADO' }]);
   });
   test('persona no de alta el sábado y el domingo: aviso llano y nada que guardar', () => {
     const fichas = fichasDe(a).map((t) => (t.id === AINA ? { ...t, fecha_baja: '2027-01-08' } : t));
@@ -65,7 +76,7 @@ describe('Guardia: clic en una persona → guardia de su farmacia toda la semana
   test('en un festivo (8 dic, guardia PIO de Clara): guardia del festivo; otra farmacia pide confirmación; deshacer = la de antes', () => {
     const p = plan(planGuardia(ctx, ELENA, '2026-12-08'));
     assert.deepEqual(p.op, { k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: ELENA });
-    assert.deepEqual(p.inversa, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA }]);
+    assert.deepEqual(p.inversa, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA, estado: 'CONFIRMADO' }]);
     assert.equal(p.confirmar, null);
     const r = plan(planGuardia(ctx, MARTA, '2026-12-08'));
     assert.match(r.confirmar ?? '', /tiene guardia de PIO \(Clara Roig Pujol\)\. ¿Sustituirla por RITA \(Marta Vila Soler\)\?/);
@@ -81,8 +92,8 @@ describe('Apoyo sábado: en un sábado de una semana con guardia de su farmacia'
   const ctx = ctxDe(a);
   test('apoyo de Clara el 14 nov (semana PIO): conserva la guardia; deshacer = el apoyo de antes', () => {
     const p = plan(planApoyo(ctx, CLARA, '2026-11-14'));
-    assert.deepEqual(p.op, { k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: CLARA });
-    assert.deepEqual(p.inversa, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA }]);
+    assert.deepEqual(p.op, { k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: CLARA, estado: 'CONFIRMADO' }); // TA4-4: conserva el estado
+    assert.deepEqual(p.inversa, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA, estado: 'CONFIRMADO' }]);
     assert.equal(p.texto, 'Apoyo sábado PIO: Clara Roig Pujol, 14 nov 2026');
   });
   test('avisos y nada guardado: no es sábado; sin guardia de su farmacia; es la guardia; ya es el apoyo', () => {
@@ -126,22 +137,23 @@ describe('Goma sobre las marcas', () => {
   const ctx = ctxDe(a, '2026-08-01');
   test('G (semana), A (apoyo), OTRA, GF (guardia de festivo) y festivo (con confirmación: arrastra su guardia)', () => {
     const s = plan(planGomaSemana(ctx, '2026-11-09'));
-    assert.deepEqual([s.op, s.inversa], [{ k: 'anular_semana', lunes: '2026-11-09' }, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA }]]);
+    const C = 'CONFIRMADO' as const;
+    assert.deepEqual([s.op, s.inversa], [{ k: 'anular_semana', lunes: '2026-11-09' }, [{ k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: AINA, estado: C }]]);
     const o = plan(planGomaSemana(ctx, '2026-12-14'));
-    assert.deepEqual(o.inversa, [{ k: 'semana', lunes: '2026-12-14', farmacia: 'OTRA', guardia: null, apoyo: null }]);
+    assert.deepEqual(o.inversa, [{ k: 'semana', lunes: '2026-12-14', farmacia: 'OTRA', guardia: null, apoyo: null, estado: C }]);
     assert.match(aviso(planGomaSemana(ctx, '2027-01-04')), /no tiene guardia/);
     const ap = plan(planGomaApoyo(ctx, '2026-11-09'));
-    assert.deepEqual(ap.op, { k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: null });
+    assert.deepEqual(ap.op, { k: 'semana', lunes: '2026-11-09', farmacia: 'PIO', guardia: TITULAR_PIO, apoyo: null, estado: C });
     assert.match(aviso(planGomaApoyo(ctx, '2026-12-14')), /no tiene apoyo/);
     const gf = plan(planGomaGuardiaFestivo(ctx, '2026-12-08'));
-    assert.deepEqual([gf.op, gf.inversa], [{ k: 'anular_guardia_festivo', fecha: '2026-12-08' }, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA }]]);
+    assert.deepEqual([gf.op, gf.inversa], [{ k: 'anular_guardia_festivo', fecha: '2026-12-08' }, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA, estado: C }]]);
     assert.match(aviso(planGomaGuardiaFestivo(ctx, '2026-08-31')), /no tiene guardia/); // sin asignar en la semilla
     const fe = plan(planGomaFestivo(ctx, '2026-12-08'));
     assert.equal(fe.confirmar, '¿Dar de baja el festivo «La Inmaculada» (8 dic 2026)? También se anula su guardia (PIO (Clara Roig Pujol)). No se borra: queda en el historial.');
     // Restaurar tras la goma: alta del festivo y su guardia (por fecha; ids nuevos).
     assert.deepEqual(fe.inversa, [
       { k: 'festivo', fecha: '2026-12-08', nombre: 'La Inmaculada', ambito: 'LOCAL' },
-      { k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA },
+      { k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA, estado: C },
     ]);
     assert.match(aviso(planGomaFestivo(ctx, '2026-12-09')), /no es festivo/);
     const sinGuardia = ctx.festivo('2026-08-31');
@@ -157,13 +169,14 @@ describe('Año: selector de guardia y apoyo de la semana', () => {
     const g = candidatasSemana(fichasDe(a), 'RITA', '2027-01-04', 'guardia');
     assert.ok(g.length > 0 && g.every((t) => t.farmacia === 'RITA'));
     assert.deepEqual(candidatasSemana(fichasDe(a), 'OTRA', '2027-01-04', 'guardia'), []);
-    const p = plan(planSemanaElegida(ctx, '2027-01-04', LAURA, MARTA));
-    assert.deepEqual(p.op, { k: 'semana', lunes: '2027-01-04', farmacia: 'RITA', guardia: LAURA, apoyo: MARTA });
+    // TA4-4: con la farmacia del selector y el estado (lo creado a mano, CONFIRMADO).
+    const p = plan(planSemanaElegida(ctx, '2027-01-04', 'RITA', LAURA, MARTA));
+    assert.deepEqual(p.op, { k: 'semana', lunes: '2027-01-04', farmacia: 'RITA', guardia: LAURA, apoyo: MARTA, estado: 'CONFIRMADO' });
     assert.equal(p.texto, 'Guardia RITA: Laura Serra Coll · apoyo Marta Vila Soler, semana 4–10 ene 2027');
-    assert.match(aviso(planSemanaElegida(ctx, '2027-01-04', LAURA, LAURA)), /otra persona/);
-    assert.match(aviso(planSemanaElegida(ctx, '2027-01-04', LAURA, AINA)), /tiene que ser de RITA/);
-    assert.match(plan(planSemanaElegida(ctx, '2026-11-09', LAURA, null)).confirmar ?? '', /es de PIO/);
-    assert.match(aviso(planSemanaElegida(ctx, '2026-11-09', TITULAR_PIO, AINA)), /ya está así/);
+    assert.match(aviso(planSemanaElegida(ctx, '2027-01-04', 'RITA', LAURA, LAURA)), /otra persona/);
+    assert.match(aviso(planSemanaElegida(ctx, '2027-01-04', 'RITA', LAURA, AINA)), /tiene que ser de RITA/);
+    assert.match(plan(planSemanaElegida(ctx, '2026-11-09', 'RITA', LAURA, null)).confirmar ?? '', /es de PIO/);
+    assert.match(aviso(planSemanaElegida(ctx, '2026-11-09', 'PIO', TITULAR_PIO, AINA)), /ya está así/);
   });
 });
 
@@ -209,24 +222,26 @@ describe('TA4: Guardia festiva de un día (farmacia, persona y nombre del festiv
   test('día sin festivo: crea el festivo (nombre escrito o «Festivo») y después la guardia; deshacer = dar de baja el festivo', () => {
     const p = plan(planGuardiaFestiva(ctx, '2027-01-06', 'RITA', MARTA, ' Reis '));
     assert.deepEqual(p.previas, [{ k: 'festivo', fecha: '2027-01-06', nombre: 'Reis', ambito: 'LOCAL' }]);
-    assert.deepEqual(p.op, { k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'RITA', persona: MARTA });
+    assert.deepEqual(p.op, { k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'RITA', persona: MARTA, estado: 'CONFIRMADO' });
     assert.deepEqual(p.inversa, [{ k: 'anular_festivo', fecha: '2027-01-06' }]);
     assert.equal(p.texto, 'Guardia festiva RITA (Marta Vila Soler): Reis (6 ene 2027)');
     const sin = plan(planGuardiaFestiva(ctx, '2027-01-06', 'OTRA', AINA, ''));
     assert.deepEqual([sin.previas?.[0], sin.op], [{ k: 'festivo', fecha: '2027-01-06', nombre: NOMBRE_FESTIVO_POR_DEFECTO, ambito: 'LOCAL' },
-      { k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'OTRA', persona: null }]); // OTRA nunca lleva persona
+      { k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'OTRA', persona: null, estado: 'CONFIRMADO' }]); // OTRA nunca lleva persona
   });
   test('día festivo (8 dic, PIO Clara): mismo nombre → solo la guardia (deshacer = la anterior); otro nombre → anular + crear el festivo', () => {
     const p = plan(planGuardiaFestiva(ctx, '2026-12-08', 'PIO', ELENA, 'La Inmaculada'));
     assert.equal(p.previas, undefined);
-    assert.deepEqual(p.inversa, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA }]);
+    assert.deepEqual(p.inversa, [{ k: 'guardia_festivo', fecha: '2026-12-08', farmacia: 'PIO', persona: CLARA, estado: 'CONFIRMADO' }]);
     const r = plan(planGuardiaFestiva(ctx, '2026-12-08', 'PIO', ELENA, 'Immaculada'));
     assert.deepEqual(r.previas, [{ k: 'anular_festivo', fecha: '2026-12-08' }, { k: 'festivo', fecha: '2026-12-08', nombre: 'Immaculada', ambito: ctx.festivo('2026-12-08')?.ambito }]);
     assert.deepEqual(r.inversa.slice(0, 2), [{ k: 'anular_festivo', fecha: '2026-12-08' }, { k: 'festivo', fecha: '2026-12-08', nombre: 'La Inmaculada', ambito: ctx.festivo('2026-12-08')?.ambito }]);
     assert.match(aviso(planGuardiaFestiva(ctx, '2026-12-08', 'PIO', CLARA, '')), /ya tiene esa guardia festiva/);
   });
-  test('avisos: PIO/RITA sin persona, persona de otra farmacia o no de alta, nombre demasiado largo', () => {
-    assert.match(aviso(planGuardiaFestiva(ctx, '2027-01-06', 'PIO', null, '')), /Elige la persona de guardia de PIO/);
+  test('PIO/RITA sin persona = por asignar (TA4-4); avisos: persona de otra farmacia o no de alta, nombre demasiado largo', () => {
+    const pa = plan(planGuardiaFestiva(ctx, '2027-01-06', 'PIO', null, ''));
+    assert.deepEqual(pa.op, { k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'PIO', persona: null, estado: 'CONFIRMADO' });
+    assert.equal(pa.texto, 'Guardia festiva PIO (por asignar): Festivo (6 ene 2027)');
     assert.match(aviso(planGuardiaFestiva(ctx, '2027-01-06', 'PIO', MARTA, '')), /no es de PIO/);
     assert.match(aviso(planGuardiaFestiva(ctx, '2027-01-06', 'RITA', LAURA, 'x'.repeat(61))), /Máximo 60 caracteres/);
     assert.deepEqual(candidatasFestiva(fichasDe(a), 'OTRA', '2027-01-06'), []);
@@ -249,14 +264,15 @@ describe('TA4: Guardia festiva de un día (farmacia, persona y nombre del festiv
       const r = await app.inject({ method: q.metodo, url: q.ruta, headers: W, payload: JSON.stringify(q.cuerpo) });
       assert.ok(r.statusCode === 200 || r.statusCode === 201, `${q.ruta}: ${r.body}`);
     };
-    const vista = () => JSON.stringify(b.guardiasTa3.vista('2026-11-01', '2027-03-31'));
+    const vista = () => vistaSinIds(b);
     const inicio = vista();
     const pila: PlanGuardia[] = [];
     const hacer = async (r: ResultadoPlan) => { const p = plan(r); for (const op of [...(p.previas ?? []), p.op]) await aplicar(op); pila.push(p); };
     await hacer(planGuardiaFestiva(ctxDe(b), '2027-01-06', 'RITA', MARTA, 'Reis'));
     assert.deepEqual([ctxDe(b).festivo('2027-01-06')?.nombre, ctxDe(b).festivo('2027-01-06')?.guardia?.persona?.id], ['Reis', MARTA]);
     await hacer(planGuardiaFestiva(ctxDe(b), '2027-01-06', 'OTRA', null, 'Reis')); // editar: pasa a OTRA
-    assert.deepEqual(ctxDe(b).festivo('2027-01-06')?.guardia, { farmacia: 'OTRA', persona: null });
+    const gOtra = ctxDe(b).festivo('2027-01-06')?.guardia;
+    assert.deepEqual([gOtra?.farmacia, gOtra?.persona, gOtra?.estado], ['OTRA', null, 'CONFIRMADO']);
     await hacer(planGomaGuardiaFestivo(ctxDe(b), '2027-01-06')); // anular (no borra)
     assert.equal(ctxDe(b).festivo('2027-01-06')?.guardia, null);
     assert.ok(b.guardiasTa3.datos().guardiasFestivo.filter((g) => g.fecha === '2027-01-06').every((g) => g.anulada));
@@ -295,7 +311,7 @@ describe('Ida y vuelta por la API (FIXTURES): cada herramienta y deshacer en ord
   };
   const pila: PlanGuardia[] = [];
   const hacer = async (r: ResultadoPlan) => { const p = plan(r); await aplicar(p.op); pila.push(p); };
-  const vista = () => JSON.stringify(a.guardiasTa3.vista('2026-11-01', '2027-03-31'));
+  const vista = () => vistaSinIds(a);
 
   test('guardia, apoyo, OTRA, festivo + guardia de festivo, goma de G, A, GF y festivo; deshacer todo', async () => {
     const inicio = vista();
@@ -318,5 +334,166 @@ describe('Ida y vuelta por la API (FIXTURES): cada herramienta y deshacer en ord
     assert.equal(vista(), inicio);
     // El festivo restaurado y luego dado de baja: nada se borró (todas las filas siguen, anuladas).
     assert.ok(a.guardiasTa3.datos().festivos.filter((f) => f.fecha === '2027-03-19').every((f) => f.anulado));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TA4-4: guardia por asignar, estado PLANIFICADO / CONFIRMADO y deshacer por registro (migración 41)
+// ---------------------------------------------------------------------------
+
+describe('TA4-4: por asignar, estado y deshacer por registro (API FIXTURES)', async () => {
+  const a = nuevo();
+  const app = Fastify();
+  registrarRrhh(app, { modo: 'FIXTURES', quien: 'Marc', adaptador: a, sesionValida: () => true });
+  await app.ready();
+  after(() => app.close());
+  const W = { host: '127.0.0.1:4747', origin: 'http://127.0.0.1:4747', 'content-type': 'application/json' };
+  const enviar = async (op: OpGuardia) => {
+    const q = peticionGuardia(op);
+    return app.inject({ method: q.metodo, url: q.ruta, headers: W, payload: JSON.stringify(q.cuerpo) });
+  };
+  const ok = async (op: OpGuardia): Promise<RespuestaOp> => {
+    const r = await enviar(op);
+    assert.ok(r.statusCode === 200 || r.statusCode === 201, `${op.k}: ${r.body}`);
+    return r.json() as RespuestaOp;
+  };
+  const sem = (r: RespuestaOp) => r as SemanaGuardiaVista;
+  const fes = (r: RespuestaOp) => r as FestivoVista;
+
+  test('semana y guardia festiva de PIO por asignar: la farmacia sola, sin horas para nadie; marca «por asignar»', async () => {
+    const s = sem(await ok({ k: 'semana', lunes: '2027-01-04', farmacia: 'PIO', guardia: null, apoyo: ELENA, estado: 'PLANIFICADO' }));
+    assert.deepEqual([s.farmacia, s.guardia, s.apoyo?.id, s.estado, s.horas_guardia], ['PIO', null, ELENA, 'PLANIFICADO', 0]);
+    const m = marcasGuardia(a.guardiasTa3.vista('2027-01-01', '2027-01-31'));
+    assert.deepEqual(m.porAsignar.get('2027-01-06'), { farmacia: 'PIO', estado: 'PLANIFICADO', festivo: false });
+    assert.equal(m.de(ELENA, '2027-01-09')?.estado, 'PLANIFICADO'); // el apoyo sí es de Elena
+    await ok({ k: 'festivo', fecha: '2027-01-06', nombre: 'Reis', ambito: 'LOCAL' });
+    const f = fes(await ok({ k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'PIO', persona: null }));
+    assert.deepEqual([f.guardia?.farmacia, f.guardia?.persona, f.guardia?.estado], ['PIO', null, 'CONFIRMADO']); // a mano: CONFIRMADO
+    assert.match(textoGuardiaFestiva(f), /PIO · persona por asignar/);
+    assert.equal(marcasGuardia(a.guardiasTa3.vista('2027-01-01', '2027-01-31')).porAsignar.get('2027-01-06')?.festivo, true);
+    // Sin persona no computa a nadie: Aina (guardia de PIO) no suma esa semana ni ese festivo.
+    const r = a.guardiasTa3.resumenPersona(AINA, 2027);
+    assert.deepEqual([r.semanas_guardia, r.festivos_guardia], [0, 0]);
+  });
+
+  test('apoyo = guardia: rechazado (400) sin guardar', async () => {
+    const r = await enviar({ k: 'semana', lunes: '2027-01-11', farmacia: 'PIO', guardia: AINA, apoyo: AINA });
+    assert.equal(r.statusCode, 400, r.body);
+    assert.equal(ctxDe(a).semana('2027-01-11')?.farmacia, null);
+  });
+
+  test('cambio de estado en los dos sentidos: la misma fila (mismo id); avisos si ya está así', async () => {
+    const antes = ctxDe(a).semana('2026-11-09');
+    const p = sem(await ok(plan(planEstadoSemana(ctxDe(a), '2026-11-09', 'PLANIFICADO')).op));
+    assert.deepEqual([p.id, p.estado, p.guardia?.id], [antes?.id, 'PLANIFICADO', TITULAR_PIO]);
+    const c = sem(await ok(plan(planEstadoSemana(ctxDe(a), '2026-11-09', 'CONFIRMADO')).op));
+    assert.deepEqual([c.id, c.estado], [antes?.id, 'CONFIRMADO']);
+    assert.match(aviso(planEstadoSemana(ctxDe(a), '2026-11-09', 'CONFIRMADO')), /ya está confirmada/);
+    const gAntes = ctxDe(a).festivo('2026-12-08')?.guardia;
+    const pf = plan(planEstadoFestivo(ctxDe(a), '2026-12-08', 'PLANIFICADO'));
+    assert.deepEqual(pf.inversa, [{ k: 'estado_guardia_festivo', fecha: '2026-12-08', estado: 'CONFIRMADO' }]);
+    const f = fes(await ok(pf.op));
+    assert.deepEqual([f.guardia?.id, f.guardia?.estado, f.guardia?.persona?.id], [gAntes?.id, 'PLANIFICADO', CLARA]);
+    const f2 = fes(await ok(plan(planEstadoFestivo(ctxDe(a), '2026-12-08', 'CONFIRMADO')).op));
+    assert.deepEqual([f2.guardia?.id, f2.guardia?.estado], [gAntes?.id, 'CONFIRMADO']);
+    // En el selector, mismas personas y otro estado = solo el estado.
+    assert.equal(plan(planSemanaElegida(ctxDe(a), '2026-11-09', 'PIO', TITULAR_PIO, AINA, 'PLANIFICADO')).op.k, 'estado_semana');
+    assert.match(aviso(planEstadoSemana(ctxDe(a), '2027-01-18', 'CONFIRMADO')), /no tiene guardia/);
+  });
+
+  test('confirmar todo el año: vista previa con las planificadas; confirmar y deshacer', async () => {
+    await ok({ k: 'estado_semana', lunes: '2026-11-16', estado: 'PLANIFICADO' });
+    await ok({ k: 'estado_guardia_festivo', fecha: '2026-12-25', estado: 'PLANIFICADO' });
+    const p = planConfirmarAnio(a.guardiasTa3.vista('2026-01-01', '2026-12-31'), 2026);
+    assert.deepEqual([p.semanas.map((s) => s.lunes), p.festivos.map((f) => f.fecha)], [['2026-11-16'], ['2026-12-25']]);
+    assert.equal(p.texto, 'Confirmadas las guardias 2026: 1 semana y 1 guardia festiva');
+    for (const x of p.pasos) await ok(x.op);
+    assert.equal(planConfirmarAnio(a.guardiasTa3.vista('2026-01-01', '2026-12-31'), 2026).pasos.length, 0);
+    for (const x of [...p.pasos].reverse()) await ok(x.inversa);
+    assert.equal(planConfirmarAnio(a.guardiasTa3.vista('2026-01-01', '2026-12-31'), 2026).pasos.length, 2);
+    // La semana de 2027 por asignar (planificada) no entra en 2026.
+    assert.deepEqual(planConfirmarAnio(a.guardiasTa3.vista('2027-01-01', '2027-12-31'), 2027).semanas.map((s) => s.lunes), ['2027-01-04']);
+  });
+
+  test('deshacer por registro: sin cambios se deshace; cambiado después (estado o edición) → MODIFICADO_DESPUES y no se toca', async () => {
+    // a) Sin cambios: se anula la fila creada (la de su id).
+    const pa = plan(planGuardia(ctxDe(a), LAURA, '2027-01-19'));
+    const ra = await ok(pa.op);
+    const ia = inversaConRegistro([pa.op], [ra], pa.inversa);
+    assert.deepEqual(ia, [{ k: 'anular_semana', lunes: '2027-01-18',
+      esperado: { id: sem(ra).id, farmacia: 'RITA', persona_guardia_id: LAURA, persona_apoyo_sabado_id: null, estado: 'CONFIRMADO' } }]);
+    assert.deepEqual(peticionGuardia(ia[0]).cuerpo, { confirmar: true, esperado: ia[0].k === 'anular_semana' && ia[0].esperado });
+    assert.equal(sem(await ok(ia[0])).farmacia, null);
+    // b) Cambiado de estado después: no se deshace.
+    const pb = plan(planGuardia(ctxDe(a), LAURA, '2027-01-26'));
+    const ib = inversaConRegistro([pb.op], [await ok(pb.op)], pb.inversa);
+    await ok({ k: 'estado_semana', lunes: '2027-01-25', estado: 'PLANIFICADO' });
+    const rb = await enviar(ib[0]);
+    assert.deepEqual([rb.statusCode, rb.json().error], [409, 'MODIFICADO_DESPUES']);
+    assert.deepEqual([ctxDe(a).semana('2027-01-25')?.guardia?.id, ctxDe(a).semana('2027-01-25')?.estado], [LAURA, 'PLANIFICADO']);
+    // c) Editada después (id nuevo): tampoco.
+    const pc = plan(planGuardia(ctxDe(a), LAURA, '2027-02-02'));
+    const ic = inversaConRegistro([pc.op], [await ok(pc.op)], pc.inversa);
+    await ok(plan(planGuardia(ctxDe(a), MARTA, '2027-02-02')).op);
+    assert.equal((await enviar(ic[0])).statusCode, 409);
+    assert.equal(ctxDe(a).semana('2027-02-01')?.guardia?.id, MARTA);
+    // Guardia festiva con festivo nuevo: el festivo se anula solo si su guardia es la creada.
+    const pf = plan(planGuardiaFestiva(ctxDe(a), '2027-02-10', 'RITA', MARTA, 'Prova'));
+    const ops = [...(pf.previas ?? []), pf.op];
+    const resp: RespuestaOp[] = [];
+    for (const op of ops) resp.push(await ok(op));
+    const inf = inversaConRegistro(ops, resp, pf.inversa);
+    const gf = fes(resp[1]).guardia;
+    assert.deepEqual(inf, [{ k: 'anular_festivo', fecha: '2027-02-10',
+      esperado: { id: fes(resp[1]).id, guardia: { id: gf?.id, farmacia: 'RITA', persona_id: MARTA, estado: 'CONFIRMADO' } } }]);
+    await ok({ k: 'estado_guardia_festivo', fecha: '2027-02-10', estado: 'PLANIFICADO' });
+    const rf = await enviar(inf[0]);
+    assert.deepEqual([rf.statusCode, rf.json().error], [409, 'MODIFICADO_DESPUES']);
+    assert.equal(ctxDe(a).festivo('2027-02-10')?.nombre, 'Prova');
+  });
+
+  test('pila con registro: crear, editar y goma (semana y festiva); deshacer todo en orden reancla los ids restaurados y deja todo como estaba', async () => {
+    const inicio = vistaSinIds(a);
+    const pila: OpGuardia[][] = [];
+    const hacer = async (r: ResultadoPlan) => {
+      const p = plan(r);
+      const ops = [...(p.previas ?? []), p.op];
+      const resp: RespuestaOp[] = [];
+      for (const op of ops) resp.push(await ok(op));
+      pila.push(inversaConRegistro(ops, resp, p.inversa));
+    };
+    await hacer(planGuardiaFestiva(ctxDe(a), '2027-03-01', 'PIO', AINA, 'Prova 2'));
+    await hacer(planGuardiaFestiva(ctxDe(a), '2027-03-01', 'OTRA', null, 'Prova 2'));
+    await hacer(planGomaGuardiaFestivo(ctxDe(a), '2027-03-01'));
+    await hacer(planGuardia(ctxDe(a), LAURA, '2027-03-09'));
+    await hacer(planGuardia(ctxDe(a), MARTA, '2027-03-09'));
+    await hacer(planGomaSemana(ctxDe(a), '2027-03-08'));
+    while (pila.length) {
+      const inv = pila.pop() as OpGuardia[];
+      const aplicados: { op: OpGuardia; respuesta: RespuestaOp }[] = [];
+      for (const op of inv) {
+        const r = await enviar(op);
+        assert.ok(r.statusCode === 200 || r.statusCode === 201, `${op.k}: ${r.body}`); // nunca «modificado después»
+        aplicados.push({ op, respuesta: r.json() as RespuestaOp });
+      }
+      for (let i = 0; i < pila.length; i++) pila[i] = reanclarEsperados(pila[i], aplicados);
+    }
+    assert.equal(vistaSinIds(a), inicio);
+    // Valores distintos: no se reancla (seguirá saliendo «modificado después»).
+    const esperado = { id: 'x', farmacia: 'PIO' as const, persona_guardia_id: AINA, persona_apoyo_sabado_id: null, estado: 'CONFIRMADO' as const };
+    const otra = { lunes: '2027-03-08', domingo: '2027-03-14', id: 'y', farmacia: 'PIO' as const, guardia: null, apoyo: null, estado: 'CONFIRMADO' as const, horas_guardia: 0, horas_apoyo: 0, festivos: [] };
+    const op: OpGuardia = { k: 'anular_semana', lunes: '2027-03-08', esperado };
+    assert.deepEqual(reanclarEsperados([op], [{ op: { k: 'semana', lunes: '2027-03-08', farmacia: 'PIO', guardia: null, apoyo: null }, respuesta: otra }]), [op]);
+    assert.deepEqual(reanclarEsperados([op], [{ op: { k: 'semana', lunes: '2027-03-08', farmacia: 'PIO', guardia: AINA, apoyo: null },
+      respuesta: { ...otra, guardia: { id: AINA, nombre: 'Aina', farmacia: 'PIO', iniciales: 'AB' } } }]), [{ ...op, esperado: { ...esperado, id: 'y' } }]);
+  });
+
+  test('vuelta atrás fallida: texto de lo creado (tipo, fecha, farmacia/persona y estado)', () => {
+    const c = ctxDe(a);
+    assert.equal(textoCreado({ k: 'semana', lunes: '2027-01-04', farmacia: 'PIO', guardia: null, apoyo: null, estado: 'PLANIFICADO' }, c),
+      'Semana 4–10 ene 2027 · PIO (por asignar) · planificada');
+    assert.equal(textoCreado({ k: 'guardia_festivo', fecha: '2027-01-06', farmacia: 'RITA', persona: MARTA }, c), 'Guardia festiva 6 ene 2027 · RITA (Marta Vila Soler)');
+    assert.equal(textoCreado({ k: 'festivo', fecha: '2027-01-06', nombre: 'Reis', ambito: 'LOCAL' }, c), 'Festivo 6 ene 2027 · Reis');
+    assert.equal(textoCreado({ k: 'anular_semana', lunes: '2027-01-04' }, c), null);
   });
 });

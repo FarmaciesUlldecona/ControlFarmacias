@@ -61,9 +61,10 @@ function bdSimulada(o: { eventos?: Fila[]; convenio?: Fila[]; ajustes?: Fila[]; 
   const convenio = (o.convenio ?? []).map((c) => ({ ...c }));
   const ajustes = (o.ajustes ?? []).map((a) => ({ ...a }));
   // TA3-REAL (migración 34): guardias_semana, guardias_festivo y festivos.
-  const semanas: Fila[] = (o.semanas ?? []).map((s) => ({ anulada: false, persona_apoyo_sabado_id: null, ...s }));
+  // TA4-4 (migración 41): columna estado, por defecto CONFIRMADO.
+  const semanas: Fila[] = (o.semanas ?? []).map((s) => ({ anulada: false, persona_apoyo_sabado_id: null, estado: 'CONFIRMADO', ...s }));
   const festivos: Fila[] = (o.festivos ?? []).map((f) => ({ anulado: false, ambito: 'LOCAL', farmacia: null, ...f }));
-  const gfs: Fila[] = (o.guardiasFestivo ?? []).map((g) => ({ anulada: false, ...g }));
+  const gfs: Fila[] = (o.guardiasFestivo ?? []).map((g) => ({ anulada: false, estado: 'CONFIRMADO', ...g }));
   const log: Consulta[] = [];
   let conexiones = 0;
   let liberadas = 0;
@@ -91,18 +92,24 @@ function bdSimulada(o: { eventos?: Fila[]; convenio?: Fila[]; ajustes?: Fila[]; 
     if (sql === SQL.semanaBloqueo) return semanas.filter((s) => !s.anulada && s.lunes === p[0]).map((s) => ({ ...s }));
     if (sql === SQL.anularSemana) return semanas.filter((s) => s.id === p[0] && !s.anulada).map((s) => ({ ...Object.assign(s, { anulada: true }) }));
     if (sql === SQL.insertarSemana) {
-      const [lunes, farmacia, guardia, apoyo] = p as (string | null)[];
+      // TA4-4 (migración 41): persona de guardia opcional en PIO/RITA; OTRA sin personas; estado (por defecto CONFIRMADO).
+      const [lunes, farmacia, guardia, apoyo, estado = 'CONFIRMADO'] = p as (string | null)[];
       if (new Date(`${lunes}T00:00:00Z`).getUTCDay() !== 1) throw check('guardias_semana_lunes_check');
       if (!['PIO', 'RITA', 'OTRA'].includes(String(farmacia))) throw check('guardias_semana_farmacia_check');
-      if (farmacia === 'OTRA' ? guardia !== null || apoyo !== null : guardia === null) throw check('guardias_semana_personas_check');
+      if (farmacia === 'OTRA' && (guardia !== null || apoyo !== null)) throw check('guardias_semana_otra_sin_personas');
+      if (!['PLANIFICADO', 'CONFIRMADO'].includes(String(estado))) throw check('guardias_semana_estado');
       if (apoyo !== null && apoyo === guardia) throw check('guardias_semana_apoyo_distinto_check');
       const sab = mas(String(lunes), 5);
       if (guardia !== null) persona(guardia, farmacia, [sab, mas(String(lunes), 6)], 'guardias_semana_persona_guardia_fk');
       if (apoyo !== null) persona(apoyo, farmacia, [sab], 'guardias_semana_persona_apoyo_fk');
       if (semanas.some((s) => !s.anulada && s.lunes === lunes)) throw unico('guardias_semana_lunes_unico');
-      const f: Fila = { id: randomUUID(), lunes, farmacia, persona_guardia_id: guardia, persona_apoyo_sabado_id: apoyo, anulada: false, created_at: AHORA, updated_at: AHORA };
+      const f: Fila = { id: randomUUID(), lunes, farmacia, persona_guardia_id: guardia, persona_apoyo_sabado_id: apoyo, estado, anulada: false, created_at: AHORA, updated_at: AHORA };
       semanas.push(f);
       return [{ ...f }];
+    }
+    if (sql === SQL.estadoSemana) {
+      if (!['PLANIFICADO', 'CONFIRMADO'].includes(String(p[1]))) throw check('guardias_semana_estado');
+      return semanas.filter((s) => s.id === p[0] && !s.anulada).map((s) => ({ ...Object.assign(s, { estado: p[1], updated_at: AHORA }) }));
     }
     if (sql === SQL.festivosPeriodo) return festivos.filter((f) => f.farmacia === null && !f.anulado && entre(f.fecha)).map((f) => ({ ...f }));
     if (sql === SQL.festivoBloqueo) return festivos.filter((f) => f.farmacia === null && !f.anulado && f.fecha === p[0]).map((f) => ({ ...f }));
@@ -127,14 +134,20 @@ function bdSimulada(o: { eventos?: Fila[]; convenio?: Fila[]; ajustes?: Fila[]; 
     if (sql === SQL.guardiaFestivoBloqueo) return gfs.filter((g) => !g.anulada && g.fecha === p[0]).map((g) => ({ ...g }));
     if (sql === SQL.anularGuardiaFestivo) return gfs.filter((g) => g.id === p[0] && !g.anulada).map((g) => ({ ...Object.assign(g, { anulada: true }) }));
     if (sql === SQL.insertarGuardiaFestivo) {
-      const [fecha, farmacia, pid] = p as (string | null)[];
-      if (farmacia === 'OTRA' ? pid !== null : pid === null) throw check('guardias_festivo_personas_check');
+      // TA4-4 (migración 41): persona opcional en PIO/RITA; OTRA sin persona; estado.
+      const [fecha, farmacia, pid, estado = 'CONFIRMADO'] = p as (string | null)[];
+      if (farmacia === 'OTRA' && pid !== null) throw check('guardias_festivo_otra_sin_persona');
+      if (!['PLANIFICADO', 'CONFIRMADO'].includes(String(estado))) throw check('guardias_festivo_estado');
       if (!festivos.some((f) => !f.anulado && f.farmacia === null && f.fecha === fecha)) throw errorPg('P0001', `NO_ES_FESTIVO:${String(fecha)}`);
       if (pid !== null) persona(pid, farmacia, [String(fecha)], 'guardias_festivo_persona_fk');
       if (gfs.some((g) => !g.anulada && g.fecha === fecha)) throw unico('guardias_festivo_fecha_unico');
-      const g: Fila = { id: randomUUID(), fecha, farmacia, persona_id: pid, anulada: false, created_at: AHORA, updated_at: AHORA };
+      const g: Fila = { id: randomUUID(), fecha, farmacia, persona_id: pid, estado, anulada: false, created_at: AHORA, updated_at: AHORA };
       gfs.push(g);
       return [{ ...g }];
+    }
+    if (sql === SQL.estadoGuardiaFestivo) {
+      if (!['PLANIFICADO', 'CONFIRMADO'].includes(String(p[1]))) throw check('guardias_festivo_estado');
+      return gfs.filter((g) => g.id === p[0] && !g.anulada).map((g) => ({ ...Object.assign(g, { estado: p[1], updated_at: AHORA }) }));
     }
     return null;
   };
@@ -642,6 +655,8 @@ describe('TA-REAL: transacciones (simulado, sin conexión)', () => {
         query: async (sql) => {
           log.push(sql);
           return { rows: sql === SQL.diagnostico ? [{ trabajadoras: '13', convenio_anual: '2', eventos_calendario: '0', guardias_semana: '52', guardias_festivo: '3',
+            guardias_semana_planificadas: '40', guardias_semana_confirmadas: '12', guardias_semana_sin_persona: '2',
+            guardias_festivo_planificadas: '1', guardias_festivo_confirmadas: '2', guardias_festivo_sin_persona: '1',
             festivos: '14', trabajadores_historial: '15', modulo: ['RITA', 'PIO'], anios: [2026, 2027] }] : [] };
         },
         release: () => {},
@@ -650,7 +665,12 @@ describe('TA-REAL: transacciones (simulado, sin conexión)', () => {
     };
     const d = await crearAdaptadorRrhhReal({ pool }).diagnostico();
     assert.deepEqual(d, { trabajadoras: 13, convenio_anual: 2, eventos_calendario: 0, guardias_semana: 52, guardias_festivo: 3, festivos: 14, trabajadores_historial: 15,
+      // TA4-4: por estado y sin persona (PIO/RITA; OTRA nunca lleva persona).
+      guardias_semana_planificadas: 40, guardias_semana_confirmadas: 12, guardias_semana_sin_persona: 2,
+      guardias_festivo_planificadas: 1, guardias_festivo_confirmadas: 2, guardias_festivo_sin_persona: 1,
       modulo_pio_rita: true, anios_convenio: [2026, 2027], anios_convenio_faltan: [2028] });
+    assert.match(SQL.diagnostico, /farmacia <> 'OTRA' and persona_guardia_id is null/);
+    assert.match(SQL.diagnostico, /farmacia <> 'OTRA' and persona_id is null/);
     assert.match(SQL.diagnostico, /from public\.guardias_semana where not anulada/);
     assert.match(SQL.diagnostico, /from public\.guardias_festivo where not anulada/);
     assert.match(SQL.diagnostico, /from public\.festivos where not anulado/);
@@ -756,7 +776,13 @@ describe('TA3-REAL: errores de la migración 34 → mensaje llano (nunca el text
       [con('P0001', 'NO_ES_FESTIVO:2027-01-07'), 'NO_ES_FESTIVO', 409, /El 07\/01\/2027 no es un festivo común/],
       [con('P0001', 'FARMACIA_NO_HABILITADA_EN_MODULO:OTRA'), 'FARMACIA_NO_HABILITADA_EN_MODULO', 403],
       [con('23514', 'x', 'guardias_semana_lunes_check'), 'GUARDIA_SEMANA_REGLA', 400],
-      [con('23514', 'x', 'guardias_semana_apoyo_distinto_check'), 'GUARDIA_SEMANA_REGLA', 400],
+      // TA4-4 (migración 41): apoyo = guardia, mensaje propio (por la restricción o por el mensaje del trigger).
+      [con('23514', 'x', 'guardias_semana_apoyo_distinto_check'), 'GUARDIA_APOYO_DISTINTO', 400],
+      [con('P0001', 'guardias_semana_apoyo_distinto'), 'GUARDIA_APOYO_DISTINTO', 400],
+      [con('23514', 'x', 'guardias_semana_otra_sin_personas'), 'GUARDIA_SEMANA_REGLA', 400],
+      [con('23514', 'x', 'guardias_semana_estado'), 'GUARDIA_SEMANA_REGLA', 400],
+      [con('23514', 'x', 'guardias_festivo_otra_sin_persona'), 'GUARDIA_FESTIVO_REGLA', 400],
+      [con('23514', 'x', 'guardias_festivo_estado'), 'GUARDIA_FESTIVO_REGLA', 400],
       [con('23514', 'new row for relation "guardias_festivo" violates check constraint "guardias_festivo_personas_check"'), 'GUARDIA_FESTIVO_REGLA', 400],
       [con('23514', 'x', 'festivos_descripcion_check'), 'FESTIVO_REGLA', 400],
       [con('23514', 'x', 'trabajadoras_horas_check'), 'REGLA_TABLA', 400],
@@ -784,10 +810,10 @@ describe('TA3-REAL: la base simulada aplica las reglas de la migración 34 (como
   test('guardias_semana: lunes, personas según farmacia, apoyo distinto, FK de farmacia, alta sábado/domingo, único entre no anuladas', async () => {
     const bd = bdSimulada({ semanas: [semanaFila()] });
     const c = await cliente(bd);
-    const ins = (l: string, f: string, g: string | null, a: string | null) => c.query(SQL.insertarSemana, [l, f, g, a]);
+    const ins = (l: string, f: string, g: string | null, a: string | null, e = 'CONFIRMADO') => c.query(SQL.insertarSemana, [l, f, g, a, e]);
     await rechaza(ins('2027-01-05', 'PIO', AINA, null), '23514', 'guardias_semana_lunes_check');
-    await rechaza(ins('2027-01-11', 'PIO', null, null), '23514', 'guardias_semana_personas_check');
-    await rechaza(ins('2027-01-11', 'OTRA', AINA, null), '23514', 'guardias_semana_personas_check');
+    await rechaza(ins('2027-01-11', 'OTRA', AINA, null), '23514', 'guardias_semana_otra_sin_personas');
+    await rechaza(ins('2027-01-11', 'PIO', AINA, null, 'PROVISIONAL'), '23514', 'guardias_semana_estado');
     await rechaza(ins('2027-01-11', 'PIO', AINA, AINA), '23514', 'guardias_semana_apoyo_distinto_check');
     await rechaza(ins('2027-01-11', 'RITA', AINA, null), '23503', 'guardias_semana_persona_guardia_fk'); // Aina es de PIO
     await rechaza(ins('2025-12-22', 'PIO', AINA, null), 'P0001', new RegExp(`^PERSONA_NO_VALIDA:${AINA}:2025-12-27$`)); // alta el 01/01/2026
@@ -795,13 +821,16 @@ describe('TA3-REAL: la base simulada aplica las reglas de la migración 34 (como
     await c.query(SQL.anularSemana, [bd.semanas[0].id]);
     await ins(LUNES, 'OTRA', null, null); // anulada la vigente, el lunes queda libre (índice parcial)
     assert.deepEqual(bd.semanas.map((s) => [s.farmacia, s.anulada]), [['PIO', true], ['OTRA', false]]);
+    // TA4-4: PIO/RITA por asignar (con o sin apoyo) y PLANIFICADO.
+    await ins('2027-01-11', 'PIO', null, ELENA, 'PLANIFICADO');
+    assert.deepEqual([bd.semanas[2].persona_guardia_id, bd.semanas[2].persona_apoyo_sabado_id, bd.semanas[2].estado], [null, ELENA, 'PLANIFICADO']);
   });
   test('guardias_festivo: festivo común no anulado, personas según farmacia, FK y alta, único; festivos: reglas y único', async () => {
     const bd = bdSimulada({ festivos: [festivoFila(), festivoFila({ fecha: '2027-01-07', farmacia: 'PIO', descripcion: 'Solo PIO' })] });
     const c = await cliente(bd);
     await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-07', 'PIO', AINA]), 'P0001', /^NO_ES_FESTIVO:2027-01-07$/); // el de PIO no es común
-    await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'PIO', null]), '23514', 'guardias_festivo_personas_check');
-    await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'OTRA', AINA]), '23514', 'guardias_festivo_personas_check');
+    await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'OTRA', AINA, 'CONFIRMADO']), '23514', 'guardias_festivo_otra_sin_persona');
+    await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'PIO', null, 'X']), '23514', 'guardias_festivo_estado');
     await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'RITA', AINA]), '23503', 'guardias_festivo_persona_fk');
     await c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'PIO', AINA]);
     await rechaza(c.query(SQL.insertarGuardiaFestivo, ['2027-01-06', 'OTRA', null]), '23505', 'guardias_festivo_fecha_unico');
@@ -821,8 +850,11 @@ describe('TA3-REAL: adaptador REAL de guardias y festivos (simulado)', () => {
   test('consultas: columnas de la migración 34, sin anuladas, solo festivos comunes; editar = anular + insertar; nunca DELETE ni columna autor', () => {
     for (const k of ['semanasPeriodo', 'semanaBloqueo', 'guardiasFestivoPeriodo', 'guardiaFestivoBloqueo'] as const) assert.match(SQL[k], /and not anulada/, k);
     for (const k of ['festivosPeriodo', 'festivoBloqueo'] as const) assert.match(SQL[k], /farmacia is null and not anulado/, k);
-    assert.match(SQL.insertarSemana, /\(lunes, farmacia, persona_guardia_id, persona_apoyo_sabado_id\)/);
-    assert.match(SQL.insertarGuardiaFestivo, /\(fecha, farmacia, persona_id\)/);
+    // TA4-4 (migración 41): con estado; cambiar el estado = UPDATE de la fila vigente.
+    assert.match(SQL.insertarSemana, /\(lunes, farmacia, persona_guardia_id, persona_apoyo_sabado_id, estado\)/);
+    assert.match(SQL.insertarGuardiaFestivo, /\(fecha, farmacia, persona_id, estado\)/);
+    assert.match(SQL.estadoSemana, /update public\.guardias_semana set estado = \$2 where id = \$1::uuid and not anulada/);
+    assert.match(SQL.estadoGuardiaFestivo, /update public\.guardias_festivo set estado = \$2 where id = \$1::uuid and not anulada/);
     assert.match(SQL.insertarFestivo, /\(fecha, ambito, farmacia, descripcion\) values \(\$1::date, \$2, null, \$3\)/);
     for (const k of ['anularSemana', 'anularGuardiaFestivo'] as const) assert.match(SQL[k], /set anulada = true where id = \$1::uuid and not anulada/);
     assert.match(SQL.anularFestivo, /set anulado = true where id = \$1::uuid and not anulado/);
@@ -880,8 +912,8 @@ describe('TA3-REAL: adaptador REAL de guardias y festivos (simulado)', () => {
     assert.deepEqual([bd.festivos[0].farmacia, bd.festivos[0].descripcion], [null, 'Reyes']);
     assert.equal(await g.crearFestivo('2027-01-06', 'Otra vez', 'LOCAL', 'Marc'), 'FESTIVO_DUPLICADO');
     assert.equal(bd.festivos.length, 1);
-    // Guardia del festivo sin persona: por defecto, la de guardia de esa semana (misma farmacia).
-    const gf = await g.guardarGuardiaFestivo('2027-01-06', 'PIO', null, 'Marc');
+    // Guardia del festivo sin indicar persona: por defecto, la de guardia de esa semana (misma farmacia).
+    const gf = await g.guardarGuardiaFestivo('2027-01-06', 'PIO', undefined, 'Marc');
     assert.equal(typeof gf === 'object' && gf.guardia?.persona?.id, AINA);
     bd.log.length = 0;
     const baja = await g.anularFestivo('2027-01-06', 'Marc');
@@ -898,7 +930,6 @@ describe('TA3-REAL: adaptador REAL de guardias y festivos (simulado)', () => {
     const g = crearAdaptadorRrhhReal({ pool: bd.pool }).guardiasTa3;
     assert.equal(await g.guardarGuardiaFestivo('2027-01-07', 'PIO', AINA, 'Marc'), 'NO_ES_FESTIVO');
     assert.equal(await g.guardarGuardiaFestivo('2027-01-06', 'RITA', AINA, 'Marc'), 'PERSONA_NO_VALIDA');
-    assert.equal(await g.guardarGuardiaFestivo('2027-01-06', 'PIO', null, 'Marc'), 'PERSONA_OBLIGATORIA'); // sin semana de guardia
     assert.equal(await g.guardarGuardiaFestivo('2027-01-06', 'OTRA', AINA, 'Marc'), 'OTRA_SIN_PERSONAS');
     assert.deepEqual(escrituras(bd.log), []);
     await g.guardarGuardiaFestivo('2027-01-06', 'PIO', AINA, 'Marc');
@@ -906,6 +937,10 @@ describe('TA3-REAL: adaptador REAL de guardias y festivos (simulado)', () => {
     await g.guardarGuardiaFestivo('2027-01-06', 'OTRA', null, 'Marc');
     assert.deepEqual(escrituras(bd.log), [SQL.anularGuardiaFestivo, SQL.insertarGuardiaFestivo]);
     assert.deepEqual(bd.gfs.map((x) => [x.farmacia, x.anulada]), [['PIO', true], ['OTRA', false]]);
+    // TA4-4: PIO sin persona (sin semana de guardia) = por asignar, PLANIFICADA si se pide (antes PERSONA_OBLIGATORIA).
+    const pa = await g.guardarGuardiaFestivo('2027-01-06', 'PIO', undefined, 'Marc', { estado: 'PLANIFICADO' });
+    assert.deepEqual(typeof pa === 'object' && [pa.guardia?.farmacia, pa.guardia?.persona, pa.guardia?.estado], ['PIO', null, 'PLANIFICADO']);
+    assert.deepEqual([bd.gfs[2].persona_id, bd.gfs[2].estado], [null, 'PLANIFICADO']);
   });
 
   test('ficha anual: fechas de festivos y «Guardias del año» desde las tablas (solo lectura)', async () => {

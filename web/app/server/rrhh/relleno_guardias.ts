@@ -19,8 +19,9 @@
  *  - Festivos del año, si aún no existen (por nombre): los del año anterior con el mismo día y mes, salvo los de
  *    FESTIVOS_PASCUA (Pascua calculada, sin dependencias). Los que caían en otra fecha móvil (relativa a la Pascua del
  *    año anterior) no se crean: se listan como «festivo a revisar».
- *  - Migración 34: PIO/RITA exigen persona (guardias_semana_personas_check y guardias_festivo_personas_check), así
- *    que sin persona disponible no se crea esa guardia: aviso «sin persona disponible» y queda sin asignar.
+ *  - TA4-4 (migración 41): todo lo que crea el relleno entra como PLANIFICADO. PIO/RITA ya admiten la guardia sin
+ *    persona: sin persona disponible se crea igual, «por asignar», y el aviso «sin persona disponible» queda informativo.
+ *  - TA4-4: «Solo semanas» (soloSemanas): solo la guardia semanal, sin festivos nuevos ni guardias festivas.
  *
  * Solo sintaxis TypeScript borrable.
  */
@@ -123,8 +124,9 @@ export function personaPropuesta(hechos: readonly Hecho[], fichas: ReadonlyMap<s
  * Plan de relleno de un año. `previo`: vista del año anterior (null si no se puede leer: la rotación empieza en
  * ROTACION_FARMACIAS[0] y sin historial de personas, con aviso). `actual`: vista del año (lo que ya existe no se toca).
  */
-export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | null; actual: GuardiasDTO; fichas: readonly Trabajadora[] }): PlanRelleno {
+export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | null; actual: GuardiasDTO; fichas: readonly Trabajadora[]; soloSemanas?: boolean }): PlanRelleno {
   const { anio } = o;
+  const soloSemanas = o.soloSemanas === true;
   const ini = `${anio}-01-01`;
   const fin = `${anio}-12-31`;
   const fichas = new Map(o.fichas.map((t) => [t.id, t]));
@@ -154,7 +156,7 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
   const festivos: FestivoRelleno[] = [];
   const previos = (o.previo?.festivos ?? []).filter((f) => f.fecha.startsWith(`${anio - 1}-`)).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const pascuaAntes = pascua(anio - 1);
-  for (const f of previos) {
+  for (const f of soloSemanas ? [] : previos) {
     const n = normalizarNombreFestivo(f.nombre);
     if (nombres.has(n)) continue;
     const desplazamiento = FESTIVOS_PASCUA[n];
@@ -178,6 +180,7 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
     ocupadas.set(fecha, f.nombre);
     pasos.push({ op: { k: 'festivo', fecha, nombre: f.nombre, ambito: f.ambito }, inversa: { k: 'anular_festivo', fecha } });
   }
+  const PLAN = 'PLANIFICADO' as const;
 
   // 2. Guardia semanal: lunes del año, rotación desde la última semana con guardia anterior.
   const lunesAnio: string[] = [];
@@ -193,14 +196,16 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
     ultima = farmacia;
     if (farmacia === 'OTRA') {
       semanasPlan.push({ lunes, farmacia, guardia: null, apoyo: null, crear: true });
-      pasos.push({ op: { k: 'semana', lunes, farmacia, guardia: null, apoyo: null }, inversa: { k: 'anular_semana', lunes } });
+      pasos.push({ op: { k: 'semana', lunes, farmacia, guardia: null, apoyo: null, estado: PLAN }, inversa: { k: 'anular_semana', lunes } });
       continue;
     }
     const [sab, dom] = [sabadoDe(lunes), domingoDe(lunes)];
     const g = personaPropuesta(hechos, fichas, farmacia, 'G', sab, [sab, dom]);
     if (g.persona === null) {
-      semanasPlan.push({ lunes, farmacia, guardia: null, apoyo: null, crear: false });
-      avisos.push({ tipo: 'SIN_PERSONA', fecha: lunes, texto: `Semana del ${dm(lunes)}: ${farmacia} sin persona disponible para la guardia; queda sin asignar.` });
+      // TA4-4: se crea igual, por asignar (sin apoyo: no hay a quién proponer junto a nadie).
+      semanasPlan.push({ lunes, farmacia, guardia: null, apoyo: null, crear: true });
+      avisos.push({ tipo: 'SIN_PERSONA', fecha: lunes, texto: `Semana del ${dm(lunes)}: ${farmacia} sin persona disponible para la guardia; queda por asignar.` });
+      pasos.push({ op: { k: 'semana', lunes, farmacia, guardia: null, apoyo: null, estado: PLAN }, inversa: { k: 'anular_semana', lunes } });
       continue;
     }
     const a = personaPropuesta(hechos, fichas, farmacia, 'A', sab, [sab], g.persona.id);
@@ -210,7 +215,7 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
     hechos.push({ farmacia, papel: 'G', persona: g.persona.id, fecha: sab });
     if (a.persona) hechos.push({ farmacia, papel: 'A', persona: a.persona.id, fecha: sab });
     semanasPlan.push({ lunes, farmacia, guardia: personaDe(g.persona), apoyo: personaDe(a.persona ?? undefined), crear: true });
-    pasos.push({ op: { k: 'semana', lunes, farmacia, guardia: g.persona.id, apoyo: a.persona?.id ?? null }, inversa: { k: 'anular_semana', lunes } });
+    pasos.push({ op: { k: 'semana', lunes, farmacia, guardia: g.persona.id, apoyo: a.persona?.id ?? null, estado: PLAN }, inversa: { k: 'anular_semana', lunes } });
   }
 
   // 3. Guardia festiva de un día: festivos del año (los que hay y los nuevos), rotación propia desde el último festivo
@@ -221,25 +226,27 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
   let ultimaF: FarmaciaGuardia | null = null;
   for (const f of [...festivosVista.values()].filter((x) => x.fecha < ini && x.guardia !== null).sort((a, b) => a.fecha.localeCompare(b.fecha))) ultimaF = f.guardia?.farmacia ?? null;
   const festivas: FestivaRelleno[] = [];
-  for (const f of todos) {
+  for (const f of soloSemanas ? [] : todos) {
     if (f.guardia !== null) { ultimaF = f.guardia; continue; }
     const farmacia = siguienteFarmacia(ultimaF);
     ultimaF = farmacia;
     const nuevo = delPlan.has(f.fecha);
     if (farmacia === 'OTRA') {
       festivas.push({ fecha: f.fecha, nombre: f.nombre, farmacia, persona: null, crear: true, nuevo });
-      pasos.push({ op: { k: 'guardia_festivo', fecha: f.fecha, farmacia, persona: null }, inversa: { k: 'anular_guardia_festivo', fecha: f.fecha } });
+      pasos.push({ op: { k: 'guardia_festivo', fecha: f.fecha, farmacia, persona: null, estado: PLAN }, inversa: { k: 'anular_guardia_festivo', fecha: f.fecha } });
       continue;
     }
     const p = personaPropuesta(hechos, fichas, farmacia, 'GF', f.fecha, [f.fecha]);
     if (p.persona === null) {
-      festivas.push({ fecha: f.fecha, nombre: f.nombre, farmacia, persona: null, crear: false, nuevo });
-      avisos.push({ tipo: 'SIN_PERSONA', fecha: f.fecha, texto: `${dm(f.fecha)} ${f.nombre}: ${farmacia} sin persona disponible para la guardia festiva; queda sin asignar.` });
+      // TA4-4: se crea igual, por asignar.
+      festivas.push({ fecha: f.fecha, nombre: f.nombre, farmacia, persona: null, crear: true, nuevo });
+      avisos.push({ tipo: 'SIN_PERSONA', fecha: f.fecha, texto: `${dm(f.fecha)} ${f.nombre}: ${farmacia} sin persona disponible para la guardia festiva; queda por asignar.` });
+      pasos.push({ op: { k: 'guardia_festivo', fecha: f.fecha, farmacia, persona: null, estado: PLAN }, inversa: { k: 'anular_guardia_festivo', fecha: f.fecha } });
       continue;
     }
     hechos.push({ farmacia, papel: 'GF', persona: p.persona.id, fecha: f.fecha });
     festivas.push({ fecha: f.fecha, nombre: f.nombre, farmacia, persona: personaDe(p.persona), crear: true, nuevo });
-    pasos.push({ op: { k: 'guardia_festivo', fecha: f.fecha, farmacia, persona: p.persona.id }, inversa: { k: 'anular_guardia_festivo', fecha: f.fecha } });
+    pasos.push({ op: { k: 'guardia_festivo', fecha: f.fecha, farmacia, persona: p.persona.id, estado: PLAN }, inversa: { k: 'anular_guardia_festivo', fecha: f.fecha } });
   }
 
   // Pasos: festivos, semanas, guardias festivas (en ese orden; las guardias festivas necesitan su festivo).
@@ -249,6 +256,7 @@ export function planRellenoGuardias(o: { anio: number; previo: GuardiasDTO | nul
   const nf = festivas.filter((f) => f.crear).length;
   return {
     anio, semanas: semanasPlan, festivos, festivas, avisos, pasos,
-    texto: `Guardias ${anio} por rotación: ${plural(ns, 'semana', 'semanas')}, ${plural(festivos.length, 'festivo', 'festivos')} y ${plural(nf, 'guardia festiva', 'guardias festivas')}`,
+    texto: soloSemanas ? `Guardias ${anio} por rotación (solo semanas): ${plural(ns, 'semana', 'semanas')}`
+      : `Guardias ${anio} por rotación: ${plural(ns, 'semana', 'semanas')}, ${plural(festivos.length, 'festivo', 'festivos')} y ${plural(nf, 'guardia festiva', 'guardias festivas')}`,
   };
 }

@@ -9,8 +9,8 @@ import { Link } from 'react-router-dom';
 import { ANIOS_CONVENIO } from '../server/rrhh/contrato.ts';
 import { CODIGO_TIPO_EVENTO, TEXTO_TIPO_EVENTO, diaSemana, lunesDe, textoPeriodoCambio } from '../server/rrhh/eventos.ts';
 import {
-  COLOR_FARMACIA_GUARDIA, COLOR_FESTIVA_GUARDIA, HORARIO_GUARDIA, HORAS_SERVICIO, TEXTO_AMBITO, TEXTO_FARMACIA_GUARDIA, textoTramos,
-  type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type PersonaGuardia, type SemanaGuardiaVista,
+  COLOR_FARMACIA_GUARDIA, COLOR_FESTIVA_GUARDIA, HORARIO_GUARDIA, HORAS_SERVICIO, TEXTO_AMBITO, TEXTO_FARMACIA_GUARDIA, TEXTO_POR_ASIGNAR, textoTramos,
+  type EstadoGuardia, type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type PersonaGuardia, type SemanaGuardiaVista,
 } from '../server/rrhh/guardias.ts';
 import { useApiRecargable } from './api.ts';
 import { useAnio } from './ficha_anual.tsx';
@@ -114,24 +114,26 @@ export const estiloGuardia = (f: FarmaciaGuardia) => estiloDe('semanal', f);
 /** TA4: color de la guardia festiva de un día (marca diaria, distinta de la barra semanal). */
 export const estiloGuardiaFestiva = (f: FarmaciaGuardia) => estiloDe('festiva', f);
 
-export function ChipGuardia({ f }: { f: FarmaciaGuardia }) {
-  return <span className="gu-chip" style={estiloGuardia(f)} data-guardia-farmacia={f}>{f}</span>;
+export function ChipGuardia({ f, planificado = false }: { f: FarmaciaGuardia; planificado?: boolean }) {
+  return <span className={`gu-chip${planificado ? ' planificado' : ''}`} style={estiloGuardia(f)} data-guardia-farmacia={f}>{f}</span>;
 }
 
-/** Texto corto de una semana para la banda del año: «G: AB · A: CD»; OTRA; sin asignar. */
+/** Texto corto de una semana para la banda del año: «G: AB · A: CD»; OTRA; sin asignar. TA4-4: «G: ?» por asignar. */
 export function textoBanda(s: SemanaGuardiaVista): string {
   if (s.farmacia === null) return 'sin asignar';
   if (s.farmacia === 'OTRA') return 'OTRA';
-  return `G: ${s.guardia?.iniciales ?? '—'}${s.apoyo ? ` · A: ${s.apoyo.iniciales}` : ''}`;
+  return `G: ${s.guardia?.iniciales ?? '?'}${s.apoyo ? ` · A: ${s.apoyo.iniciales}` : ''}`;
 }
-/** Texto largo: «Guardia: Nombre · Apoyo sábado: Nombre». */
+/** Texto largo: «Guardia: Nombre · Apoyo sábado: Nombre». TA4-4: «por asignar» y « (planificada)». */
 export function textoGuardiaSemana(s: SemanaGuardiaVista): string {
   if (s.farmacia === null) return 'Guardia: sin asignar';
-  if (s.farmacia === 'OTRA') return `Guardia: ${TEXTO_FARMACIA_GUARDIA.OTRA}`;
-  return `Guardia: ${s.guardia?.nombre ?? '—'} · Apoyo sábado: ${s.apoyo?.nombre ?? '—'}`;
+  const plan = s.estado === 'PLANIFICADO' ? ' (planificada)' : '';
+  if (s.farmacia === 'OTRA') return `Guardia: ${TEXTO_FARMACIA_GUARDIA.OTRA}${plan}`;
+  return `Guardia: ${s.guardia?.nombre ?? TEXTO_POR_ASIGNAR} · Apoyo sábado: ${s.apoyo?.nombre ?? '—'}${plan}`;
 }
 const textoGuardiaFestivo = (f: FestivoVista) => (f.guardia === null ? 'guardia sin asignar'
-  : f.guardia.farmacia === 'OTRA' ? `guardia ${TEXTO_FARMACIA_GUARDIA.OTRA}` : `guardia ${f.guardia.farmacia} · ${f.guardia.persona?.nombre ?? '—'}`);
+  : f.guardia.farmacia === 'OTRA' ? `guardia ${TEXTO_FARMACIA_GUARDIA.OTRA}` : `guardia ${f.guardia.farmacia} · ${f.guardia.persona?.nombre ?? `persona ${TEXTO_POR_ASIGNAR}`}`)
+  + (f.guardia?.estado === 'PLANIFICADO' ? ' (planificada)' : '');
 
 /**
  * Vista año: banda de la semana de guardia (color de la farmacia + iniciales). TA3-4: con una herramienta de guardia
@@ -147,34 +149,48 @@ export function BandaGuardia({ s, accion, onClick }: { s: SemanaGuardiaVista; ac
     </>
   );
   const props = {
-    className: `gu-banda${s.farmacia === null ? ' sin' : ''}${onClick ? ' activa' : ''}`, style: s.farmacia ? estiloGuardia(s.farmacia) : undefined,
-    'data-banda-semana': s.lunes, 'data-banda-farmacia': s.farmacia ?? '',
+    className: `gu-banda${s.farmacia === null ? ' sin' : ''}${onClick ? ' activa' : ''}${s.estado === 'PLANIFICADO' ? ' planificado' : ''}`,
+    style: s.farmacia ? estiloGuardia(s.farmacia) : undefined,
+    'data-banda-semana': s.lunes, 'data-banda-farmacia': s.farmacia ?? '', 'data-estado-guardia': s.estado ?? '',
   };
   return onClick
     ? <button type="button" {...props} title={`${titulo}. ${accion ?? ''}`} aria-label={`${titulo}. ${accion ?? ''}`} onClick={onClick}>{contenido}</button>
     : <span {...props} title={titulo} aria-label={titulo}>{contenido}</span>;
 }
 
-/** Semana y mes: «Guardia: Nombre · Apoyo sábado: Nombre» de cada semana del periodo y los festivos con su nombre. */
-export function CabeceraGuardias({ datos }: { datos: GuardiasRespuestaDTO | null }) {
+/**
+ * Semana y mes: «Guardia: Nombre · Apoyo sábado: Nombre» de cada semana del periodo y los festivos con su nombre.
+ * TA4-4: con los manejadores, «Confirmar semana / Confirmar festivo» (o volver a planificada) de cada guardia.
+ */
+export function CabeceraGuardias({ datos, onEstadoSemana, onEstadoFestivo }: {
+  datos: GuardiasRespuestaDTO | null; onEstadoSemana?: (lunes: string, estado: EstadoGuardia) => void; onEstadoFestivo?: (fecha: string, estado: EstadoGuardia) => void;
+}) {
   if (datos === null || !datos.disponible) return null;
+  const boton = (estado: EstadoGuardia | null, que: 'semana' | 'festivo', onClick: (e: EstadoGuardia) => void, clave: string) => estado === null ? null : (
+    <button type="button" className="gu-estado-boton" onClick={() => onClick(estado === 'PLANIFICADO' ? 'CONFIRMADO' : 'PLANIFICADO')}
+      data-estado-boton={`${que}|${clave}`} title={estado === 'PLANIFICADO' ? `Confirmar ${que}` : 'Volver a planificada'}>
+      {estado === 'PLANIFICADO' ? `Confirmar ${que}` : 'Volver a planificada'}
+    </button>
+  );
   return (
     <section className="gu-cabecera" aria-label="Guardias y festivos del periodo" data-cabecera-guardias>
       <ul className="gu-semanas-linea">
         {datos.semanas.map((s) => (
-          <li key={s.lunes} data-cabecera-semana={s.lunes}>
+          <li key={s.lunes} data-cabecera-semana={s.lunes} data-estado-guardia={s.estado ?? ''}>
             {datos.semanas.length > 1 && <span className="tenue gu-cuando">{textoPeriodoCambio(s.lunes, s.domingo)}</span>}
-            {s.farmacia ? <ChipGuardia f={s.farmacia} /> : <span className="gu-chip sin">—</span>}
+            {s.farmacia ? <ChipGuardia f={s.farmacia} planificado={s.estado === 'PLANIFICADO'} /> : <span className="gu-chip sin">—</span>}
             <span data-texto-guardia>{textoGuardiaSemana(s)}</span>
+            {onEstadoSemana && boton(s.estado, 'semana', (e) => onEstadoSemana(s.lunes, e), s.lunes)}
           </li>
         ))}
       </ul>
       {datos.festivos.length > 0 && (
         <ul className="gu-festivos-linea">
           {datos.festivos.map((f) => (
-            <li key={f.fecha} data-cabecera-festivo={f.fecha}>
+            <li key={f.fecha} data-cabecera-festivo={f.fecha} data-estado-guardia={f.guardia?.estado ?? ''}>
               <span className="gu-f" aria-hidden="true">{CODIGO_TIPO_EVENTO.FESTIVO}</span>
               <strong>{fechaFestivo(f.fecha)}</strong> {f.nombre} <span className="tenue">· {textoGuardiaFestivo(f)}</span>
+              {onEstadoFestivo && boton(f.guardia?.estado ?? null, 'festivo', (e) => onEstadoFestivo(f.fecha, e), f.fecha)}
             </li>
           ))}
         </ul>
@@ -291,7 +307,9 @@ function ListaSemanas({ semanas, hoy }: { semanas: SemanaGuardiaVista[]; hoy: st
                   {s.festivos.length > 0 && <span className="gu-f" title={`${s.festivos.length} festivo(s)`} aria-label="con festivo">{CODIGO_TIPO_EVENTO.FESTIVO}</span>}
                 </th>
                 <td>{s.farmacia ? <ChipGuardia f={s.farmacia} /> : <span className="tenue" data-sin-asignar>sin asignar</span>}</td>
-                <td data-col="guardia">{s.farmacia === 'OTRA' ? <span className="tenue">farmacia ajena</span> : <NombrePersona p={s.guardia} />}</td>
+                <td data-col="guardia">{s.farmacia === 'OTRA' ? <span className="tenue">farmacia ajena</span>
+                  : s.farmacia !== null && s.guardia === null ? <span className="tenue" data-por-asignar>{TEXTO_POR_ASIGNAR}</span> : <NombrePersona p={s.guardia} />}
+                  {s.estado === 'PLANIFICADO' && <span className="tenue" data-planificada> · planificada</span>}</td>
                 <td data-col="apoyo">{s.farmacia === 'OTRA' ? <span className="tenue">—</span> : <NombrePersona p={s.apoyo} />}</td>
                 <td className="num tenue" data-col="horas">{s.horas_guardia + s.horas_apoyo > 0 ? horas(s.horas_guardia + s.horas_apoyo) : '—'}</td>
                 <td>
@@ -323,7 +341,8 @@ function ListaFestivos({ anio, festivos }: { anio: number; festivos: FestivoVist
                 <span className="gu-festivo-fecha">{fechaFestivo(f.fecha)}</span>
                 <span className="gu-festivo-nombre"><span data-nombre-festivo>{f.nombre}</span> <span className="tenue gu-festivo-ambito" data-ambito-festivo={f.ambito}>· {TEXTO_AMBITO[f.ambito].toLowerCase()}</span></span>
                 <span className="gu-festivo-guardia" data-guardia-festivo>
-                  {f.guardia ? <><ChipGuardia f={f.guardia.farmacia} /> {f.guardia.farmacia === 'OTRA' ? <span className="tenue">farmacia ajena</span> : <NombrePersona p={f.guardia.persona} />}</>
+                  {f.guardia ? <><ChipGuardia f={f.guardia.farmacia} planificado={f.guardia.estado === 'PLANIFICADO'} /> {f.guardia.farmacia === 'OTRA' ? <span className="tenue">farmacia ajena</span>
+                    : f.guardia.persona ? <NombrePersona p={f.guardia.persona} /> : <span className="tenue" data-por-asignar>{TEXTO_POR_ASIGNAR}</span>}</>
                     : <span className="tenue" data-sin-asignar>guardia sin asignar</span>}
                 </span>
                 <Link to={rutaCalendarioSemana(f.fecha)} className="gu-enlace-calendario" data-editar-festivo={f.fecha}

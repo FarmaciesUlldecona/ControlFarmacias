@@ -46,7 +46,7 @@ import {
 } from './eventos.ts';
 import { ErrorRrhhBd, traducirErrorBd } from './errores_bd.ts';
 import {
-  AMBITOS_FESTIVO, FARMACIAS_GUARDIA, personaDe, reglasGuardiaFestivo, reglasSemana, resumenGuardiasPersona, vistaFestivoDe, vistaGuardias, vistaSemanaDe,
+  AMBITOS_FESTIVO, ESTADOS_GUARDIA, ESTADO_GUARDIA_POR_DEFECTO, FARMACIAS_GUARDIA, coincideFestivo, coincideGuardiaFestivo, coincideSemana, personaDe, reglasGuardiaFestivo, reglasSemana, resumenGuardiasPersona, vistaFestivoDe, vistaGuardias, vistaSemanaDe,
   type BuscarPersona, type DatosGuardiaSemana, type DatosGuardias, type FestivoTa3, type GuardiaFestivo, type GuardiaSemana, type GuardiasTa3,
   type ResultadoFestivo, type ResultadoSemana,
 } from './guardias.ts';
@@ -191,7 +191,9 @@ export const SQL = {
   semanasPeriodo: 'select * from public.guardias_semana where lunes between $1::date and $2::date and not anulada order by lunes',
   semanaBloqueo: 'select * from public.guardias_semana where lunes = $1::date and not anulada for update',
   anularSemana: 'update public.guardias_semana set anulada = true where id = $1::uuid and not anulada returning *',
-  insertarSemana: 'insert into public.guardias_semana (lunes, farmacia, persona_guardia_id, persona_apoyo_sabado_id) values ($1::date, $2, $3::uuid, $4::uuid) returning *',
+  // TA4-4 (migración 41): estado PLANIFICADO | CONFIRMADO al crear y cambio de estado de la fila vigente (UPDATE).
+  insertarSemana: 'insert into public.guardias_semana (lunes, farmacia, persona_guardia_id, persona_apoyo_sabado_id, estado) values ($1::date, $2, $3::uuid, $4::uuid, $5) returning *',
+  estadoSemana: 'update public.guardias_semana set estado = $2 where id = $1::uuid and not anulada returning *',
   festivosPeriodo: 'select * from public.festivos where farmacia is null and not anulado and fecha between $1::date and $2::date order by fecha',
   festivoBloqueo: 'select * from public.festivos where farmacia is null and not anulado and fecha = $1::date for update',
   anularFestivo: 'update public.festivos set anulado = true where id = $1::uuid and not anulado returning *',
@@ -199,11 +201,19 @@ export const SQL = {
   guardiasFestivoPeriodo: 'select * from public.guardias_festivo where fecha between $1::date and $2::date and not anulada order by fecha',
   guardiaFestivoBloqueo: 'select * from public.guardias_festivo where fecha = $1::date and not anulada for update',
   anularGuardiaFestivo: 'update public.guardias_festivo set anulada = true where id = $1::uuid and not anulada returning *',
-  insertarGuardiaFestivo: 'insert into public.guardias_festivo (fecha, farmacia, persona_id) values ($1::date, $2, $3::uuid) returning *',
+  insertarGuardiaFestivo: 'insert into public.guardias_festivo (fecha, farmacia, persona_id, estado) values ($1::date, $2, $3::uuid, $4) returning *',
+  estadoGuardiaFestivo: 'update public.guardias_festivo set estado = $2 where id = $1::uuid and not anulada returning *',
   diagnostico: 'select (select count(*) from public.trabajadoras) as trabajadoras, (select count(*) from public.convenio_anual) as convenio_anual, '
     + '(select count(*) from public.eventos_calendario where not anulado) as eventos_calendario, '
     + '(select count(*) from public.guardias_semana where not anulada) as guardias_semana, '
     + '(select count(*) from public.guardias_festivo where not anulada) as guardias_festivo, '
+    // TA4-4: por estado y sin persona (PIO/RITA por asignar).
+    + "(select count(*) from public.guardias_semana where not anulada and estado = 'PLANIFICADO') as guardias_semana_planificadas, "
+    + "(select count(*) from public.guardias_semana where not anulada and estado = 'CONFIRMADO') as guardias_semana_confirmadas, "
+    + "(select count(*) from public.guardias_semana where not anulada and farmacia <> 'OTRA' and persona_guardia_id is null) as guardias_semana_sin_persona, "
+    + "(select count(*) from public.guardias_festivo where not anulada and estado = 'PLANIFICADO') as guardias_festivo_planificadas, "
+    + "(select count(*) from public.guardias_festivo where not anulada and estado = 'CONFIRMADO') as guardias_festivo_confirmadas, "
+    + "(select count(*) from public.guardias_festivo where not anulada and farmacia <> 'OTRA' and persona_id is null) as guardias_festivo_sin_persona, "
     + '(select count(*) from public.festivos where not anulado) as festivos, (select count(*) from public.trabajadores_historial) as trabajadores_historial, '
     + "(select farmacias from public.cf_modulos_farmacias where modulo = 'TRABAJADORES') as modulo, "
     + "(select coalesce(array_agg(anio order by anio), '{}') from public.convenio_anual) as anios",
@@ -277,7 +287,8 @@ const uuidONulo = (v: unknown) => (v === null || v === undefined ? null : String
 export function filaASemana(r: Fila): GuardiaSemana {
   return {
     id: String(r.id), lunes: fecha(r.lunes), farmacia: deLista(FARMACIAS_GUARDIA, r.farmacia, 'farmacia'),
-    persona_guardia_id: uuidONulo(r.persona_guardia_id), persona_apoyo_sabado_id: uuidONulo(r.persona_apoyo_sabado_id), anulada: r.anulada === true,
+    persona_guardia_id: uuidONulo(r.persona_guardia_id), persona_apoyo_sabado_id: uuidONulo(r.persona_apoyo_sabado_id),
+    estado: deLista(ESTADOS_GUARDIA, r.estado, 'estado'), anulada: r.anulada === true,
   };
 }
 /** Festivo común: nombre = descripcion (la BD admite hasta 100 caracteres). */
@@ -286,7 +297,10 @@ export function filaAFestivo(r: Fila): FestivoTa3 {
   return { id: String(r.id), fecha: fecha(r.fecha), nombre: String(r.descripcion), ambito: deLista(AMBITOS_FESTIVO, r.ambito, 'ambito'), anulado: r.anulado === true };
 }
 export function filaAGuardiaFestivo(r: Fila): GuardiaFestivo {
-  return { id: String(r.id), fecha: fecha(r.fecha), farmacia: deLista(FARMACIAS_GUARDIA, r.farmacia, 'farmacia'), persona_id: uuidONulo(r.persona_id), anulada: r.anulada === true };
+  return {
+    id: String(r.id), fecha: fecha(r.fecha), farmacia: deLista(FARMACIAS_GUARDIA, r.farmacia, 'farmacia'), persona_id: uuidONulo(r.persona_id),
+    estado: deLista(ESTADOS_GUARDIA, r.estado, 'estado'), anulada: r.anulada === true,
+  };
 }
 
 const jsonb = (v: unknown): Fila | null => (v === null || v === undefined ? null : typeof v === 'string' ? JSON.parse(v) as Fila : v as Fila);
@@ -346,6 +360,9 @@ export function lotes<T>(xs: readonly T[], tam: number = TAM_LOTE): T[][] {
 
 export interface DiagnosticoTrabajadores {
   trabajadoras: number; convenio_anual: number; eventos_calendario: number; guardias_semana: number; guardias_festivo: number; festivos: number;
+  /** TA4-4: por estado y sin persona (PIO/RITA por asignar), entre las no anuladas. */
+  guardias_semana_planificadas: number; guardias_semana_confirmadas: number; guardias_semana_sin_persona: number;
+  guardias_festivo_planificadas: number; guardias_festivo_confirmadas: number; guardias_festivo_sin_persona: number;
   trabajadores_historial: number; modulo_pio_rita: boolean; anios_convenio: number[]; anios_convenio_faltan: number[];
 }
 export type AdaptadorRrhhReal = AdaptadorRrhh & { diagnostico(): Promise<DiagnosticoTrabajadores> };
@@ -448,7 +465,7 @@ export function crearAdaptadorRrhhReal(o: { pool: PoolBd; nuevoId?: () => string
     return { d: { semanas, festivos, guardiasFestivo }, persona: (id) => (id === null ? null : personaDe(fm.get(id))) };
   }
   const igualSemana = (s: GuardiaSemana, d: DatosGuardiaSemana) => s.farmacia === d.farmacia && s.persona_guardia_id === d.persona_guardia_id
-    && s.persona_apoyo_sabado_id === d.persona_apoyo_sabado_id;
+    && s.persona_apoyo_sabado_id === d.persona_apoyo_sabado_id && s.estado === (d.estado ?? ESTADO_GUARDIA_POR_DEFECTO);
 
   const guardiasTa3: GuardiasTa3 = {
     vista: (desde, hasta) => leer(async (c) => {
@@ -457,15 +474,17 @@ export function crearAdaptadorRrhhReal(o: { pool: PoolBd; nuevoId?: () => string
     }),
 
     /** Reglas de la web (las de la BD) antes de escribir; editar = anular la vigente + insertar la nueva. */
-    guardarSemana: (g, quien) => escribir(quien, async (c): Promise<ResultadoSemana> => {
+    guardarSemana: (g, quien, esperado = null) => escribir(quien, async (c): Promise<ResultadoSemana> => {
       const ids = [g.persona_guardia_id, g.persona_apoyo_sabado_id].filter((x): x is string => x !== null);
       const fm = new Map((await fichasDe(c, ids)).map((t) => [t.id, t]));
       const e = reglasSemana(g, (id) => fm.get(id));
       if (e) return e;
       const previa = (await c.query(SQL.semanaBloqueo, [g.lunes])).rows.map(filaASemana)[0];
+      // TA4-4: deshacer por registro: solo si la vigente es la fila esperada y sigue igual.
+      if (esperado && !coincideSemana(previa, esperado)) return 'MODIFICADO_DESPUES';
       if (!previa || !igualSemana(previa, g)) {
         if (previa && !(await c.query(SQL.anularSemana, [previa.id])).rows[0]) throw ESTADO_CAMBIADO();
-        await c.query(SQL.insertarSemana, [g.lunes, g.farmacia, g.persona_guardia_id, g.persona_apoyo_sabado_id]);
+        await c.query(SQL.insertarSemana, [g.lunes, g.farmacia, g.persona_guardia_id, g.persona_apoyo_sabado_id, g.estado ?? ESTADO_GUARDIA_POR_DEFECTO]);
       }
       const { d, persona } = await datosGuardias(c, g.lunes, g.lunes);
       return vistaSemanaDe(g.lunes, d, persona);
@@ -480,47 +499,74 @@ export function crearAdaptadorRrhhReal(o: { pool: PoolBd; nuevoId?: () => string
     }),
 
     /** Baja: anula el festivo; su guardia la anula la BD (trigger). Devuelve cómo estaba. */
-    anularFestivo: (f, quien) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
+    anularFestivo: (f, quien, esperado = null) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
       const fila = (await c.query(SQL.festivoBloqueo, [f])).rows[0];
       if (!fila) return 'SIN_FESTIVO';
+      if (esperado) {
+        const gf = (await c.query(SQL.guardiaFestivoBloqueo, [f])).rows.map(filaAGuardiaFestivo)[0];
+        if (!coincideFestivo(filaAFestivo(fila), gf, esperado)) return 'MODIFICADO_DESPUES';
+      }
       const { d, persona } = await datosGuardias(c, f, f);
       const vista = vistaFestivoDe(filaAFestivo(fila), d, persona);
       if (!(await c.query(SQL.anularFestivo, [String(fila.id)])).rows[0]) throw ESTADO_CAMBIADO();
       return vista;
     }),
 
-    guardarGuardiaFestivo: (f, farmacia, personaId, quien) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
+    guardarGuardiaFestivo: (f, farmacia, personaId, quien, op = {}) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
       const festivo = (await c.query(SQL.festivoBloqueo, [f])).rows.map(filaAFestivo)[0];
       const semana = (await c.query(SQL.semanasPeriodo, [lunesDe(f), lunesDe(f)])).rows.map(filaASemana)[0];
-      const ids = [personaId, semana?.persona_guardia_id ?? null].filter((x): x is string => x !== null);
+      const ids = [personaId ?? null, semana?.persona_guardia_id ?? null].filter((x): x is string => x !== null);
       const fm = new Map((await fichasDe(c, ids)).map((t) => [t.id, t]));
       const r = reglasGuardiaFestivo(f, farmacia, personaId, { esFestivoComun: festivo !== undefined, semana, ficha: (id) => fm.get(id) });
       if (typeof r === 'string') return r;
       const previa = (await c.query(SQL.guardiaFestivoBloqueo, [f])).rows.map(filaAGuardiaFestivo)[0];
-      if (!previa || previa.farmacia !== farmacia || previa.persona_id !== r.persona) {
+      if (op.esperado && !coincideGuardiaFestivo(previa, op.esperado)) return 'MODIFICADO_DESPUES';
+      const estado = op.estado ?? ESTADO_GUARDIA_POR_DEFECTO;
+      if (!previa || previa.farmacia !== farmacia || previa.persona_id !== r.persona || previa.estado !== estado) {
         if (previa && !(await c.query(SQL.anularGuardiaFestivo, [previa.id])).rows[0]) throw ESTADO_CAMBIADO();
-        await c.query(SQL.insertarGuardiaFestivo, [f, farmacia, r.persona]);
+        await c.query(SQL.insertarGuardiaFestivo, [f, farmacia, r.persona, estado]);
       }
       const { d, persona } = await datosGuardias(c, f, f);
       return vistaFestivoDe(festivo as FestivoTa3, d, persona);
     }),
 
     /** TA3-4: goma sobre la guardia de una semana: anula la vigente (UPDATE anulada, nunca DELETE). */
-    anularSemana: (lunes, quien) => escribir(quien, async (c): Promise<ResultadoSemana> => {
+    anularSemana: (lunes, quien, esperado = null) => escribir(quien, async (c): Promise<ResultadoSemana> => {
       const previa = (await c.query(SQL.semanaBloqueo, [lunes])).rows.map(filaASemana)[0];
       if (!previa) return 'SIN_GUARDIA';
+      if (esperado && !coincideSemana(previa, esperado)) return 'MODIFICADO_DESPUES';
       if (!(await c.query(SQL.anularSemana, [previa.id])).rows[0]) throw ESTADO_CAMBIADO();
       const { d, persona } = await datosGuardias(c, lunes, lunes);
       return vistaSemanaDe(lunes, d, persona);
     }),
 
     /** TA3-4: goma sobre la guardia de un festivo: anula la vigente; el festivo sigue. */
-    anularGuardiaFestivo: (f, quien) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
+    anularGuardiaFestivo: (f, quien, esperado = null) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
       const festivo = (await c.query(SQL.festivoBloqueo, [f])).rows.map(filaAFestivo)[0];
       if (!festivo) return 'SIN_FESTIVO';
       const previa = (await c.query(SQL.guardiaFestivoBloqueo, [f])).rows.map(filaAGuardiaFestivo)[0];
       if (!previa) return 'SIN_GUARDIA';
+      if (esperado && !coincideGuardiaFestivo(previa, esperado)) return 'MODIFICADO_DESPUES';
       if (!(await c.query(SQL.anularGuardiaFestivo, [previa.id])).rows[0]) throw ESTADO_CAMBIADO();
+      const { d, persona } = await datosGuardias(c, f, f);
+      return vistaFestivoDe(festivo, d, persona);
+    }),
+
+    /** TA4-4: estado de la guardia vigente de la semana (UPDATE de la misma fila; el historial lleva el autor). */
+    estadoSemana: (lunes, estado, quien) => escribir(quien, async (c): Promise<ResultadoSemana> => {
+      const previa = (await c.query(SQL.semanaBloqueo, [lunes])).rows.map(filaASemana)[0];
+      if (!previa) return 'SIN_GUARDIA';
+      if (previa.estado !== estado && !(await c.query(SQL.estadoSemana, [previa.id, estado])).rows[0]) throw ESTADO_CAMBIADO();
+      const { d, persona } = await datosGuardias(c, lunes, lunes);
+      return vistaSemanaDe(lunes, d, persona);
+    }),
+    /** TA4-4: estado de la guardia vigente del festivo (UPDATE de la misma fila). */
+    estadoGuardiaFestivo: (f, estado, quien) => escribir(quien, async (c): Promise<ResultadoFestivo> => {
+      const festivo = (await c.query(SQL.festivoBloqueo, [f])).rows.map(filaAFestivo)[0];
+      if (!festivo) return 'SIN_FESTIVO';
+      const previa = (await c.query(SQL.guardiaFestivoBloqueo, [f])).rows.map(filaAGuardiaFestivo)[0];
+      if (!previa) return 'SIN_GUARDIA';
+      if (previa.estado !== estado && !(await c.query(SQL.estadoGuardiaFestivo, [previa.id, estado])).rows[0]) throw ESTADO_CAMBIADO();
       const { d, persona } = await datosGuardias(c, f, f);
       return vistaFestivoDe(festivo, d, persona);
     }),
@@ -740,6 +786,9 @@ export function crearAdaptadorRrhhReal(o: { pool: PoolBd; nuevoId?: () => string
       return {
         trabajadoras: n('trabajadoras'), convenio_anual: n('convenio_anual'), eventos_calendario: n('eventos_calendario'),
         guardias_semana: n('guardias_semana'), guardias_festivo: n('guardias_festivo'), festivos: n('festivos'), trabajadores_historial: n('trabajadores_historial'),
+        guardias_semana_planificadas: n('guardias_semana_planificadas'), guardias_semana_confirmadas: n('guardias_semana_confirmadas'),
+        guardias_semana_sin_persona: n('guardias_semana_sin_persona'), guardias_festivo_planificadas: n('guardias_festivo_planificadas'),
+        guardias_festivo_confirmadas: n('guardias_festivo_confirmadas'), guardias_festivo_sin_persona: n('guardias_festivo_sin_persona'),
         modulo_pio_rita: modulo.length === 2 && modulo[0] === 'PIO' && modulo[1] === 'RITA',
         anios_convenio: anios, anios_convenio_faltan: aniosConvenioQueFaltan(anios.map((a) => ({ anio: a }))),
       };

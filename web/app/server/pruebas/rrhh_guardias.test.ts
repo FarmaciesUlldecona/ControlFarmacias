@@ -61,7 +61,13 @@ describe('validación (falla cerrado)', () => {
     assert.ok(e('2027-01-04', { farmacia: 'CERCANA' }).farmacia);
     assert.equal(e('2027-01-04', { farmacia: 'OTRA', persona_guardia_id: CLARA }).farmacia, 'La farmacia ajena (OTRA) no lleva personas');
     assert.equal(e('2027-01-04', { farmacia: 'OTRA', persona_apoyo_sabado_id: ELENA }).farmacia, 'La farmacia ajena (OTRA) no lleva personas');
-    assert.equal(e('2027-01-04', { farmacia: 'RITA' }).persona_guardia_id, 'Elige la persona de guardia');
+    // TA4-4 (migración 41): en PIO/RITA la guardia puede ir por asignar; estado opcional (por defecto CONFIRMADO).
+    assert.deepEqual(validarGuardiaSemana('2027-01-04', { farmacia: 'RITA' }), {
+      ok: true, datos: { lunes: '2027-01-04', farmacia: 'RITA', persona_guardia_id: null, persona_apoyo_sabado_id: null, estado: 'CONFIRMADO' }, esperado: null,
+    });
+    assert.ok(validarGuardiaSemana('2027-01-04', { farmacia: 'PIO', persona_apoyo_sabado_id: ELENA, estado: 'PLANIFICADO' }).ok); // apoyo con la guardia por asignar
+    assert.ok(e('2027-01-04', { farmacia: 'PIO', estado: 'PROVISIONAL' }).estado);
+    assert.ok(e('2027-01-04', { farmacia: 'PIO', esperado: { id: 'x' } }).esperado);
     assert.equal(e('2027-01-04', { farmacia: 'PIO', persona_guardia_id: CLARA, persona_apoyo_sabado_id: CLARA }).persona_apoyo_sabado_id, 'El apoyo del sábado tiene que ser otra persona');
     assert.ok(e('2027-01-04', { farmacia: 'PIO', persona_guardia_id: 'x' }).persona_guardia_id);
     assert.equal(e('2027-01-04', { farmacia: 'OTRA', nota: 'x' }).nota, 'Campo no admitido');
@@ -76,7 +82,9 @@ describe('validación (falla cerrado)', () => {
       assert.equal(validarFestivo(b).ok, false, JSON.stringify(b));
     }
     assert.ok(validarFestivo({ fecha: '2027-01-01', nombre: 'x'.repeat(60) }).ok);
-    assert.deepEqual(validarGuardiaFestivo({ farmacia: 'RITA' }), { ok: true, farmacia: 'RITA', persona_id: null }); // persona por defecto
+    // Sin el campo: la persona por defecto (undefined); TA4-4: null explícito = por asignar.
+    assert.deepEqual(validarGuardiaFestivo({ farmacia: 'RITA' }), { ok: true, farmacia: 'RITA', persona_id: undefined, estado: 'CONFIRMADO', esperado: null });
+    assert.deepEqual(validarGuardiaFestivo({ farmacia: 'RITA', persona_id: null, estado: 'PLANIFICADO' }), { ok: true, farmacia: 'RITA', persona_id: null, estado: 'PLANIFICADO', esperado: null });
     assert.equal(validarGuardiaFestivo({ farmacia: 'OTRA', persona_id: AINA }).ok, false);
     assert.equal(validarGuardiaFestivo({ farmacia: 'PIO', persona_id: AINA, fecha: '2027-01-01' }).ok, false);
   });
@@ -168,14 +176,18 @@ describe('«Guardias del año» (fuera de cómputo)', () => {
 });
 
 describe('guardia de festivo: persona por defecto = la de guardia de esa semana si es la misma farmacia', () => {
-  test('misma farmacia: la de la semana; otra farmacia: obligatoria; editable; OTRA sin persona; solo en festivos', () => {
+  test('misma farmacia: la de la semana; otra farmacia: por asignar (TA4-4); editable; OTRA sin persona; solo en festivos', () => {
     const g = nuevo().guardiasTa3;
     assert.equal(typeof g.crearFestivo('2026-12-31', 'Fin de año (ejemplo)'), 'object');
     assert.equal(g.crearFestivo('2026-12-31', 'Otro'), 'FESTIVO_DUPLICADO');
     // Semana del 28 dic 2026: RITA, Sílvia.
-    const r = g.guardarGuardiaFestivo('2026-12-31', 'RITA', null);
+    const r = g.guardarGuardiaFestivo('2026-12-31', 'RITA', undefined);
     assert.equal(typeof r === 'object' && r.guardia?.persona?.id, SILVIA);
-    assert.equal(g.guardarGuardiaFestivo('2026-12-31', 'PIO', null), 'PERSONA_OBLIGATORIA');
+    // TA4-4: otra farmacia sin persona: por asignar (antes PERSONA_OBLIGATORIA); null explícito, también.
+    const pa = g.guardarGuardiaFestivo('2026-12-31', 'PIO', undefined);
+    assert.deepEqual(typeof pa === 'object' && [pa.guardia?.farmacia, pa.guardia?.persona, pa.guardia?.estado], ['PIO', null, 'CONFIRMADO']);
+    const pn = g.guardarGuardiaFestivo('2026-12-31', 'RITA', null);
+    assert.deepEqual(typeof pn === 'object' && [pn.guardia?.farmacia, pn.guardia?.persona], ['RITA', null]);
     const e = g.guardarGuardiaFestivo('2026-12-31', 'RITA', JUDIT); // editable
     assert.equal(typeof e === 'object' && e.guardia?.persona?.id, JUDIT);
     assert.equal(g.guardarGuardiaFestivo('2026-12-31', 'RITA', AINA), 'PERSONA_NO_VALIDA');
@@ -268,7 +280,9 @@ describe('API /api/rrhh/guardias y /api/rrhh/festivos (FIXTURES)', async () => {
     // 1 ene 2027 cae en la semana del 28 dic 2026 (RITA, Sílvia): por defecto, Sílvia.
     const g = await put('/api/rrhh/festivos/2027-01-01/guardia', { farmacia: 'RITA' });
     assert.deepEqual([g.statusCode, g.json().guardia.persona.id], [200, SILVIA]);
-    assert.equal((await put('/api/rrhh/festivos/2027-01-01/guardia', { farmacia: 'PIO' })).json().error, 'PERSONA_OBLIGATORIA');
+    // TA4-4: PIO sin persona por defecto (la semana es de RITA): por asignar.
+    const pa = (await put('/api/rrhh/festivos/2027-01-01/guardia', { farmacia: 'PIO' })).json();
+    assert.deepEqual([pa.guardia.farmacia, pa.guardia.persona], ['PIO', null]);
     assert.equal((await put('/api/rrhh/festivos/2027-01-01/guardia', { farmacia: 'RITA', persona_id: MARTA })).json().guardia.persona.id, MARTA);
     assert.equal((await put('/api/rrhh/festivos/2027-01-05/guardia', { farmacia: 'OTRA' })).json().error, 'NO_ES_FESTIVO');
     assert.equal((await put('/api/rrhh/festivos/2027-01-01/anular', {})).statusCode, 400); // sin confirmar

@@ -32,7 +32,16 @@
 }
 .imp-barra-semana.neutra { background: #eef0ee; color: #4b5651; font-weight: 600; }
 .imp-barra-semana.otra { border: 0.2mm dashed #4b5651; }
-
+/* TA4-4: planificada = trama diagonal sobre el color claro y borde discontinuo (legible en blanco y negro). */
+.imp-barra-semana.planificado, .imp-dia.festivo.planificado, .imp-resalte.planificado, .imp-muestra.planificado {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--g) 35%, #ffffff) 0 0.7mm, #ffffff 0.7mm 1.4mm);
+  color: #18211e; outline: 0.3mm dashed #18211e; outline-offset: -0.3mm;
+}
+/* En la lista de festivos (texto en línea que puede partirse): borde por fragmento y trama más suave, sin tapar el texto. */
+.imp-resalte.planificado {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--g) 22%, #ffffff) 0 0.7mm, #ffffff 0.7mm 1.4mm);
+  outline: none; border: 0.25mm dashed #18211e;
+}
 .imp-festivos h2 { margin: 0 0 0.5mm; font-size: 8.5pt; font-weight: 800; }
 .imp-festivos ol { margin: 0; padding: 0; list-style: none; columns: 3; column-gap: 4mm; font-size: 6.8pt; }
 .imp-festivos li { break-inside: avoid; padding: 0.1mm 0; }

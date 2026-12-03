@@ -8,7 +8,7 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { esFecha, lunesDe, primeroDeMes, sumarDias, ultimoDeMes } from '../server/rrhh/eventos.ts';
-import { TEXTO_FARMACIA_GUARDIA, type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type PersonaGuardia, type SemanaGuardiaVista } from '../server/rrhh/guardias.ts';
+import { TEXTO_FARMACIA_GUARDIA, TEXTO_POR_ASIGNAR, type FarmaciaGuardia, type FestivoVista, type GuardiasRespuestaDTO, type PersonaGuardia, type SemanaGuardiaVista } from '../server/rrhh/guardias.ts';
 import { useApi } from './api.ts';
 import { estiloGuardia, estiloGuardiaFestiva, leerColoresGuardia, textoSobre, varsColoresGuardia } from './guardias.tsx';
 
@@ -29,17 +29,20 @@ export function filtroImpresion(v: string | null): 'PIO' | 'RITA' | null {
 export function tituloImpresion(anio: string, filtro: 'PIO' | 'RITA' | null): string {
   return `Guardias ${anio} · ${filtro ?? 'PIO y RITA'}`;
 }
-/** Línea de la lista de festivos: «6/1 Reis → Farmacia RITA (Raquel Ferrer)», «→ Otra farmacia» o «→ sin asignar». */
+/**
+ * Línea de la lista de festivos: «6/1 Reis → Farmacia RITA (Raquel Ferrer)», «→ Otra farmacia» o «→ sin asignar».
+ * TA4-4: «→ Farmacia PIO (por asignar)» y « · planificada».
+ */
 export function lineaFestivo(f: FestivoVista): string {
   const g = f.guardia;
-  const destino = g === null ? 'sin asignar' : g.farmacia === 'OTRA' ? 'Otra farmacia' : `Farmacia ${g.farmacia}${g.persona ? ` (${g.persona.nombre})` : ''}`;
-  return `${dm(f.fecha)} ${f.nombre} → ${destino}`;
+  const destino = g === null ? 'sin asignar' : g.farmacia === 'OTRA' ? 'Otra farmacia' : `Farmacia ${g.farmacia} (${g.persona ? g.persona.nombre : TEXTO_POR_ASIGNAR})`;
+  return `${dm(f.fecha)} ${f.nombre} → ${destino}${g?.estado === 'PLANIFICADO' ? ' · planificada' : ''}`;
 }
-/** Texto de la barra semanal: «PIO · G: CR · A: MS»; «OTRA»; sin asignar «—». */
+/** Texto de la barra semanal: «PIO · G: CR · A: MS»; «OTRA»; sin asignar «—». TA4-4: «PIO · G: por asignar». */
 export function textoBarraImpresion(s: SemanaGuardiaVista): string {
   if (s.farmacia === null) return '—';
   if (s.farmacia === 'OTRA') return 'OTRA';
-  return `${s.farmacia} · G: ${s.guardia?.iniciales ?? '—'}${s.apoyo ? ` · A: ${s.apoyo.iniciales}` : ''}`;
+  return `${s.farmacia} · G: ${s.guardia?.iniciales ?? TEXTO_POR_ASIGNAR}${s.apoyo ? ` · A: ${s.apoyo.iniciales}` : ''}`;
 }
 
 export function PaginaImprimirGuardias() {
@@ -109,7 +112,7 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
                         const fe = porFecha.get(f);
                         const conColor = fe?.guardia && (fe.guardia.farmacia === 'OTRA' || visible(fe.guardia.farmacia));
                         return (
-                          <span key={n} className={`imp-dia${n >= 5 ? ' finde' : ''}${fe ? ' festivo' : ''}`} title={fe ? lineaFestivo(fe) : undefined}
+                          <span key={n} className={`imp-dia${n >= 5 ? ' finde' : ''}${fe ? ' festivo' : ''}${fe?.guardia?.estado === 'PLANIFICADO' ? ' planificado' : ''}`} title={fe ? lineaFestivo(fe) : undefined}
                             style={conColor && fe?.guardia ? estiloGuardiaFestiva(fe.guardia.farmacia) : undefined}
                             {...(fe ? { 'data-imp-festivo': f, 'data-imp-festiva-farmacia': fe.guardia?.farmacia ?? '' } : {})}>
                             {Number(f.slice(8))}
@@ -118,8 +121,9 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
                       })}
                     </div>
                     {s && s.farmacia !== null && (
-                      <div className={`imp-barra-semana${color ? '' : ' neutra'}${deOtra ? ' otra' : ''}`} style={color ? estiloGuardia(s.farmacia) : undefined}
-                        data-imp-semana={l} data-imp-farmacia={s.farmacia}>{textoBarraImpresion(s)}</div>
+                      <div className={`imp-barra-semana${color ? '' : ' neutra'}${deOtra ? ' otra' : ''}${s.estado === 'PLANIFICADO' ? ' planificado' : ''}`}
+                        style={color ? estiloGuardia(s.farmacia) : undefined}
+                        data-imp-semana={l} data-imp-farmacia={s.farmacia} data-imp-estado={s.estado ?? ''}>{textoBarraImpresion(s)}</div>
                     )}
                   </div>
                 );
@@ -140,8 +144,9 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
               const resaltar = g !== null && (g.farmacia === 'OTRA' || visible(g.farmacia));
               return (
                 <li key={f.fecha} data-imp-festivo-linea={f.fecha}>
-                  <span className={resaltar ? 'imp-resalte' : undefined} style={resaltar && g ? estiloGuardiaFestiva(g.farmacia) : undefined}
-                    data-imp-resalte={resaltar && g ? g.farmacia : ''}>{lineaFestivo(f)}</span>
+                  <span className={`${resaltar ? 'imp-resalte' : ''}${g?.estado === 'PLANIFICADO' ? ' planificado' : ''}`.trim() || undefined}
+                    style={resaltar && g ? estiloGuardiaFestiva(g.farmacia) : undefined}
+                    data-imp-resalte={resaltar && g ? g.farmacia : ''} data-imp-estado={g?.estado ?? ''}>{lineaFestivo(f)}</span>
                 </li>
               );
             })}
@@ -161,6 +166,12 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
             </span>
           ))}
           <span className="imp-leyenda-fila tenue">G: guardia · A: apoyo del sábado · OTRA: {TEXTO_FARMACIA_GUARDIA.OTRA}</span>
+          {/* TA4-4: planificada con trama y borde discontinuo (legible en blanco y negro). */}
+          <span className="imp-leyenda-fila" data-imp-leyenda="estado">
+            <span className="imp-muestra" style={estiloGuardia('PIO')}>Confirmada</span>
+            <span className="imp-muestra planificado" style={estiloGuardia('PIO')}>Planificada</span>
+            <span className="tenue">· por asignar: farmacia sin persona</span>
+          </span>
         </div>
         {leyendaPersonas.length > 0 && (
           <p className="imp-leyenda-personas" data-imp-personas>

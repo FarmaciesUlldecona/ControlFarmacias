@@ -25,11 +25,13 @@ const ANA = ficha('p3', 'Ana', 'PIO');
 const RAQUEL = ficha('r1', 'Raquel', 'RITA');
 const SONIA = ficha('r2', 'Sònia', 'RITA');
 const per = (t: Trabajadora): PersonaGuardia => ({ id: t.id, nombre: t.nombre, farmacia: t.farmacia, iniciales: t.nombre.slice(0, 2) });
+// TA4-4: vistas con id y estado (las existentes, confirmadas).
 const semana = (lunes: string, farmacia: FarmaciaGuardia | null, g: Trabajadora | null = null, a: Trabajadora | null = null): SemanaGuardiaVista => ({
-  lunes, domingo: lunes, farmacia, guardia: g ? per(g) : null, apoyo: a ? per(a) : null, horas_guardia: 0, horas_apoyo: 0, festivos: [],
+  lunes, domingo: lunes, id: farmacia ? `s-${lunes}` : null, farmacia, guardia: g ? per(g) : null, apoyo: a ? per(a) : null, estado: farmacia ? 'CONFIRMADO' : null,
+  horas_guardia: 0, horas_apoyo: 0, festivos: [],
 });
 const festivo = (fecha: string, nombre: string, farmacia: FarmaciaGuardia | null = null, p: Trabajadora | null = null): FestivoVista => ({
-  fecha, nombre, ambito: 'LOCAL', guardia: farmacia ? { farmacia, persona: p ? per(p) : null } : null, semana: null,
+  id: `f-${fecha}`, fecha, nombre, ambito: 'LOCAL', guardia: farmacia ? { id: `g-${fecha}`, farmacia, persona: p ? per(p) : null, estado: 'CONFIRMADO' } : null, semana: null,
 });
 const dto = (anio: number, semanas: SemanaGuardiaVista[], festivos: FestivoVista[]): GuardiasDTO => ({ disponible: true, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, semanas, festivos });
 const FICHAS = [MARI, PATRI, ANA, RAQUEL, SONIA];
@@ -60,12 +62,22 @@ describe('TA4-2: continuidad de la rotación al cambiar de año (ejemplos de Pí
     // Los de 2028 que ya existen y, después, los copiados de 2027 (Immaculada y Sant Esteve, mismo día y mes).
     assert.deepEqual(p.festivas.map((f) => [f.fecha, f.farmacia]), [['2028-01-01', 'PIO'], ['2028-01-06', 'RITA'], ['2028-12-08', 'OTRA'], ['2028-12-26', 'PIO']]);
   });
-  test('PIO sin historial de guardia festiva en 12 meses: sin persona disponible (la BD exige persona): no se crea, con aviso', () => {
-    assert.equal(p.festivas[0].crear, false);
+  test('PIO sin historial de guardia festiva en 12 meses: TA4-4: se crea por asignar y PLANIFICADA; aviso informativo', () => {
+    assert.deepEqual([p.festivas[0].crear, p.festivas[0].persona], [true, null]);
     assert.ok(p.avisos.some((a) => a.tipo === 'SIN_PERSONA' && a.fecha === '2028-01-01'));
-    assert.ok(!p.pasos.some((x) => x.op.k === 'guardia_festivo' && x.op.fecha === '2028-01-01'));
+    const paso = p.pasos.find((x) => x.op.k === 'guardia_festivo' && x.op.fecha === '2028-01-01');
+    assert.deepEqual(paso?.op, { k: 'guardia_festivo', fecha: '2028-01-01', farmacia: 'PIO', persona: null, estado: 'PLANIFICADO' });
+    // Todo lo que crea el relleno va PLANIFICADO.
+    assert.ok(p.pasos.every((x) => (x.op.k !== 'semana' && x.op.k !== 'guardia_festivo') || x.op.estado === 'PLANIFICADO'));
     // RITA: Raquel hizo la del 8/12/2027.
     assert.deepEqual([p.festivas[1].crear, p.festivas[1].persona?.nombre], [true, 'Raquel']);
+  });
+  test('TA4-4: «Solo semanas»: solo la guardia semanal (PLANIFICADA), sin festivos nuevos ni guardias festivas', () => {
+    const q = planRellenoGuardias({ anio: 2028, previo, actual, fichas: FICHAS, soloSemanas: true });
+    assert.deepEqual([q.semanas.length, q.festivas.length], [52, 0]);
+    assert.ok(q.pasos.length > 0 && q.pasos.every((x) => x.op.k === 'semana' && x.op.estado === 'PLANIFICADO'));
+    assert.match(q.texto, /\(solo semanas\): 52 semanas$/);
+    assert.deepEqual(q.semanas.slice(0, 2).map((s) => s.farmacia), ['RITA', 'OTRA']); // misma rotación que con festivos
   });
   test('sin el año anterior: empieza en OTRA, con aviso', () => {
     const q = planRellenoGuardias({ anio: 2028, previo: null, actual, fichas: FICHAS });

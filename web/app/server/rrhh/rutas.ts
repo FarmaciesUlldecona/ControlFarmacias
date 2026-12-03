@@ -36,7 +36,8 @@ import {
 import { ErrorRrhhBd, MENSAJES_BD } from './errores_bd.ts';
 import { anioFicha, calcularFichaAnual, diasEnAlta, reglasFicha, resumenPlantilla, type FichaAnualDTO, type ResumenPlantillaDTO } from './ficha_anual.ts';
 import {
-  enAniosGuardia, esLunesAdmitido, validarFestivo, validarGuardiaFestivo, validarGuardiaSemana, type GuardiasTa3,
+  enAniosGuardia, esLunesAdmitido, validarAnulacionGuardia, validarEstadoGuardia, validarFestivo, validarGuardiaFestivo, validarGuardiaSemana,
+  type EsperadoFestivo, type EsperadoGuardiaFestivo, type EsperadoSemana, type GuardiasTa3,
 } from './guardias.ts';
 
 /** Hoy en el reloj del servidor (fecha local), si el navegador no manda el suyo. */
@@ -52,7 +53,7 @@ const HTTP_ERROR: Readonly<Record<string, number>> = {
   YA_DE_BAJA: 409, YA_ANULADA: 409, BAJA_ANTES_DEL_ALTA: 400, NOMBRE_DUPLICADO: 409,
   SIN_AJUSTE: 409, SIN_ALTA_EN_EL_ANIO: 409, TRABAJADORA_ANULADA: 409,
   PERSONA_NO_VALIDA: 409, APOYO_IGUAL_GUARDIA: 400, OTRA_SIN_PERSONAS: 400, PERSONA_OBLIGATORIA: 400, NO_ES_FESTIVO: 409,
-  FESTIVO_DUPLICADO: 409, SIN_FESTIVO: 409, SIN_GUARDIA: 409,
+  FESTIVO_DUPLICADO: 409, SIN_FESTIVO: 409, SIN_GUARDIA: 409, MODIFICADO_DESPUES: 409,
 };
 const MENSAJE_ERROR: Readonly<Record<string, string>> = {
   PERSONA_NO_VALIDA: 'Esa persona no es de esa farmacia o no está de alta esos días.',
@@ -63,6 +64,8 @@ const MENSAJE_ERROR: Readonly<Record<string, string>> = {
   FESTIVO_DUPLICADO: 'Ese día ya es festivo.',
   SIN_FESTIVO: 'Ese día no es festivo.',
   SIN_GUARDIA: 'No hay ninguna guardia que quitar ahí: recarga y vuelve a intentarlo.',
+  // TA4-4: deshacer por registro.
+  MODIFICADO_DESPUES: 'Ese registro se ha cambiado después: no se deshace.',
   SIN_AJUSTE: 'Esa persona no tiene días extra ese año.',
   SIN_ALTA_EN_EL_ANIO: 'Esa persona no está de alta ningún día de ese año.',
   TRABAJADORA_ANULADA: 'Esa ficha está anulada.',
@@ -88,9 +91,10 @@ export function esEscrituraRrhh(metodo: string, ruta: string): boolean {
       || ruta === '/api/rrhh/eventos' || ruta === '/api/rrhh/eventos/deshacer' || ruta === '/api/rrhh/festivos';
   }
   if (metodo === 'PUT') {
+    // TA4-4: …/estado (planificado / confirmado) de la guardia de una semana o de un festivo.
     return /^\/api\/rrhh\/trabajadoras\/[0-9a-fA-F-]{36}(\/baja|\/anular|\/ajustes\/\d{4}(\/anular)?)?$/.test(ruta)
-      || /^\/api\/rrhh\/guardias\/\d{4}-\d{2}-\d{2}(\/anular)?$/.test(ruta)
-      || /^\/api\/rrhh\/festivos\/\d{4}-\d{2}-\d{2}\/(anular|guardia|guardia\/anular)$/.test(ruta);
+      || /^\/api\/rrhh\/guardias\/\d{4}-\d{2}-\d{2}(\/anular|\/estado)?$/.test(ruta)
+      || /^\/api\/rrhh\/festivos\/\d{4}-\d{2}-\d{2}\/(anular|guardia|guardia\/anular|guardia\/estado)$/.test(ruta);
   }
   return false;
 }
@@ -236,7 +240,16 @@ export function registrarRrhh(app: FastifyInstance, opciones: OpcionesRrhh): voi
     if (datos === null) return pendiente(reply);
     const v = validarGuardiaSemana(req.params.lunes, req.body);
     if (!v.ok) return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.errores });
-    return conTa3(reply, (g) => g.guardarSemana(v.datos, quien));
+    return conTa3(reply, (g) => g.guardarSemana(v.datos, quien, v.esperado));
+  });
+  // TA4-4: estado planificado / confirmado de la guardia vigente (misma fila).
+  app.put<{ Params: { lunes: string } }>('/api/rrhh/guardias/:lunes/estado', async (req, reply) => {
+    if (datos === null) return pendiente(reply);
+    const v = validarEstadoGuardia(req.body);
+    if (!v.ok || !esLunesAdmitido(req.params.lunes)) {
+      return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { lunes: 'La semana empieza en lunes, dentro de los años del convenio' } : v.errores });
+    }
+    return conTa3(reply, (g) => g.estadoSemana(req.params.lunes, v.estado, quien));
   });
   app.post('/api/rrhh/festivos', async (req, reply) => {
     if (datos === null) return pendiente(reply);
@@ -248,13 +261,14 @@ export function registrarRrhh(app: FastifyInstance, opciones: OpcionesRrhh): voi
     });
   });
   const fechaFestivo = (f: string) => esFecha(f) && enAniosGuardia(f);
+  // TA4-4: las anulaciones admiten `esperado` (deshacer por registro).
   app.put<{ Params: { fecha: string } }>('/api/rrhh/festivos/:fecha/anular', async (req, reply) => {
     if (datos === null) return pendiente(reply);
-    const v = validarAnulacion(req.body);
+    const v = validarAnulacionGuardia(req.body, 'festivo');
     if (!v.ok || !fechaFestivo(req.params.fecha)) {
       return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { fecha: 'Fecha no válida' } : v.errores });
     }
-    return conTa3(reply, (g) => g.anularFestivo(req.params.fecha, quien));
+    return conTa3(reply, (g) => g.anularFestivo(req.params.fecha, quien, v.esperado as EsperadoFestivo | null));
   });
   app.put<{ Params: { fecha: string } }>('/api/rrhh/festivos/:fecha/guardia', async (req, reply) => {
     if (datos === null) return pendiente(reply);
@@ -262,24 +276,32 @@ export function registrarRrhh(app: FastifyInstance, opciones: OpcionesRrhh): voi
     if (!v.ok || !fechaFestivo(req.params.fecha)) {
       return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { fecha: 'Fecha no válida' } : v.errores });
     }
-    return conTa3(reply, (g) => g.guardarGuardiaFestivo(req.params.fecha, v.farmacia, v.persona_id, quien));
+    return conTa3(reply, (g) => g.guardarGuardiaFestivo(req.params.fecha, v.farmacia, v.persona_id, quien, { estado: v.estado, esperado: v.esperado }));
+  });
+  app.put<{ Params: { fecha: string } }>('/api/rrhh/festivos/:fecha/guardia/estado', async (req, reply) => {
+    if (datos === null) return pendiente(reply);
+    const v = validarEstadoGuardia(req.body);
+    if (!v.ok || !fechaFestivo(req.params.fecha)) {
+      return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { fecha: 'Fecha no válida' } : v.errores });
+    }
+    return conTa3(reply, (g) => g.estadoGuardiaFestivo(req.params.fecha, v.estado, quien));
   });
   // TA3-4: goma del calendario (anular con confirmación explícita en el cuerpo, como las demás anulaciones).
   app.put<{ Params: { lunes: string } }>('/api/rrhh/guardias/:lunes/anular', async (req, reply) => {
     if (datos === null) return pendiente(reply);
-    const v = validarAnulacion(req.body);
+    const v = validarAnulacionGuardia(req.body, 'semana');
     if (!v.ok || !esLunesAdmitido(req.params.lunes)) {
       return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { lunes: 'La semana empieza en lunes, dentro de los años del convenio' } : v.errores });
     }
-    return conTa3(reply, (g) => g.anularSemana(req.params.lunes, quien));
+    return conTa3(reply, (g) => g.anularSemana(req.params.lunes, quien, v.esperado as EsperadoSemana | null));
   });
   app.put<{ Params: { fecha: string } }>('/api/rrhh/festivos/:fecha/guardia/anular', async (req, reply) => {
     if (datos === null) return pendiente(reply);
-    const v = validarAnulacion(req.body);
+    const v = validarAnulacionGuardia(req.body, 'guardia_festivo');
     if (!v.ok || !fechaFestivo(req.params.fecha)) {
       return reply.code(400).send({ error: 'DATOS_NO_VALIDOS', errores: v.ok ? { fecha: 'Fecha no válida' } : v.errores });
     }
-    return conTa3(reply, (g) => g.anularGuardiaFestivo(req.params.fecha, quien));
+    return conTa3(reply, (g) => g.anularGuardiaFestivo(req.params.fecha, quien, v.esperado as EsperadoGuardiaFestivo | null));
   });
 
   // --- TA-REAL-2: días extra de vacaciones por persona y año (trabajadoras_ajustes_anuales) -------------------------

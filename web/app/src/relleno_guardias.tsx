@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { Trabajadora, TrabajadorasDTO } from '../server/rrhh/contrato.ts';
 import { FECHA_MIN } from '../server/rrhh/eventos.ts';
-import type { GuardiasRespuestaDTO } from '../server/rrhh/guardias.ts';
+import { TEXTO_POR_ASIGNAR, type GuardiasRespuestaDTO } from '../server/rrhh/guardias.ts';
 import type { PlanRelleno } from '../server/rrhh/relleno_guardias.ts';
 import { obtener, type Carga } from './api.ts';
 import { estiloGuardia, estiloGuardiaFestiva } from './guardias.tsx';
@@ -32,8 +32,9 @@ export function useDatosRelleno(activo: boolean, anio: number): Carga<DatosRelle
 }
 
 const dm = (f: string) => `${Number(f.slice(8))}/${Number(f.slice(5, 7))}`;
+// TA4-4: sin persona disponible se crea igual, por asignar.
 const quien = (farmacia: string, p: { nombre: string } | null, crear: boolean) =>
-  (farmacia === 'OTRA' ? 'Otra farmacia' : p ? `${farmacia} · ${p.nombre}` : `${farmacia} · ${crear ? '—' : 'sin persona disponible'}`);
+  (farmacia === 'OTRA' ? 'Otra farmacia' : p ? `${farmacia} · ${p.nombre}` : `${farmacia} · ${crear ? TEXTO_POR_ASIGNAR : 'sin persona disponible'}`);
 
 export function PreviaRelleno({ plan }: { plan: PlanRelleno }) {
   const semanas = plan.semanas;
@@ -54,7 +55,7 @@ export function PreviaRelleno({ plan }: { plan: PlanRelleno }) {
                 <li key={s.lunes} className={s.crear ? 'planificado' : 'sin-crear'} data-relleno-semana={s.lunes} data-relleno-farmacia={s.farmacia}>
                   <span className="rl-fecha">{dm(s.lunes)}</span>
                   <span className="rl-marca" style={estiloGuardia(s.farmacia)}>{s.farmacia}</span>
-                  <span>{s.farmacia === 'OTRA' ? 'Otra farmacia' : `G: ${s.guardia?.nombre ?? 'sin persona disponible'}${s.apoyo ? ` · A: ${s.apoyo.nombre}` : ''}`}</span>
+                  <span>{s.farmacia === 'OTRA' ? 'Otra farmacia' : `G: ${s.guardia?.nombre ?? (s.crear ? TEXTO_POR_ASIGNAR : 'sin persona disponible')}${s.apoyo ? ` · A: ${s.apoyo.nombre}` : ''}`}</span>
                 </li>
               ))}
             </ol>
