@@ -22,6 +22,8 @@ Clases de resultado por valor:
   ``DERIVADO:SUMA`` (0.4.0): el valor es la suma de los ``sumandos`` de la evidencia; cada sumando tiene que estar
   literalmente en la página y en la misma fila (la del ``bbox_fila`` de la evidencia), como palabra entera de la fila
   del lector, y el literal del campo tiene que ser los sumandos unidos con «+».
+  ``DERIVADO:IVA`` (0.7.0): importe de un movimiento = su base impresa (la evidencia, en su fila) x (1 + IVA del único
+  tramo sin recargo cuya base es la suma de su columna); la suma de la columna, al céntimo, da el total del tramo.
 - (0.5.0) Literal de varias líneas: cuenta como ``LITERAL`` (motivo ``…_MULTILINEA``) si no está seguido en la página
   pero se reparte en trozos de líneas seguidas de la fila del lector y cada trozo está literalmente en su fila.
 - ``NO_LITERAL``: falla 1, 2 o 3, o la regla no está en ninguna lista.
@@ -35,11 +37,11 @@ import datetime
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
 # 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
@@ -53,6 +55,9 @@ VERSION = "0.6.0"
 # 0.6.0 (Pio, 2026-12-01): H1 en el modelo normalizado, comprobado sobre la salida propia del lector (sus movimientos y
 #        albaranes con las bases S.R., RE y No.), que se pasa a verificar_documento; sin ampliar el modelo. Sin la salida
 #        del lector, H1 falla cerrado.
+# 0.7.0 (Pio, 2026-12-03): DERIVADO:IVA en las derivadas (opcion (i) de Cofares): el importe de un movimiento que solo
+#        trae base = base x (1 + IVA de su columna impresa); se recalcula con la base de la fila y su tramo impreso sin
+#        recargo, y la suma de los derivados de la columna, al centimo, tiene que ser el total del tramo.
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -624,6 +629,84 @@ def _d1_tipo_por_signo(campo: dict, factura: dict, _contexto: dict | None = None
     return (campo.get("valor") == esperado, "D1_IGUAL_AL_SIGNO" if campo.get("valor") == esperado else "D1_DISTINTO_DEL_SIGNO")
 
 
+REGLA_DERIVADO_IVA = "DERIVADO:IVA"
+_RUTA_IMPORTE_MOVIMIENTO = re.compile(r"/movimientos_comerciales\[(\d+)\]/importe")
+COLUMNAS_DERIVADO_IVA = frozenset({"base_sr", "base_r", "base_n", "base_n_sin_re"})
+
+
+def _exacto(nodo: Any) -> Decimal | None:
+    """Valor decimal sin redondear (los importes derivados de DERIVADO:IVA llevan hasta 4 decimales)."""
+    valor = nodo.get("valor") if isinstance(nodo, dict) else nodo
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        numero = Decimal(str(valor))
+    except InvalidOperation:
+        return None
+    return numero if numero.is_finite() else None
+
+
+def _ubicacion_iva(campo: Any) -> dict | None:
+    evidencias = (campo or {}).get("evidencia") if isinstance(campo, dict) else None
+    if not evidencias or len(evidencias) != 1 or not isinstance(evidencias[0], dict):
+        return None
+    ubicacion = evidencias[0].get("ubicacion") or {}
+    return ubicacion if ubicacion.get("regla") == REGLA_DERIVADO_IVA else None
+
+
+def _columna_literal(base: Any) -> str | None:
+    evidencias = (base or {}).get("evidencia") if isinstance(base, dict) else None
+    if not evidencias or len(evidencias) != 1 or not isinstance(evidencias[0], dict):
+        return None
+    return (evidencias[0].get("ubicacion") or {}).get("columna")
+
+
+def _derivado_iva(campo: dict, factura: dict, contexto: dict | None = None) -> tuple[bool, str]:
+    """0.7.0 (decision de Pio, 2026-12-03): importe de un movimiento que solo trae base = base x (1 + IVA de su columna).
+
+    Se recalcula con los valores de la propia factura, que se verifican literalmente por separado: la base de la fila
+    (una sola columna de base fiscal, la de la evidencia), el unico tramo sin recargo cuya base es la suma de las bases
+    derivadas de esa columna (el de la evidencia) y su IVA. El valor es exacto y la suma de los derivados de la columna,
+    al centimo, tiene que ser el total impreso del tramo. La evidencia es la base impresa (su literal en su fila)."""
+    m = _RUTA_IMPORTE_MOVIMIENTO.fullmatch(str((contexto or {}).get("ruta") or ""))
+    if m is None:
+        return False, "DERIVADO_IVA_CAMPO_NO_PREVISTO"
+    movimientos = [x for x in factura.get("movimientos_comerciales") or []]
+    indice = int(m.group(1))
+    if indice >= len(movimientos) or not isinstance(movimientos[indice], dict):
+        return False, "DERIVADO_IVA_CAMPO_NO_PREVISTO"
+    ubicacion = _ubicacion_iva(campo)
+    if ubicacion is None:
+        return False, "DERIVADO_IVA_EVIDENCIA_NO_UNICA"
+    base = movimientos[indice].get("base")
+    columna = ubicacion.get("columna")
+    if columna not in COLUMNAS_DERIVADO_IVA or _columna_literal(base) != columna:
+        return False, "DERIVADO_IVA_BASE_SIN_SU_COLUMNA"
+    if normalizar_estricto(str(campo.get("literal") or "")) != normalizar_estricto(str((base or {}).get("literal") or "")):
+        return False, "DERIVADO_IVA_EVIDENCIA_NO_ES_LA_BASE"
+    grupo = [x for x in movimientos if isinstance(x, dict) and (_ubicacion_iva(x.get("importe")) or {}).get("columna") == columna]
+    bases = [_exacto(x.get("base")) for x in grupo]
+    if any(b is None for b in bases):
+        return False, "DERIVADO_IVA_BASE_SIN_VALOR"
+    suma_bases = sum(bases, Decimal("0"))
+    tramos = [t for t in factura.get("impuestos") or [] if isinstance(t, dict)
+              and _exacto(t.get("tipo_recargo_equivalencia")) == 0 and _exacto(t.get("base")) == suma_bases]
+    if len(tramos) != 1 or tramos[0].get("orden") != ubicacion.get("tramo"):
+        return False, "DERIVADO_IVA_TRAMO_NO_UNICO"
+    tipo, total_tramo = _exacto(tramos[0].get("tipo_iva")), _exacto(tramos[0].get("total_tramo"))
+    if tipo is None or total_tramo is None:
+        return False, "DERIVADO_IVA_TRAMO_INCOMPLETO"
+    factor = 1 + tipo / 100
+    if _exacto(campo) != _exacto(base) * factor:
+        return False, "DERIVADO_IVA_DISTINTO_DEL_RECALCULADO"
+    derivados = [_exacto(x.get("importe")) for x in grupo]
+    if any(d is None or d != b * factor for d, b in zip(derivados, bases)):
+        return False, "DERIVADO_IVA_GRUPO_DISTINTO_DEL_RECALCULADO"
+    if sum(derivados, Decimal("0")).quantize(_CENT, rounding=ROUND_HALF_UP) != total_tramo:
+        return False, "DERIVADO_IVA_NO_CUADRA_CON_EL_TRAMO"
+    return True, "DERIVADO_IVA_IGUAL_AL_RECALCULADO"
+
+
 REGLAS_DERIVADAS: dict[str, Callable[[dict, dict, dict | None], tuple[bool, str]]] = {
     "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO": _r14_importe_es_total,
     # H1: nombre con el que hefame-local 1.3.0 marca la evidencia del cargo (el subtotal S.R. impreso).
@@ -632,6 +715,8 @@ REGLAS_DERIVADAS: dict[str, Callable[[dict, dict, dict | None], tuple[bool, str]
     REGLA_DERIVADO_LECTOR: _derivado_lector,
     # 0.4.0 (Pio, 2026-11-30): suma de sumandos anclados en su fila; se verifica antes, en _verificar_suma.
     REGLA_DERIVADO_SUMA: lambda campo, factura, contexto: _suma_desde_contexto(campo, factura, contexto),
+    # 0.7.0 (Pio, 2026-12-03): importe de servicio = base x (1 + IVA de su columna), cuadrado con su tramo impreso.
+    REGLA_DERIVADO_IVA: _derivado_iva,
 }
 def _verificar_suma(ruta: str, campo: dict, factura: dict, texto: "TextoPdf") -> "ResultadoValor":
     """0.4.0 (decision de Pio, 2026-11-30): DERIVADO:SUMA, solo con cada sumando anclado literalmente en su fila."""

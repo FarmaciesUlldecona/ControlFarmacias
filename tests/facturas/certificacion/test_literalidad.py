@@ -218,13 +218,13 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
 
 
 def test_version_0_4_0():
-    assert lit.VERSION == "0.6.0"
+    assert lit.VERSION == "0.7.0"
 
 
 def test_lista_cerrada_de_reglas():
     assert set(lit.REGLAS_DERIVADAS) == {"R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO",
                                          "DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE", "DERIVADO:LECTOR",
-                                         "DERIVADO:SUMA"}
+                                         "DERIVADO:SUMA", "DERIVADO:IVA"}
     assert lit.REGLAS_CON_LITERAL_DE_CALCULO == frozenset({"DIFERENCIA_ENTRE_SUBTOTAL_PEDIDOS_Y_DETALLE"})
     assert set(lit.REGLAS_DECISION_PIO) == {"D1_TIPO_POR_SIGNO_DEL_TOTAL"}
 
@@ -693,3 +693,69 @@ def test_h1_normalizado_campo_fuera_del_cargo():
     assert r["/movimientos_comerciales[0]/importe"] == "H1_CAMPO_FUERA_DEL_CARGO"
     # el lector tiene un solo movimiento y el modelo dos: el detalle no es el de la factura
     assert r["/movimientos_comerciales[1]/importe"] == "H1_SALIDA_DEL_LECTOR_DISTINTA_DE_LA_FACTURA"
+
+
+# ------------------------------------------------------------------------------------------------- DERIVADO:IVA (0.7.0)
+
+def _valor_iva(valor, literal, columna="base_n", regla="COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA", **extra):
+    return {"valor": valor, "literal": literal,
+            "evidencia": [{"pagina": 1, "literal": literal, "ubicacion": {"regla": regla, "columna": columna, **extra}}]}
+
+
+def _mov_iva(base, literal, importe, columna="base_n", tramo=3):
+    importe_campo = None if importe is None else _valor_iva(importe, literal, columna, regla="DERIVADO:IVA", tramo=tramo)
+    return {"base": _valor_iva(base, literal, columna), "importe": importe_campo}
+
+
+def _factura_iva(movimientos, tramo_total="103.32", tramos_extra=()):
+    tramos = [{"orden": 3, "base": {"valor": "85.39"}, "tipo_iva": {"valor": "21.00"},
+               "tipo_recargo_equivalencia": {"valor": "0.00"}, "total_tramo": {"valor": tramo_total}},
+              {"orden": 4, "base": {"valor": "70.37"}, "tipo_iva": {"valor": "21.00"},
+               "tipo_recargo_equivalencia": {"valor": "5.20"}, "total_tramo": {"valor": "88.81"}}, *tramos_extra]
+    return {"movimientos_comerciales": movimientos, "impuestos": tramos}
+
+
+def _iva(factura, i=0):
+    campo = factura["movimientos_comerciales"][i]["importe"]
+    return lit._derivado_iva(campo, factura, {"ruta": f"/movimientos_comerciales[{i}]/importe"})
+
+
+def test_derivado_iva_en_la_lista_cerrada_de_reglas():
+    assert lit.REGLAS_DERIVADAS["DERIVADO:IVA"] is lit._derivado_iva
+
+
+def test_derivado_iva_recalculado_y_cuadrado_con_su_tramo():
+    factura = _factura_iva([_mov_iva("82.50", "82,50", "99.8250"), _mov_iva("2.89", "2,89", "3.4969")])
+    assert _iva(factura, 0) == (True, "DERIVADO_IVA_IGUAL_AL_RECALCULADO")
+    assert _iva(factura, 1) == (True, "DERIVADO_IVA_IGUAL_AL_RECALCULADO")
+
+
+@pytest.mark.parametrize("movimientos, total, extra, motivo", [
+    ([_mov_iva("82.50", "82,50", "99.83"), _mov_iva("2.89", "2,89", "3.4969")], "103.32", (),
+     "DERIVADO_IVA_DISTINTO_DEL_RECALCULADO"),                        # redondeado por fila: no es el recalculado
+    ([_mov_iva("82.50", "82,50", "99.8250"), _mov_iva("2.89", "2,89", "3.4969")], "103.33", (),
+     "DERIVADO_IVA_NO_CUADRA_CON_EL_TRAMO"),                          # el total impreso del tramo no cuadra
+    ([_mov_iva("82.50", "82,50", "99.8250")], "103.32", (), "DERIVADO_IVA_TRAMO_NO_UNICO"),  # ningun tramo con esa base
+    ([_mov_iva("82.50", "82,50", "99.8250"), _mov_iva("2.89", "2,89", "3.4969")], "103.32",
+     ({"orden": 5, "base": {"valor": "85.39"}, "tipo_iva": {"valor": "10.00"},
+       "tipo_recargo_equivalencia": {"valor": "0.00"}, "total_tramo": {"valor": "93.93"}},),
+     "DERIVADO_IVA_TRAMO_NO_UNICO"),                                  # dos tramos sin recargo con la misma base
+    ([_mov_iva("82.50", "82,50", "99.8250", tramo=4), _mov_iva("2.89", "2,89", "3.4969", tramo=4)], "103.32", (),
+     "DERIVADO_IVA_TRAMO_NO_UNICO"),                                  # la evidencia cita otro tramo
+    ([_mov_iva("82.50", "82,50", "99.8250", columna="t_bases"), _mov_iva("2.89", "2,89", "3.4969")], "103.32", (),
+     "DERIVADO_IVA_BASE_SIN_SU_COLUMNA"),                             # columna que no es de base fiscal
+])
+def test_derivado_iva_falla_cerrado(movimientos, total, extra, motivo):
+    assert _iva(_factura_iva(movimientos, total, extra), 0) == (False, motivo)
+
+
+def test_derivado_iva_evidencia_que_no_es_la_base_y_campo_fuera_de_su_sitio():
+    factura = _factura_iva([_mov_iva("82.50", "82,50", "99.8250"), _mov_iva("2.89", "2,89", "3.4969")])
+    otro = dict(factura["movimientos_comerciales"][0]["importe"], literal="99,83")
+    assert lit._derivado_iva(otro, factura, {"ruta": "/movimientos_comerciales[0]/importe"}) == (
+        False, "DERIVADO_IVA_EVIDENCIA_NO_ES_LA_BASE")
+    campo = factura["movimientos_comerciales"][0]["importe"]
+    assert lit._derivado_iva(campo, factura, {"ruta": "/movimientos_comerciales[0]/base"}) == (
+        False, "DERIVADO_IVA_CAMPO_NO_PREVISTO")
+    assert lit._derivado_iva(campo, factura, {"ruta": "/albaranes[0]/importe_total"}) == (
+        False, "DERIVADO_IVA_CAMPO_NO_PREVISTO")

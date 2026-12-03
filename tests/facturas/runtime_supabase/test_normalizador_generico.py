@@ -199,7 +199,7 @@ def _normalizar(sha):
 def test_cofares_5460016872_r14_y_derivado_lector():
     n = _normalizar("df656a9b9f19")
     [f] = n["facturas"]
-    assert n["metadata_tecnica"]["version_normalizador"] == "generico-local-1"
+    assert n["metadata_tecnica"]["version_normalizador"] == "generico-local-2"
     assert (f["numero_factura"]["valor"], f["totales"]["total"]["valor"], f["tipo_documento"]["valor"]) == (
         "5460016872", "182.12", "FACTURA")
     assert c.origen_importe(f["vencimientos"][0]) == "DERIVADO:R14"
@@ -298,6 +298,100 @@ def test_derivado_suma_con_una_evidencia_por_sumando_en_la_misma_fila():
     assert (suma["valor"], suma["literal"], e["literal"]) == (-11.37, "0,00+0,00+11,37-", "0,00+0,00+11,37-")
     assert (e["ubicacion"]["regla"], e["ubicacion"]["sumandos"]) == ("DERIVADO:SUMA", ["0,00", "0,00", "11,37-"])
     assert len(e["ubicacion"]["evidencias_por_sumando"]) == 3
+
+
+def _base_columna(valor, literal, columna="base_n"):
+    return {"valor": valor, "literal": literal, "evidencia": [{"pagina": 1, "literal": literal, "ubicacion": {
+        "regla": "COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA", "columna": columna, "bbox_fila": [1, 2, 3, 4]}}]}
+
+
+def _crudo(categoria="SERVICIO", desglose=None, descripcion="Serv Integral Distribucion"):
+    return {"descripcion_literal": {"valor": descripcion, "literal": descripcion, "evidencias": [{"pagina": 1, "literal": descripcion}]},
+            "categoria": categoria, "sentido": None,
+            "desglose_bases": desglose if desglose is not None else {"BASE_N": {"valor": 1}}}
+
+
+def _mov(base, importe=None, descripcion="Serv Integral Distribucion"):
+    return {"orden": 1, "tipo": "SERVICIO", "descripcion_literal": _campo(descripcion), "sentido": "CARGO",
+            "base": base, "iva": None, "recargo_equivalencia": None, "importe": importe}
+
+
+def _tramo(orden, base, tipo, re, total):
+    return {"orden": orden, "base": _campo(base), "tipo_iva": _campo(tipo), "cuota_iva": None,
+            "tipo_recargo_equivalencia": _campo(re), "cuota_recargo_equivalencia": None, "total_tramo": _campo(total)}
+
+
+# Medido en las 14 MIXTA de Cofares: Serv Integral Distribucion 82,50 y Domiciliacion bancaria 2,89 en la columna N;
+# tramo impreso 21 % sin RE: base 85,39, total 103,32 (y el de 21 % con RE 5,2 aparte).
+TRAMOS_MIXTA = [_tramo(1, "791.37", "4.0", "0.5", "826.98"), _tramo(3, "85.39", "21.0", "0.0", "103.32"),
+                _tramo(4, "70.37", "21.0", "5.2", "88.81")]
+
+
+def test_derivado_iva_base_por_uno_mas_iva_de_su_columna():
+    vista = {"movimientos": [_crudo(), _crudo()]}
+    movimientos = [_mov(_base_columna(82.5, "82,50")), _mov(_base_columna(2.89, "2,89"))]
+    nuevos, motivo = ng.derivado_iva("cofares-local", vista, movimientos, TRAMOS_MIXTA)
+    assert motivo is None
+    assert [m["importe"]["valor"] for m in nuevos] == [Decimal("99.825"), Decimal("3.4969")]  # exactos, sin redondear
+    e = nuevos[0]["importe"]["evidencia"][0]
+    assert (nuevos[0]["importe"]["literal"], e["literal"]) == ("82,50", "82,50")  # la evidencia es la base impresa
+    assert {k: e["ubicacion"][k] for k in ("regla", "regla_lector", "columna", "tramo", "tipo_iva", "base_tramo",
+                                           "total_tramo")} == {
+        "regla": "DERIVADO:IVA", "regla_lector": "COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA", "columna": "base_n",
+        "tramo": 3, "tipo_iva": "21.0", "base_tramo": "85.39", "total_tramo": "103.32"}
+    assert movimientos[0]["importe"] is None  # sin mutar la entrada
+    assert [m["sentido"] for m in nuevos] == ["CARGO", "CARGO"]
+
+
+@pytest.mark.parametrize("vista, movimientos, tramos, motivo", [
+    # la suma de los derivados al centimo no da el total impreso del tramo
+    ({"movimientos": [_crudo(), _crudo()]}, [_mov(_base_columna(82.5, "82,50")), _mov(_base_columna(2.89, "2,89"))],
+     [_tramo(3, "85.39", "21.0", "0.0", "103.33")], "TOTAL_DEL_TRAMO:base_n"),
+    # ningun tramo sin recargo con esa base
+    ({"movimientos": [_crudo()]}, [_mov(_base_columna(82.5, "82,50"))], TRAMOS_MIXTA,
+     "TRAMO_SIN_RECARGO_NO_UNICO:base_n"),
+    # dos tramos sin recargo con la misma base: ambiguo
+    ({"movimientos": [_crudo(), _crudo()]}, [_mov(_base_columna(82.5, "82,50")), _mov(_base_columna(2.89, "2,89"))],
+     [_tramo(2, "85.39", "10.0", "0.0", "93.93"), _tramo(3, "85.39", "21.0", "0.0", "103.32")],
+     "TRAMO_SIN_RECARGO_NO_UNICO:base_n"),
+    # base en varias columnas (DERIVADO:SUMA)
+    ({"movimientos": [_crudo(desglose={"BASE_N": {"valor": 1}, "BASE_R": {"valor": 1}})]},
+     [_mov({**_base_columna(85.39, "0,00+85,39"), "evidencia": [{"pagina": 1, "literal": "0,00+85,39",
+                                                                  "ubicacion": {"regla": "DERIVADO:SUMA"}}]})],
+     TRAMOS_MIXTA, "BASE_SIN_COLUMNA_UNICA:1"),
+    # columna que no es de base fiscal
+    ({"movimientos": [_crudo(desglose={"T_BASES": {"valor": 1}})]}, [_mov(_base_columna(85.39, "85,39", "t_bases"))],
+     TRAMOS_MIXTA, "BASE_SIN_COLUMNA_UNICA:1"),
+])
+def test_derivado_iva_falla_cerrado_sin_derivar_nada(vista, movimientos, tramos, motivo):
+    nuevos, obtenido = ng.derivado_iva("cofares-local", vista, movimientos, tramos)
+    assert obtenido == f"DERIVADO_IVA_NO_CUADRA:{motivo}"
+    assert nuevos is movimientos and all(m["importe"] is None for m in nuevos)
+
+
+def test_derivado_iva_no_deja_la_factura_a_medias():
+    """Rectificativa de servicio de Cofares: servicios de N sin RE que cuadran con su tramo y condiciones comerciales
+    sin importe. Derivar solo los servicios la dejaria con unos movimientos con importe y otros sin el (la migracion 21
+    no la explicaria por ninguna de sus dos vias): no se deriva nada y no es un fallo."""
+    vista = {"movimientos": [_crudo(desglose={"BASE_N_SIN_RE": {"valor": 1}}),
+                             _crudo(categoria="CONDICION_COMERCIAL", desglose={"BASE_R": {"valor": 1}})]}
+    movimientos = [_mov(_base_columna(119.89, "119,89", "base_n_sin_re")), _mov(_base_columna(22.46, "22,46", "base_r"))]
+    tramos = [_tramo(1, "119.89", "21.0", "0.0", "145.07"), _tramo(2, "22.46", "10.0", "1.4", "25.02")]
+    assert ng.derivado_iva("cofares-local", vista, movimientos, tramos) == (movimientos, None)
+    solo_servicio = {"movimientos": vista["movimientos"][:1]}
+    [derivado], motivo = ng.derivado_iva("cofares-local", solo_servicio, movimientos[:1], tramos)
+    assert motivo is None and derivado["importe"]["valor"] == Decimal("145.0669")
+
+
+def test_derivado_iva_solo_servicio_sin_importe_y_solo_cofares():
+    importe = _campo("10.00", "10,00")
+    vista = {"movimientos": [_crudo(categoria="CONDICION_COMERCIAL"), _crudo()]}
+    movimientos = [_mov(_base_columna(85.39, "85,39")), _mov(_base_columna(8.26, "8,26"), importe=importe)]
+    assert ng.derivado_iva("cofares-local", vista, movimientos, TRAMOS_MIXTA) == (movimientos, None)
+    servicio = {"movimientos": [_crudo(), _crudo()]}
+    dos = [_mov(_base_columna(82.5, "82,50")), _mov(_base_columna(2.89, "2,89"))]
+    for lector in ("hefame-local", "fedefarma-local", "suavinex-local", "alliance-local", None):
+        assert ng.derivado_iva(lector, servicio, dos, TRAMOS_MIXTA) == (dos, None)
 
 
 @pytest.mark.parametrize("evidencias", [

@@ -33,13 +33,19 @@ aqui: sigue por ``adaptar_resultado_local``, sin tocarlo.
   sin albaranes, MERCANCIA sin movimientos y MIXTA con los dos.
 - ``otros_total`` (gastos de giro de HEFAME, retencion de Fedefarma CF) va a ``totales.otros``, fuera del cuadre del
   IVA; la retencion de la CF, ademas, como movimiento CARGO (D2) para el total documental.
+- **DERIVADO:IVA (Pio, 2026-12-03, opcion (i) de Cofares; en sombra y sin autoridad)**: el importe de un movimiento
+  de servicio que solo trae base = base x (1 + IVA de su columna impresa). El IVA de la columna es el del unico tramo
+  impreso sin recargo cuya base es la suma de las bases de esa columna; si la suma de los importes derivados (al
+  centimo) no da el total impreso de ese tramo, falla cerrado: no se deriva ningun importe de la factura y queda una
+  incidencia no bloqueante ``DERIVADO_IVA_NO_CUADRA``. Solo ``cofares-local``, y solo si con los derivados todos los
+  movimientos de la factura quedan con importe (si no, la factura queda como sin la regla).
 """
 from __future__ import annotations
 
 import re
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from src.facturas.certificacion.contrato import REGLA_R14
@@ -47,7 +53,7 @@ from src.facturas.certificacion.maestro_emisores import MAESTRO_EMISORES, normal
 
 from .multifactura import preparar_documento
 
-VERSION_NORMALIZADOR = "generico-local-1"
+VERSION_NORMALIZADOR = "generico-local-2"  # 2: DERIVADO:IVA (Pio, 2026-12-03)
 NORMALIZADOR_GENERICO_NO_CERTIFICADO = "NORMALIZADOR_GENERICO_NO_CERTIFICADO"
 # Lista cerrada (orden de Pio del 2026-11-30). Alliance NO entra: sigue por adaptar_resultado_local.
 PARES_CERTIFICADOS = frozenset({
@@ -63,6 +69,12 @@ REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
 REGLA_D2 = "D2_SENTIDO_POR_SIGNO_IMPRESO"
 REGLA_DERIVADO_LECTOR = "DERIVADO:LECTOR"
 REGLA_DERIVADO_SUMA = "DERIVADO:SUMA"
+# DERIVADO:IVA (Pio, 2026-12-03): lectores, categorias del lector y columnas de base (de una sola columna) admitidas.
+REGLA_DERIVADO_IVA = "DERIVADO:IVA"
+LECTORES_DERIVADO_IVA = frozenset({"cofares-local"})
+CATEGORIAS_DERIVADO_IVA = frozenset({"SERVICIO"})
+COLUMNAS_DERIVADO_IVA = frozenset({"base_sr", "base_r", "base_n", "base_n_sin_re"})
+DERIVADO_IVA_NO_CUADRA = "DERIVADO_IVA_NO_CUADRA"
 ORIGEN_DECISION_PIO = "DECISION_FUNCIONAL_PIO"
 # D2: listas de Pio por categoria del lector; el valor es el sentido de la lista (solo se usa si el importe es 0).
 D2_CATEGORIAS = {
@@ -420,6 +432,82 @@ def _movimientos(vista: dict, lector: str | None = None) -> list[dict]:
     return salida
 
 
+def _columna_de_base(base: dict | None) -> str | None:
+    """Columna impresa de la base de una fila si es una sola columna de base fiscal (evidencia unica, sin suma)."""
+    if not base or len(base["evidencia"]) != 1:
+        return None
+    ubicacion = base["evidencia"][0]["ubicacion"] or {}
+    if ubicacion.get("regla") == REGLA_DERIVADO_SUMA:
+        return None
+    columna = ubicacion.get("columna")
+    return columna if columna in COLUMNAS_DERIVADO_IVA else None
+
+
+def derivado_iva(lector: str | None, vista: dict, movimientos: list[dict],
+                 impuestos: list[dict]) -> tuple[list[dict], str | None]:
+    """DERIVADO:IVA (decision de Pio, 2026-12-03): (movimientos, motivo si falla cerrado).
+
+    Candidatos: movimientos de servicio del lector sin importe, con base de una sola columna impresa. Por columna, el
+    unico tramo impreso sin recargo cuya base es la suma de sus bases da el IVA; cada importe es base x (1 + IVA/100),
+    exacto (sin redondear), y la suma de los derivados al centimo tiene que ser el total impreso del tramo. Cualquier
+    fallo: no se deriva nada en la factura (los movimientos quedan como estaban) y se devuelve el motivo. Si con los
+    derivados algun movimiento de la factura sigue sin importe, tampoco se deriva nada (sin motivo: no es un fallo)."""
+    if lector not in LECTORES_DERIVADO_IVA:
+        return movimientos, None
+    # Mismo recorrido que _movimientos: las filas del lector con descripcion, en orden (la retencion va despues).
+    crudos = [m for m in vista["movimientos"] if campo(m.get("descripcion_literal")) is not None]
+    por_columna: dict[str, list[int]] = {}
+    for i, crudo in enumerate(crudos):
+        movimiento = movimientos[i]
+        if movimiento["importe"] is not None or crudo.get("categoria") not in CATEGORIAS_DERIVADO_IVA:
+            continue
+        columna = _columna_de_base(movimiento["base"])
+        con_valor = sorted(k for k, v in (crudo.get("desglose_bases") or {}).items()
+                           if isinstance(v, dict) and v.get("valor") is not None and Decimal(str(v["valor"])) != 0)
+        if columna is None or con_valor != [columna.upper()] or _decimal(movimiento["base"]) is None:
+            return movimientos, f"{DERIVADO_IVA_NO_CUADRA}:BASE_SIN_COLUMNA_UNICA:{i + 1}"
+        por_columna.setdefault(columna, []).append(i)
+    if not por_columna:
+        return movimientos, None
+    nuevos = list(movimientos)
+    tramos_usados: set[int] = set()
+    for columna, indices in sorted(por_columna.items()):
+        suma_bases = sum((_decimal(movimientos[i]["base"]) for i in indices), Decimal("0"))
+        tramos = [t for t in impuestos
+                  if _decimal(t.get("tipo_recargo_equivalencia")) == 0 and _decimal(t.get("base")) == suma_bases
+                  and _decimal(t.get("tipo_iva")) is not None and _decimal(t.get("total_tramo")) is not None]
+        if len(tramos) != 1 or tramos[0]["orden"] in tramos_usados:
+            return movimientos, f"{DERIVADO_IVA_NO_CUADRA}:TRAMO_SIN_RECARGO_NO_UNICO:{columna}"
+        tramo = tramos[0]
+        tramos_usados.add(tramo["orden"])
+        tipo = _decimal(tramo["tipo_iva"])
+        derivados = {i: _decimal(movimientos[i]["base"]) * (1 + tipo / 100) for i in indices}
+        suma = sum(derivados.values(), Decimal("0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if suma != _decimal(tramo["total_tramo"]):
+            return movimientos, f"{DERIVADO_IVA_NO_CUADRA}:TOTAL_DEL_TRAMO:{columna}"
+        for i, valor in derivados.items():
+            base = movimientos[i]["base"]
+            evidencias = []
+            for e in base["evidencia"]:
+                ubicacion = dict(e["ubicacion"] or {})
+                ubicacion["regla_lector"] = ubicacion.pop("regla", None)
+                ubicacion.update(regla=REGLA_DERIVADO_IVA, tramo=tramo["orden"], tipo_iva=str(tipo),
+                                 base_tramo=str(suma_bases), total_tramo=str(_decimal(tramo["total_tramo"])))
+                evidencias.append({"pagina": e["pagina"], "literal": e["literal"], "ubicacion": ubicacion})
+            importe = {"valor": valor, "literal": base["literal"], "evidencia": evidencias}
+            crudo = crudos[i]
+            nuevos[i] = dict(movimientos[i], importe=importe,
+                             sentido=sentido_d2(crudo.get("sentido"), crudo.get("categoria"), valor,
+                                                lista=lista_d2(lector, crudo.get("categoria"),
+                                                               movimientos[i]["descripcion_literal"])))
+    # Solo si la factura queda con todos sus movimientos con importe (medido el 2026-12-03): con unos con importe y
+    # otros sin el, la elegibilidad (migracion 21) no explica el total de una factura de servicios por ninguna de sus
+    # dos vias, y las 7 rectificativas de servicio de Cofares (hoy aptas por sus bases) dejarian de serlo.
+    if any(m["importe"] is None for m in nuevos):
+        return movimientos, None
+    return nuevos, None
+
+
 def _factura(local, vista: dict, texto: str) -> dict:
     from src.facturas.normalizador_v2.modelos import FacturaNormalizada
     from src.facturas.normalizador_v2.validadores import ContextoValidacion, validar_factura
@@ -432,7 +520,13 @@ def _factura(local, vista: dict, texto: str) -> dict:
     if proveedor.get("nif") is None:
         proveedor["nif"], derivacion = derivado_lector(local, texto, start)
     albaranes = _albaranes(vista)
-    movimientos = _movimientos(vista, local.documento.get("layout"))
+    lector = local.documento.get("layout")
+    impuestos = [{"orden": i, **{k: campo(t.get(k)) for k in ("base", "tipo_iva", "cuota_iva",
+                                                              "tipo_recargo_equivalencia",
+                                                              "cuota_recargo_equivalencia")},
+                  "total_tramo": campo(t.get("total_tramo") or t.get("total"))}
+                 for i, t in enumerate(vista["impuestos"], 1)]
+    movimientos, motivo_iva = derivado_iva(lector, vista, _movimientos(vista, lector), impuestos)
     vencimientos = [{"orden": i, "fecha": campo(v.get("fecha"), True), "importe": _importe_literal(campo(v.get("importe")))}
                     for i, v in enumerate(vista["vencimientos"], 1)]
     naturaleza = ("SERVICIOS" if not albaranes else ("MIXTA" if movimientos else "MERCANCIA"))
@@ -446,11 +540,7 @@ def _factura(local, vista: dict, texto: str) -> dict:
         "totales": {"base_imponible": campo(h.get("base_imponible_total")), "iva": campo(h.get("iva_total")),
                     "recargo_equivalencia": campo(h.get("recargo_equivalencia_total")), "total": total,
                     "otros": campo(h.get("otros_total"))},
-        "impuestos": [{"orden": i, **{k: campo(t.get(k)) for k in ("base", "tipo_iva", "cuota_iva",
-                                                                   "tipo_recargo_equivalencia",
-                                                                   "cuota_recargo_equivalencia")},
-                       "total_tramo": campo(t.get("total_tramo") or t.get("total"))}
-                      for i, t in enumerate(vista["impuestos"], 1)],
+        "impuestos": impuestos,
         "vencimientos": vencimientos_r14(vencimientos, total),
         "albaranes": albaranes, "movimientos_comerciales": movimientos,
         "validaciones": [{"codigo": "ADAPTACION_GENERICA_LOCAL", "resultado": "OK",
@@ -466,6 +556,10 @@ def _factura(local, vista: dict, texto: str) -> dict:
         f["incidencias"].append({"codigo": derivacion, "severidad": "AVISO", "bloqueante": False,
                                  "descripcion": "CIF del emisor sin evidencia y sin DERIVADO:LECTOR demostrable",
                                  "paginas": list(range(start, end + 1))})
+    if motivo_iva:
+        # Falla cerrado: ningun importe derivado; la factura queda como sin la regla (no bloquea la persistencia).
+        f["incidencias"].append({"codigo": DERIVADO_IVA_NO_CUADRA, "severidad": "AVISO", "bloqueante": False,
+                                 "descripcion": motivo_iva, "paginas": list(range(start, end + 1))})
     modelo = FacturaNormalizada.model_validate(f)
     evaluacion = validar_factura(modelo, ContextoValidacion(numero_paginas=local.documento["pages"]))
     f = modelo.model_copy(update={"estado_validacion": evaluacion.estado, "incidencias": list(evaluacion.incidencias),

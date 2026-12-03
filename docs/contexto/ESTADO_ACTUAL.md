@@ -379,12 +379,47 @@ con confirmación expresa de Pio y lanzada una sola vez.
   - **Persistencia.** Los 23 PDF dan 23 documentos `COMPLETA` y 22 facturas: 22 `PERSISTIDAS` y una copia
     `DUPLICADA` por la identidad económica. Todas con el literal «GRUPO COFARES». Hay 15 de mercancía (14 `MIXTA` y
     1 `MERCANCIA`), con 380 líneas de albarán, y 7 rectificativas de servicio sin albaranes.
-  - **BLOQUEO MEDIDO, para decisión de Pio.** La elegibilidad de la base de datos (`cf_evaluar_elegibilidad_conciliacion`,
-    migraciones 14 y 21) exige que, en una factura `MIXTA`, todos sus movimientos tengan importe. El normalizador
-    genérico de Cofares da 28 de los 36 movimientos de esas facturas solo con base, porque el importe no está impreso.
-    Resultado: **14 de las 15 facturas de mercancía quedan `NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE`** y no llegan
-    a conciliarse, aunque Farmatic tenga todos sus albaranes (probado con 5450054110 y albaranes sintéticos). Solo
-    concilian las 7 rectificativas. No se inventa el importe: hace falta una decisión de Pio.
+  - **Bloqueo medido el 02/12, resuelto el 03/12 con `DERIVADO:IVA` (opción (i), decisión de Pio).** La elegibilidad
+    de la base de datos (`cf_evaluar_elegibilidad_conciliacion`, migraciones 14 y 21) exige que, en una factura
+    `MIXTA`, todos sus movimientos tengan importe, y 28 de los 36 movimientos de las `MIXTA` solo traían base. 14 de
+    las 15 de mercancía quedaban `NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE`.
+
+### `DERIVADO:IVA`, opción (i) de Cofares, en sombra y sin autoridad (2026-12-03)
+
+- **Regla de Pio:** el importe de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna
+  impresa), con procedencia `DERIVADO:IVA`; si la suma de los derivados no cuadra con los totales impresos, falla
+  cerrado.
+- **Implementación** (`normalizador_generico.derivado_iva`, normalizador `generico-local-2`, solo `cofares-local`):
+  - **candidatos:** movimientos del lector de categoría `SERVICIO`, sin importe y con la base en una sola columna de
+    base fiscal (SR, R, N o N sin RE);
+  - **IVA de la columna:** el del único tramo impreso sin recargo cuya base es la suma de las bases de esa columna
+    (no se fija por la letra de la columna);
+  - **importe:** base × (1 + IVA/100), exacto, sin redondear (`facturas_movimientos.importe` es `numeric(14,4)`);
+  - **cuadre:** la suma de los derivados de la columna, al céntimo, tiene que dar el total impreso del tramo; si no,
+    o si el tramo no es único, no se deriva nada en la factura y queda la incidencia no bloqueante
+    `DERIVADO_IVA_NO_CUADRA`;
+  - **evidencia:** la base impresa (su literal en su fila), con `regla` `DERIVADO:IVA`, la columna, el tramo, el IVA
+    y la base y el total del tramo. Queda en `facturas_movimientos.provenance`.
+- **Condición añadida (medida, para el visto bueno de Pio):** solo se deriva si, con los derivados, todos los
+  movimientos de la factura quedan con importe. Si no, la factura se queda como sin la regla.
+  - Motivo: las 7 rectificativas de servicio tienen servicios de N sin RE que cuadran con su tramo, pero también
+    condiciones comerciales sin importe.
+  - Derivar solo los servicios las dejaba con unos movimientos con importe y otros sin él. La migración 21 no explica
+    entonces el total por ninguna de sus dos vías, y pasaban de aptas a `NO_APTA:TOTAL_NO_EXPLICADO`.
+- **Literalidad 0.7.0:** `DERIVADO:IVA` en la lista cerrada de reglas derivadas. Recalcula con la base de la fila y
+  su tramo impreso (único sin recargo con esa base), y exige el cuadre al céntimo con el total del tramo.
+- **Banco de certificación (23 PDF):**
+  - 30 importes `DERIVADO`: las 15 lecturas `MIXTA`, con 2 servicios de la columna N cada una (base 85,39, tramo
+    21 % sin RE de total 103,32);
+  - ningún `DERIVADO_IVA_NO_CUADRA`;
+  - literalidad OK en las 23; contrato igual (Cofares, en NETOS, usa la base).
+- **PostgreSQL 17 local, plantilla «45»:**
+  - las 15 de mercancía, aptas: 14 `APTA_MIXTA` y 1 `APTA_MERCANCIA`;
+  - las 7 de servicios, `APTA_GASTO_SERVICIO` como antes, y concilian;
+  - el worker reclama las 22.
+  - **5450054110**, con albaranes sintéticos, queda en `DIFERENCIA` por 142,8781: son las dos líneas de 71,46, cuyo
+    albarán de Farmatic tiene el formato de Cofares, y `FORMATO_COFARES` está apagada en la conciliación productiva.
+    Sin ellas, −0,0419, dentro de la tolerancia de 0,37.
 - **Pendiente para la autoridad, en un solo commit cuando Pio la dé:**
   - Cofares en `AUTORIDAD_COMPOSITOR_MANUAL`, en `LAYOUTS_CON_PUENTE_CERTIFICADO` y en la tupla automática
     (`cofares-local` 2.2.1);

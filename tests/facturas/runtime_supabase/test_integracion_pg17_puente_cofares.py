@@ -12,6 +12,7 @@ import collections
 import hashlib
 import json
 import uuid
+from decimal import Decimal
 from types import MappingProxyType
 
 import pytest
@@ -108,14 +109,15 @@ def test_los_23_de_cofares_se_persisten_por_el_puente(pg17_nueva_base, payloads)
 FORMATO_5450054110 = {"1013866531": "110138665313", "1013866580": "110138665801"}
 
 
-def test_elegibilidad_de_cofares_bloquea_14_de_15_facturas_de_mercancia(pg17_nueva_base, payloads):
-    """BLOQUEO MEDIDO (2026-12-02), pendiente de decision de Pio. 5450054110 ("GRUPO COFARES", sin proveedor_id) con
-    albaranes de Farmatic sinteticos de "7.- COFARES" (id "0185 ") para todas sus lineas (las dos de 71,46 con el
-    formato de Farmatic). La conciliacion no llega a reclamarla: ``cf_evaluar_elegibilidad_conciliacion`` (migraciones
-    14 y 21) exige, en una factura MIXTA, que todos sus movimientos tengan importe, y el normalizador generico de
-    Cofares da 28 de los 36 movimientos de esas facturas solo con base (sin importe impreso). Resultado: 14 de las 15
-    facturas de mercancia quedan NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE; solo concilian las 7 rectificativas de
-    servicio. El test fija lo medido; cambiarlo es una decision de Pio (no se inventa el importe)."""
+def test_derivado_iva_deja_aptas_las_15_de_mercancia(pg17_nueva_base, payloads):
+    """Opcion (i) de Cofares (DECISION DE PIO, 2026-12-03; en sombra y sin autoridad). Hasta el 02/12,
+    ``cf_evaluar_elegibilidad_conciliacion`` (migraciones 14 y 21), que exige en una factura MIXTA que todos sus
+    movimientos tengan importe, dejaba 14 de las 15 de mercancia NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE: 28 de
+    los 36 movimientos de esas facturas solo traian base. Con DERIVADO:IVA (importe = base x (1 + IVA de su columna),
+    cuadrado con su tramo impreso) los 36 tienen importe y las 15 son aptas, sin migracion. 5450054110 ("GRUPO
+    COFARES", sin proveedor_id) con albaranes de Farmatic sinteticos de "7.- COFARES" (id "0185 ") para todas sus
+    lineas (las dos de 71,46 con el formato de Farmatic) ya se reclama; queda en DIFERENCIA solo por esas dos lineas
+    (FORMATO_COFARES apagada en la conciliacion productiva)."""
     from src.facturas.runtime_supabase.repositorios import RepositorioRuntimeSupabase
     from src.facturas.runtime_supabase.worker_conciliacion import construir_worker_conciliacion
 
@@ -138,27 +140,54 @@ def test_elegibilidad_de_cofares_bloquea_14_de_15_facturas_de_mercancia(pg17_nue
                f"{_lit(numero)},date {_lit(linea['fecha'])},{linea['importe']},{linea['importe']},0,'PENDIENTE');")
     assert (len(lineas), objetivo["total"]) == (39, "1444.5400")
     assert [l["importe"] for l in lineas if l["numero_albaran"] in FORMATO_5450054110] == ["71.4600", "71.4600"]
-    assert pg.json(
-        "select (m.importe is not null) as con_importe, (m.base is not null) as con_base, count(*) as n "
+    movimientos = pg.json(
+        "select f.datos_extraidos->>'naturaleza_principal' as naturaleza, (m.importe is not null) as con_importe, "
+        "(m.provenance #>> '{importe,evidencia,0,ubicacion,regla}') as regla, count(*) as n "
         "from public.facturas_movimientos m join public.facturas f on f.id = m.factura_id "
-        "where f.proveedor_literal = 'GRUPO COFARES' and f.datos_extraidos->>'naturaleza_principal' = 'MIXTA' "
-        "group by 1, 2 order by 1, 2") == [{"con_importe": False, "con_base": True, "n": 28},
-                                           {"con_importe": True, "con_base": True, "n": 8}]
-    assert pg.json(
-        "select e.estado || ':' || e.razon as r, count(*) as n from public.facturas f, "
-        "lateral public.cf_evaluar_elegibilidad_conciliacion(f.id) e where f.proveedor_literal = 'GRUPO COFARES' "
-        "group by 1 order by 1") == [{"r": "APTA:APTA_GASTO_SERVICIO", "n": 7}, {"r": "APTA:APTA_MERCANCIA", "n": 1},
-                                     {"r": "NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE", "n": 14}]
-    assert pg.sql("select estado || ':' || razon from public.cf_evaluar_elegibilidad_conciliacion("
-                  f"{_lit(objetivo['id'])}::uuid)") == "NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE"
+        "where f.proveedor_literal = 'GRUPO COFARES' group by 1, 2, 3 order by 1, 2, 3")
+    # Medido el 2026-12-03: las MIXTA, los 36 con importe (8 impresos y 28 DERIVADO:IVA); las 7 de servicios, sin
+    # cambios (22 sin importe: derivar solo sus servicios las dejaria a medias).
+    assert movimientos == [
+        {"naturaleza": "MIXTA", "con_importe": True, "regla": "COLUMNA_ECONOMICA_DESDE_CABECERA_Y_GEOMETRIA", "n": 8},
+        {"naturaleza": "MIXTA", "con_importe": True, "regla": "DERIVADO:IVA", "n": 28},
+        {"naturaleza": "SERVICIOS", "con_importe": False, "regla": None, "n": 22}]
+    elegibilidad = pg.json(
+        "select f.datos_extraidos->>'naturaleza_principal' as naturaleza, e.estado || ':' || e.razon as r, "
+        "count(*) as n from public.facturas f, lateral public.cf_evaluar_elegibilidad_conciliacion(f.id) e "
+        "where f.proveedor_literal = 'GRUPO COFARES' group by 1, 2 order by 1, 2")
     worker = construir_worker_conciliacion(RepositorioRuntimeSupabase(cliente), "conc-cofares")
     vueltas = 0
     while worker.ejecutar_una_manual():
         vueltas += 1
         assert vueltas <= 30
-    # Se reclaman las 8 aptas: las 7 rectificativas concilian; la de mercancia apta no tiene albaranes en Farmatic.
-    assert vueltas == 8
-    assert pg.json("select estado_conciliacion_cf, count(*) as n from public.facturas "
-                   "where proveedor_literal = 'GRUPO COFARES' group by 1 order by 1") == [
-        {"estado_conciliacion_cf": "CONCILIADA", "n": 7}, {"estado_conciliacion_cf": "PENDIENTE_CONCILIAR", "n": 15}]
-    assert pg.json(f"select id from public.conciliaciones where factura_id = {_lit(objetivo['id'])}") == []
+    estados = pg.json("select f.datos_extraidos->>'naturaleza_principal' as naturaleza, estado_conciliacion_cf as e, "
+                      "count(*) as n from public.facturas f where proveedor_literal = 'GRUPO COFARES' "
+                      "group by 1, 2 order by 1, 2")
+    conciliacion = pg.json(
+        "select c.resultado, c.importe_factura::text as factura, c.importe_explicado::text as explicado, "
+        "c.diferencia::text as diferencia, c.tolerancia::text as tolerancia from public.conciliaciones c "
+        f"where c.factura_id = {_lit(objetivo['id'])} and c.es_actual")
+    detalles = pg.json(
+        "select d.tipo_relacion as relacion, d.estado as e, d.importe_documental::text as importe, count(*) as n "
+        "from public.conciliacion_detalles d join public.conciliaciones c on c.id = d.conciliacion_id "
+        f"where c.factura_id = {_lit(objetivo['id'])} and c.es_actual and d.tipo_relacion <> 'UNO_A_UNO' "
+        "group by 1, 2, 3 order by 1, 2, 3")
+    # Medido el 2026-12-03 en PostgreSQL 17 (plantilla 45): las 15 de mercancia, aptas; las 7 de servicios, aptas por sus
+    # bases como antes. Se reclaman las 22: las 7 de servicios concilian; las de mercancia sin albaranes en Farmatic
+    # quedan pendientes.
+    assert elegibilidad == [{"naturaleza": "MERCANCIA", "r": "APTA:APTA_MERCANCIA", "n": 1},
+                            {"naturaleza": "MIXTA", "r": "APTA:APTA_MIXTA", "n": 14},
+                            {"naturaleza": "SERVICIOS", "r": "APTA:APTA_GASTO_SERVICIO", "n": 7}]
+    assert vueltas == 22
+    assert estados == [{"naturaleza": "MERCANCIA", "e": "PENDIENTE_CONCILIAR", "n": 1},
+                       {"naturaleza": "MIXTA", "e": "PENDIENTE_CONCILIAR", "n": 14},
+                       {"naturaleza": "SERVICIOS", "e": "CONCILIADA", "n": 7}]
+    # 5450054110: 37 lineas casan 1:1 y los dos servicios derivados (99,8250 y 3,4969) entran como movimientos; las dos
+    # de 71,46 no casan porque su albaran de Farmatic tiene el formato de Cofares y FORMATO_COFARES esta apagada en
+    # la conciliacion productiva. Sin esas dos, la diferencia es -0,0419 (dentro de la tolerancia de 0,37).
+    assert conciliacion == [{"resultado": "DIFERENCIA", "factura": "1444.5400", "explicado": "1301.6619",
+                             "diferencia": "142.8781", "tolerancia": "0.3700"}]
+    assert detalles == [{"relacion": "MOVIMIENTO_NO_FARMATIC", "e": "NO_EVALUABLE", "importe": "3.4969", "n": 1},
+                        {"relacion": "MOVIMIENTO_NO_FARMATIC", "e": "NO_EVALUABLE", "importe": "99.8250", "n": 1},
+                        {"relacion": "SIN_COINCIDENCIA", "e": "DIFERENCIA", "importe": "71.4600", "n": 2}]
+    assert Decimal("142.8781") - 2 * Decimal("71.46") == Decimal("-0.0419")

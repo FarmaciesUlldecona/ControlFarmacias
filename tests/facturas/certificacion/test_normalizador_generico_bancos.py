@@ -113,7 +113,10 @@ def bancos():
                     "sha": sha, "factura": factura, "informe": informe, "literalidad": l.estado,
                     "fallos_literalidad": {f"{r.ruta.split('[')[0]}:{r.motivo}:{r.regla}" for r in l.resultados
                                            if r.clase not in lit.CLASES_ACEPTADAS},
-                    "sumas": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:SUMA")})
+                    "sumas": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:SUMA"),
+                    "iva": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:IVA"),
+                    "iva_no_cuadra": sum(i.get("codigo") == "DERIVADO_IVA_NO_CUADRA"
+                                         for i in factura.get("incidencias") or [])})
     return salida
 
 
@@ -183,6 +186,22 @@ def test_literalidad_con_fallos_explicados(bancos, lector):
 def test_derivado_suma_con_cada_sumando_en_su_fila(bancos, lector):
     sumas = sum((x["sumas"] for x in bancos[lector]["facturas"]), collections.Counter())
     assert dict(sumas) == SUMAS[lector]
+
+
+def test_derivado_iva_solo_en_cofares_y_cuadrado(bancos):
+    """DERIVADO:IVA (Pio, 2026-12-03): importes de los movimientos de servicio de Cofares que solo traen base, todos
+    DERIVADO en la literalidad 0.7.0 y sin ningun DERIVADO_IVA_NO_CUADRA (medido)."""
+    por_lector = {lector: sum((x["iva"] for x in b["facturas"]), collections.Counter()) for lector, b in bancos.items()}
+    assert por_lector == {"cofares-local": {"DERIVADO": 30}, "hefame-local": {}, "fedefarma-local": {},
+                          "suavinex-local": {}}
+    assert sum(x["iva_no_cuadra"] for b in bancos.values() for x in b["facturas"]) == 0
+    # Las 15 lecturas MIXTA (14 facturas y una copia), con sus dos servicios de la columna N, quedan con todos sus
+    # movimientos con importe. Las 7 de servicios no cambian: sus condiciones comerciales no traen importe y derivar
+    # solo sus servicios las dejaria a medias.
+    sin_importe = collections.Counter(
+        (x["factura"]["naturaleza_principal"], m["tipo"]) for x in bancos["cofares-local"]["facturas"]
+        for m in x["factura"]["movimientos_comerciales"] if m["importe"] is None)
+    assert all(naturaleza == "SERVICIOS" for naturaleza, _ in sin_importe), sin_importe
 
 
 def test_fedefarma_91_lecturas_78_facturas_distintas(bancos):

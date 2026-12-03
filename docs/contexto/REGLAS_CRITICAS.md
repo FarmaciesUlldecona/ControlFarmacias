@@ -937,6 +937,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   `FORMATO_COFARES` como constante en el código, que se enciende en el mismo commit que la autoridad de Cofares (sin
   migración); antes de construir, la comprobación R18 de la identidad de Cofares en solo lectura (hecha el
   2026-12-02).
+- **`DERIVADO:IVA`, opción (i) de Cofares (DECISIÓN DE PIO, 2026-12-03), en sombra y sin autoridad:** el importe
+  de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna impresa), con procedencia
+  `DERIVADO:IVA`. Si la suma de los derivados no cuadra con los totales impresos, falla cerrado. Implementación en
+  `normalizador_generico.derivado_iva` y literalidad 0.7.0; detalle medido en ESTADO_ACTUAL («Puente de Cofares»).
 
 ## Trabajadores
 
