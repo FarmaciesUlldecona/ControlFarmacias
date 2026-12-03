@@ -157,7 +157,7 @@ const normal = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperC
  * alias como en el nombre que queda; el que queda es entonces el texto completo del Excel. Si un prefijo coincide con
  * ningún nombre o con más de uno distinto, ese par no se fusiona (falla cerrado) y se cuenta (resolverEquivalencias).
  */
-export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string }[] = [
+export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string; misma_cuenta?: boolean }[] = [
   // H7-REAL-7
   { alias: 'JNTL CONSUMER (ORALDI…', queda: 'KENVUE' },
   { alias: 'JHONSON & JHONSON', queda: 'KENVUE' },
@@ -171,7 +171,22 @@ export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string }[]
   { alias: 'AREAFAR (ENNA CYCLE)', queda: 'AREAFAR' },
   { alias: 'EXPOFARM CREU, CASH', queda: 'EXPOFARM' },
   { alias: 'PEROXIDOS', queda: 'PEROXFARMA' },
+  // H7-REAL-11 (decisión de Pío, 27/11/2026): solo en la cuenta donde existan los dos nombres (misma_cuenta); si están en
+  // cuentas distintas no se fusionan y se cuentan (equivalencias_cuenta_distinta).
+  { alias: 'COBRO EFECTIU', queda: 'Ingresos en metálico RITA', misma_cuenta: true },
+  { alias: 'COBRO TARJETA', queda: 'Cobros Tarjetas RITA', misma_cuenta: true },
 ];
+/**
+ * H7-REAL-11 (decisión de Pío, 27/11/2026): conceptos dados de baja. Único punto. `concepto` es un prefijo (sin
+ * mayúsculas, acentos ni espacios dobles) que tiene que coincidir con exactamente un concepto de la cuenta; si coincide con
+ * ninguno o con varios, no se aplica (falla cerrado) y se cuenta. Desde la decena de `desde` el concepto no se prevé por
+ * ninguna fuente automática (media, Excel ni año anterior); el apunte manual y los vencimientos del sistema sí cuentan.
+ */
+export const CONCEPTOS_DE_BAJA: readonly { concepto: string; cuentas: readonly CuentaCashflow[]; desde: string; cita: string }[] = [
+  { concepto: 'INTELIA', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 27/11/2026' },
+];
+/** Baja aplicada a una línea: desde cuándo, por qué y lo anotado en el Excel que ya no cuenta (por decena, con signo). */
+export interface BajaLinea { desde: string; cita: string; excel_ignorado: Record<string, number> }
 /** Equivalencias resueltas contra los conceptos del Excel: texto del Excel → nombre que queda, y pares no fusionados. */
 export interface EquivalenciasResueltas {
   mapa: ReadonlyMap<string, string>;
@@ -179,6 +194,8 @@ export interface EquivalenciasResueltas {
   ambiguas: number;
   /** Pares con algún prefijo que no coincide con ningún nombre (no se fusionan). */
   sin_coincidencia: number;
+  /** H7-REAL-11: pares «misma_cuenta» con el alias en esta cuenta y el nombre que queda solo en otra (no se fusionan). */
+  cuenta_distinta: number;
 }
 const TRUNCADO = /(…|\.\.\.)$/;
 /**
@@ -186,7 +203,9 @@ const TRUNCADO = /(…|\.\.\.)$/;
  * acentos); si el que queda está en el Excel con otra grafía, se usa la del Excel (misma línea). Prefijo: exactamente un
  * nombre distinto o el par no se fusiona.
  */
-export function resolverEquivalencias(conceptos: Iterable<string>, tabla: typeof CONCEPTOS_EQUIVALENTES = CONCEPTOS_EQUIVALENTES): EquivalenciasResueltas {
+export function resolverEquivalencias(conceptos: Iterable<string>, tabla: typeof CONCEPTOS_EQUIVALENTES = CONCEPTOS_EQUIVALENTES, otrasCuentas: Iterable<string> = []): EquivalenciasResueltas {
+  const otras = new Set([...otrasCuentas].map(normal));
+  let cuentaDistinta = 0;
   const porNormal = new Map<string, string[]>();
   for (const c of new Set(conceptos)) porNormal.set(normal(c), [...(porNormal.get(normal(c)) ?? []), c]);
   const candidatos = (patron: string) => {
@@ -203,6 +222,11 @@ export function resolverEquivalencias(conceptos: Iterable<string>, tabla: typeof
     const fallos = [a, q].filter((x) => x.prefijo);
     if (fallos.some((x) => x.nombres.length > 1)) { ambiguas += 1; continue; }
     if (fallos.some((x) => x.nombres.length === 0)) { sinCoincidencia += 1; continue; }
+    // H7-REAL-11: solo si los dos nombres están en esta cuenta.
+    if (e.misma_cuenta && (a.nombres.length === 0 || q.nombres.length === 0)) {
+      if (a.nombres.length > 0 && otras.has(normal(e.queda))) cuentaDistinta += 1;
+      continue;
+    }
     // Nombre que queda: el texto del Excel (truncado o con otra grafía); si no está, el de la tabla.
     const queda = q.nombres.length === 1 ? (porNormal.get(q.nombres[0]) as string[])[0] : e.queda;
     for (const n of a.nombres) {
@@ -210,7 +234,28 @@ export function resolverEquivalencias(conceptos: Iterable<string>, tabla: typeof
       for (const original of porNormal.get(n) ?? []) mapa.set(original, queda);
     }
   }
-  return { mapa, ambiguas, sin_coincidencia: sinCoincidencia };
+  return { mapa, ambiguas, sin_coincidencia: sinCoincidencia, cuenta_distinta: cuentaDistinta };
+}
+/**
+ * H7-REAL-11: CONCEPTOS_DE_BAJA resueltos contra los conceptos de una cuenta: concepto (texto de la línea) → baja; y los
+ * prefijos que no se aplican (ninguno o varios conceptos distintos).
+ */
+export function resolverBajas(cuenta: string, conceptos: Iterable<string>, tabla: typeof CONCEPTOS_DE_BAJA = CONCEPTOS_DE_BAJA):
+  { mapa: Map<string, { desde: string; cita: string }>; sin_coincidencia: number; ambiguos: number } {
+  const porNormal = new Map<string, string[]>();
+  for (const c of new Set(conceptos)) porNormal.set(normal(c), [...(porNormal.get(normal(c)) ?? []), c]);
+  const mapa = new Map<string, { desde: string; cita: string }>();
+  let sin = 0;
+  let amb = 0;
+  for (const b of tabla) {
+    if (!(b.cuentas as readonly string[]).includes(cuenta)) continue;
+    const p = normal(b.concepto);
+    const nombres = [...porNormal.keys()].filter((n) => n.startsWith(p));
+    if (nombres.length === 0) { sin += 1; continue; }
+    if (nombres.length > 1) { amb += 1; continue; }
+    for (const original of porNormal.get(nombres[0]) ?? []) mapa.set(original, { desde: b.desde, cita: b.cita });
+  }
+  return { mapa, sin_coincidencia: sin, ambiguos: amb };
 }
 /** Nombre que queda para un concepto del Excel (el mismo si no tiene equivalencia), dentro de `universo` (sus conceptos). */
 export function conceptoEquivalente(concepto: string, universo: Iterable<string> = [concepto]): string {
@@ -595,6 +640,10 @@ export interface Linea {
   media: boolean;
   /** H7-REAL-7: conceptos del Excel sumados en esta línea por CONCEPTOS_EQUIVALENTES (vacío = ninguno). */
   incluye: string[];
+  /** H7-REAL-11: cuenta de la línea (en el consolidado, una línea por cuenta y concepto). */
+  cuenta: CuentaCashflow;
+  /** H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA); null = no. */
+  baja: BajaLinea | null;
   celdas: Record<string, Celda>;
 }
 export interface ResumenDecena {
@@ -665,6 +714,8 @@ export interface AvisoCashflow {
   decenas: { decena: string; importe: number }[];
   /** Saldo calculado con importes desconocidos. */
   incompleto: boolean;
+  /** H7-REAL-11: CONCEPTO_TERMINADO: categoría, concepto, último movimiento y media mensual (positiva) cuando estaba activo. */
+  detalle?: { categoria: string; concepto: string; ultimo: string; media_mensual: number };
 }
 export interface FueraDeCashflow {
   /** Cuentas declaradas fuera de la pantalla (SL). */
@@ -697,14 +748,17 @@ export interface ResultadoCashflow {
   /** Categorías con alguna cifra estimada (media o año anterior) en alguna cuenta. */
   categorias_media: string[];
   /** H7-REAL-8: equivalencias de concepto: filas sumadas bajo otro nombre (por cuenta) y pares no fusionados (suma de las cuentas). */
-  equivalencias: { filas: Record<string, number>; ambiguas: number; sin_coincidencia: number };
+  equivalencias: { filas: Record<string, number>; ambiguas: number; sin_coincidencia: number; cuenta_distinta: number };
+  /** H7-REAL-11: CONCEPTOS_DE_BAJA: aplicados por cuenta y prefijos sin aplicar (ninguno o varios conceptos). */
+  bajas: { aplicados: Record<string, number>; sin_coincidencia: number; ambiguos: number };
   /** H7-REAL-10: por cuenta, conceptos esporádicos y terminados, y doble cómputo evitado por la regla 4. */
   prevision: Record<string, ResumenPrevision>;
 }
 export interface ResumenPrevision {
   /** Conceptos (categoría y concepto) esporádicos con algún movimiento real en 12 meses (sin «RS Modelo …»). */
   esporadicos: { categoria: string; concepto: string }[];
-  terminados: { categoria: string; concepto: string; ultimo: string }[];
+  /** Uno por concepto (si está en varias categorías, la del último movimiento). */
+  terminados: { categoria: string; concepto: string; ultimo: string; media_mensual: number }[];
   /** Conceptos y meses en que la regla 4 da otra cifra que la comparación por decena, e importe (absoluto) evitado. */
   doble_computo: { casos: number; evitado: number };
 }
@@ -836,7 +890,8 @@ function resumen(lineas: readonly Linea[], d: string, real: boolean):
 
 function ordenarLineas(ls: Linea[]): Linea[] {
   const rango = (l: Linea) => (l.clase === 'FARMACIA' ? 0 : l.clase === 'NO_RELACIONADA' ? 1 : l.clase === 'TRASPASO_EXTERNO' ? 2 : 3) * 2 + (l.sentido === 'ENTRADA' ? 0 : 1);
-  return ls.sort((a, b) => rango(a) - rango(b) || a.categoria.localeCompare(b.categoria, 'es') || Number(a.media) - Number(b.media) || a.concepto.localeCompare(b.concepto, 'es'));
+  return ls.sort((a, b) => rango(a) - rango(b) || a.categoria.localeCompare(b.categoria, 'es') || Number(a.media) - Number(b.media) || a.concepto.localeCompare(b.concepto, 'es')
+    || a.cuenta.localeCompare(b.cuenta));
 }
 
 /** Calcula las vistas, los avisos y lo que queda fuera. `decenas`: horizonte (por defecto, el de los datos y las vistas). */
@@ -870,8 +925,10 @@ export function calcularCashflow(
   // H7-REAL-7/8: equivalencias resueltas contra los conceptos de cada cuenta (su hoja del Excel) en la importación
   // vigente; un prefijo ambiguo o sin coincidencia deja ese par sin fusionar en esa cuenta (falla cerrado).
   const equivalenciasDe = new Map<string, EquivalenciasResueltas>();
+  const conceptosDe = (pred: (cuenta: string) => boolean) => importesVigente.filter((f) => pred(f.cuenta)).flatMap((f) => (f.concepto === null ? [] : [f.concepto]));
   for (const c of CUENTAS_CASHFLOW) {
-    equivalenciasDe.set(c, resolverEquivalencias(importesVigente.filter((f) => f.cuenta === c).flatMap((f) => (f.concepto === null ? [] : [f.concepto]))));
+    // H7-REAL-11: con los conceptos de las otras cuentas (pares «misma_cuenta» en cuentas distintas: se cuentan).
+    equivalenciasDe.set(c, resolverEquivalencias(conceptosDe((x) => x === c), CONCEPTOS_EQUIVALENTES, conceptosDe((x) => x !== c && esCuenta(x))));
   }
   const mapaDe = (cuenta: string) => equivalenciasDe.get(cuenta)?.mapa ?? new Map<string, string>();
   for (const f0 of importesVigente) {
@@ -898,6 +955,11 @@ export function calcularCashflow(
     ...(dto.apuntes_manuales ?? []).map((a) => a.decena_inicio).filter(esDecenaInicio),
     moverDecena(actual, -config.decenas_pasadas), moverDecena(actual, config.decenas_proximas - 1),
     `${sumarMeses(mesActual, -config.meses_pasados)}-01`, `${sumarMeses(mesActual, config.meses_proximos - 1)}-21`,
+    // H7-REAL-11: todo el horizonte de previsión (12 meses tras la última decena real, hasta fin de ese mes).
+    ...cuentas.flatMap((c) => {
+      const u = saldos.filter((s) => s.cuenta === c && s.saldo_bancos !== null).map((s) => s.decena_inicio).sort().pop();
+      return u === undefined ? [] : [`${moverDecena(u, 3 * MESES_INDICADOR).slice(0, 7)}-21`];
+    }),
   ].sort();
   const decenas = rangoDecenas(extremos[0], extremos[extremos.length - 1]);
 
@@ -908,6 +970,9 @@ export function calcularCashflow(
   const vistas = {} as Record<VistaCuenta, ResultadoVista>;
   const categoriasMedia = new Set<string>();
   const resumenPrevision: Record<string, ResumenPrevision> = {};
+  let bajasSinCoincidencia = 0;
+  let bajasAmbiguas = 0;
+  const bajasAplicadas: Record<string, number> = {};
 
   for (const cuenta of cuentas) {
     const filas = validas.filter((f) => f.cuenta === cuenta);
@@ -926,9 +991,14 @@ export function calcularCashflow(
     const linea = (categoria: string, concepto: string, sentido: SentidoMovimiento, clase: ClaseMovimiento, media = false): Linea => {
       const k = claveLinea(categoria, concepto);
       let l = lineas.get(k);
-      if (!l) { l = { clave: k, categoria, concepto, sentido, clase, media, incluye: [], celdas: {} }; lineas.set(k, l); }
+      if (!l) { l = { clave: k, categoria, concepto, sentido, clase, media, incluye: [], cuenta, baja: null, celdas: {} }; lineas.set(k, l); }
       return l;
     };
+    // H7-REAL-11: conceptos dados de baja en esta cuenta (por el texto de la línea, tras las equivalencias).
+    const bajas = resolverBajas(cuenta, filas.map((f) => f.concepto));
+    bajasSinCoincidencia += bajas.sin_coincidencia;
+    bajasAmbiguas += bajas.ambiguos;
+    bajasAplicadas[cuenta] = bajas.mapa.size;
     const grupos = new Map<string, Valida[]>();
     for (const f of filas) {
       const k = `${claveLinea(f.categoria, f.concepto)}\u0000${f.decena_inicio}`;
@@ -1030,6 +1100,19 @@ export function calcularCashflow(
         const conMovimiento = [...porDecena].filter(([, x]) => x.c !== 0 || x.sin_importe > 0).map(([d]) => d).sort();
         const meses = new Set(conMovimiento.filter((d) => d > desde12).map((d) => d.slice(0, 7))).size;
         const ultimo = conMovimiento[conMovimiento.length - 1] ?? null;
+        // H7-REAL-11: concepto dado de baja: desde su decena, ni media, ni Excel, ni año anterior (apuntes y vencimientos sí).
+        const bj = bajas.mapa.get(l.concepto) ?? null;
+        const desdeBaja = bj === null ? null : decenaDe(bj.desde);
+        const deBaja = (d: string) => desdeBaja !== null && d >= desdeBaja;
+        if (bj !== null) {
+          l.baja = { desde: bj.desde, cita: bj.cita, excel_ignorado: {} };
+          for (const d of futuras) {
+            const c = l.celdas[d];
+            if (!deBaja(d) || c === undefined || c.fuente !== 'EXCEL') continue;
+            if (c.importe !== null) l.baja.excel_ignorado[d] = c.importe;
+            delete l.celdas[d];
+          }
+        }
         let regla: ReglaEstimacion | null = null;
         let motivo: MotivoEstimacion = 'MEDIA';
         if (CATEGORIAS_SIN_MEDIA.includes(l.clase)) regla = null;
@@ -1038,11 +1121,20 @@ export function calcularCashflow(
           regla = 'ANIO_ANTERIOR'; motivo = 'ESPORADICO';
           if (meses > 0) resumenCuenta.esporadicos.push({ categoria: l.categoria, concepto: l.concepto });
         } else if (ultimo !== null && ultimo <= desdeTerminado) {
-          resumenCuenta.terminados.push({ categoria: l.categoria, concepto: l.concepto, ultimo: finDecena(ultimo) });
+          // H7-REAL-11: media mensual cuando estaba activo (Σ de la ventana ÷ meses del primero al último con movimiento).
+          if (bj === null) {
+            const enVentana = conMovimiento.filter((d) => d > desde12);
+            const primerMes = (enVentana[0] ?? ultimo).slice(0, 7);
+            let n = 1;
+            while (sumarMeses(primerMes, n) <= ultimo.slice(0, 7)) n += 1;
+            const total = enVentana.reduce((a, d) => a + (porDecena.get(d)?.c ?? 0), 0);
+            resumenCuenta.terminados.push({ categoria: l.categoria, concepto: l.concepto, ultimo: finDecena(ultimo), media_mensual: eur(Math.abs(Math.round(total / n))) });
+          }
         } else regla = 'POSICION';
         const mediaDe = new Map<string, DesgloseMedia>();
         if (regla !== null) {
           for (const d of futuras) {
+            if (deBaja(d)) continue;
             const m0 = estimarCategoria(regla, d, porDecena, primera, ultimaReal, config);
             if (m0 !== null && m0.media !== null && cent(m0.media) !== 0) mediaDe.set(d, { ...m0, motivo, meses_con_movimiento: meses });
           }
@@ -1123,8 +1215,17 @@ export function calcularCashflow(
         }
       }
       resumenCuenta.doble_computo.evitado = eur(evitadoC);
+      // H7-REAL-11: un aviso por cuenta y concepto (si el concepto está en varias categorías, la del último movimiento).
+      const unicos = new Map<string, ResumenPrevision['terminados'][number]>();
       for (const t of resumenCuenta.terminados) {
-        avisos.push({ ...base, tipo: 'gris', codigo: 'CONCEPTO_TERMINADO', cuenta, texto: `Posible concepto terminado: ${t.concepto} (último movimiento ${fechaTexto(t.ultimo)})` });
+        const k = normal(t.concepto);
+        const prev = unicos.get(k);
+        if (!prev || t.ultimo > prev.ultimo) unicos.set(k, t);
+      }
+      resumenCuenta.terminados = [...unicos.values()];
+      for (const t of resumenCuenta.terminados) {
+        avisos.push({ ...base, tipo: 'gris', codigo: 'CONCEPTO_TERMINADO', cuenta, texto: `Posible concepto terminado: ${t.concepto} (último movimiento ${fechaTexto(t.ultimo)})`,
+          detalle: { categoria: t.categoria, concepto: t.concepto, ultimo: t.ultimo, media_mensual: t.media_mensual } });
       }
     }
     resumenPrevision[cuenta] = resumenCuenta;
@@ -1189,14 +1290,16 @@ export function calcularCashflow(
     vistas[cuenta] = { vista: cuenta, ultima_real: ultimaReal, saldo_partida: ultimaReal === null ? null : ss.get(ultimaReal)?.saldo_bancos ?? null, lineas: ls, decenas: res };
   }
 
-  // Consolidado: suma de las cuentas; traspasos fuera (neutros).
+  // Consolidado: suma de las cuentas; traspasos fuera (neutros). H7-REAL-11: una línea por cuenta y concepto (el mismo
+  // concepto en las dos cuentas: dos líneas, cada una con su cuenta).
   const partesV = cuentas.map((c) => vistas[c]);
   const lineasC = new Map<string, Linea>();
   for (const v of partesV) {
     for (const l of v.lineas) {
       if (l.clase === 'TRASPASO') continue;
-      let lc = lineasC.get(l.clave);
-      if (!lc) { lc = { ...l, celdas: {} }; lineasC.set(l.clave, lc); }
+      const kc = `${l.cuenta}\u0000${l.clave}`;
+      let lc = lineasC.get(kc);
+      if (!lc) { lc = { ...l, clave: kc, celdas: {} }; lineasC.set(kc, lc); }
       lc.incluye = [...new Set([...lc.incluye, ...l.incluye])].sort((a, b) => a.localeCompare(b, 'es'));
       for (const [d, c] of Object.entries(l.celdas)) {
         const prev = lc.celdas[d];
@@ -1257,7 +1360,9 @@ export function calcularCashflow(
       filas: Object.fromEntries(cuentas.map((c) => [c, validas.filter((f) => f.cuenta === c && f.alias !== null).length])),
       ambiguas: cuentas.reduce((a, c) => a + (equivalenciasDe.get(c)?.ambiguas ?? 0), 0),
       sin_coincidencia: cuentas.reduce((a, c) => a + (equivalenciasDe.get(c)?.sin_coincidencia ?? 0), 0),
+      cuenta_distinta: cuentas.reduce((a, c) => a + (equivalenciasDe.get(c)?.cuenta_distinta ?? 0), 0),
     },
+    bajas: { aplicados: bajasAplicadas, sin_coincidencia: bajasSinCoincidencia, ambiguos: bajasAmbiguas },
     prevision: resumenPrevision,
   };
 }
@@ -1330,15 +1435,22 @@ export interface Columna {
   /** Contiene hoy. */
   actual: boolean;
 }
-/** Decenas: las 3 pasadas y las 9 próximas (con la actual). Mes: los 3 pasados y los 9 próximos (con el actual). */
-export function columnasVista(hoy: string, escala: Escala, config: ConfigCashflow = CONFIG_CASHFLOW): Columna[] {
+/**
+ * Decenas: las 3 pasadas y las 9 próximas (con la actual). Mes: los 3 pasados y los 9 próximos (con el actual).
+ * H7-REAL-11: con `ultimaReal` (la última decena real del consolidado), hasta el final del horizonte de previsión: 12
+ * meses tras ella (Decenas: hasta esa decena; Mes: hasta su mes), si llega más lejos que lo anterior.
+ */
+export function columnasVista(hoy: string, escala: Escala, config: ConfigCashflow = CONFIG_CASHFLOW, ultimaReal: string | null = null): Columna[] {
+  const fin = ultimaReal === null ? null : moverDecena(ultimaReal, 3 * MESES_INDICADOR);
   if (escala === 'decenas') {
     const actual = decenaDe(hoy);
-    return rangoDecenas(moverDecena(actual, -config.decenas_pasadas), moverDecena(actual, config.decenas_proximas - 1))
+    const hasta = [moverDecena(actual, config.decenas_proximas - 1), fin ?? ''].sort().reverse()[0];
+    return rangoDecenas(moverDecena(actual, -config.decenas_pasadas), hasta)
       .map((d) => ({ clave: d, escala, desde: d, hasta: finDecena(d), decenas: [d], actual: d === actual }));
   }
   const out: Columna[] = [];
-  for (let i = -config.meses_pasados; i < config.meses_proximos; i++) {
+  const ultimoMes = [sumarMeses(hoy.slice(0, 7), config.meses_proximos - 1), fin?.slice(0, 7) ?? ''].sort().reverse()[0];
+  for (let i = -config.meses_pasados; sumarMeses(hoy.slice(0, 7), i) <= ultimoMes; i++) {
     const ym = sumarMeses(hoy.slice(0, 7), i);
     out.push({ clave: ym, escala, desde: `${ym}-01`, hasta: finDeMes(ym), decenas: decenasDelMes(ym), actual: i === 0 });
   }

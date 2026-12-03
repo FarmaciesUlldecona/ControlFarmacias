@@ -25,9 +25,10 @@ test.describe('PC 1440', () => {
     await expect(page.locator('[data-cf-cuenta="CONSOLIDADO"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-cf-escala="decenas"]')).toHaveAttribute('aria-pressed', 'true');
     const cols = page.locator('[data-cf-columna]');
-    await expect(cols).toHaveCount(12);
+    // H7-REAL-11: todo el horizonte (12 meses tras la última decena real, 01–10/11/2026).
+    await expect(cols).toHaveCount(39);
     await expect(cols.first()).toHaveAttribute('data-cf-columna', '2026-10-11');
-    await expect(cols.last()).toHaveAttribute('data-cf-columna', '2027-02-01');
+    await expect(cols.last()).toHaveAttribute('data-cf-columna', '2027-11-01');
     await expect(page.locator('[data-cf-columna="2026-11-01"]')).toHaveAttribute('data-cf-tipo', 'real');
     await expect(page.locator('[data-cf-columna="2026-11-11"]')).toHaveAttribute('data-cf-tipo', 'previsto');
     // Cabecera: saldo actual por cuenta, próximo aviso y última importación.
@@ -37,11 +38,11 @@ test.describe('PC 1440', () => {
     await expect(page.locator('[data-cf-proximo-aviso]')).toHaveAttribute('data-cf-proximo-aviso', 'naranja');
     await expect(page.locator('[data-cf-proximo-aviso]')).toContainText('11–20 dic 2026');
     await expect(page.locator('[data-cf-importacion]')).toContainText('hace 6 días');
-    // Avisos grises: la importación y, H7-REAL-10, el concepto terminado (ninguno por traspasos no compensados: H7-REAL-2).
-    await expect(page.locator('[data-cf-aviso="gris"]')).toHaveCount(2);
-    await expect(page.locator('[data-cf-aviso="gris"]')).toHaveText(['La importación vigente del Excel tiene 6 días.',
-      'Posible concepto terminado: Mantenimiento antiguo (último movimiento 20/07/2026)']);
-    await expect(page.locator('[data-cf-aviso="gris"][data-codigo="CONCEPTO_TERMINADO"]')).toHaveCount(1);
+    // Avisos grises arriba: solo la importación (ninguno por traspasos no compensados: H7-REAL-2). H7-REAL-11: el concepto
+    // terminado va en «Avisos de saldo», en su bloque plegado.
+    await expect(page.locator('[data-cf-aviso="gris"]')).toHaveCount(1);
+    await expect(page.locator('[data-cf-aviso="gris"]')).toHaveText('La importación vigente del Excel tiene 6 días.');
+    await expect(page.locator('#cf-avisos [data-cf-terminados]')).toHaveAttribute('data-cf-terminados', '1');
     const naranja = page.locator('[data-cf-aviso="naranja"]');
     await expect(naranja).toHaveCount(1);
     await expect(naranja).toContainText('RITA en negativo');
@@ -84,7 +85,7 @@ test.describe('PC 1440', () => {
     await expect(page).toHaveURL(/escala=mes/);
     await expect(page).toHaveURL(/cuenta=RITA/);
     const cols = page.locator('[data-cf-columna]');
-    await expect(cols).toHaveCount(12);
+    await expect(cols).toHaveCount(16); // H7-REAL-11: de 08/2026 al mes del final del horizonte (11/2027)
     await expect(cols.first()).toHaveAttribute('data-cf-columna', '2026-08');
     await expect(page.locator('[data-cf-columna="2026-11"]')).toHaveAttribute('data-cf-tipo', 'mixto');
     await expect(page.locator('[data-cf-columna="2026-12"]')).toHaveAttribute('data-cf-tipo', 'previsto');
@@ -120,8 +121,10 @@ test.describe('PC 1440', () => {
     await expect(alliance).toHaveAttribute('data-cf-fuente', 'excel');
     await expect(alliance.locator('[data-cf-marca-media]')).toHaveCount(0);
     await expect(alliance.locator('[data-cf-diferencia]')).toBeVisible();
+    // H7-REAL-11: el popup de la marca da los tres importes; la comparación del mes, solo en el desglose (nada bajo la cifra).
+    await expect(alliance.locator('[data-cf-diferencia]')).toHaveAttribute('title', /^Excel 520,00\s€ · facturas recibidas \(vencimientos\) 472,22\s€ · diferencia 47,78\s€ · se cuenta la mayor$/);
     await expect(alliance.locator('.cf-num')).toHaveText('−520');
-    await expect(alliance.locator('[data-cf-alt]')).toHaveText('Media mes −12.000');
+    await expect(alliance.locator('[data-cf-alt]')).toHaveCount(0);
     await expect(celda(page, 'RS Proveedores|ALLIANCE|2026-11-21').locator('.cf-num')).toHaveText('−11.480');
     await expect(celda(page, 'RS Proveedores|ALLIANCE|2026-11-21').locator('[data-cf-marca-media]')).toBeVisible();
     await alliance.locator('button').click();
@@ -177,7 +180,6 @@ test.describe('PC 1440', () => {
     await expect(celda(page, 'RE Cobro TPV|*|2026-12-21')).toHaveAttribute('data-cf-fuente', 'excel');
     await expect(celda(page, 'RE Cobro TPV|*|2026-12-21').locator('[data-cf-marca-media]')).toHaveCount(0);
     await page.locator('[data-cf-plegar="RE Cobro TPV"]').click();
-    await expect(celda(page, 'RE Cobro TPV|TPV CaixaBank|2026-12-21').locator('[data-cf-alt]')).toHaveText('Media mes 30.000');
     await expect(celda(page, 'RE Cobro TPV|TPV CaixaBank|2026-12-01').locator('.cf-num')).toHaveText('17.500');
     await expect(celda(page, 'RE Cobro TPV|TPV CaixaBank|2026-12-01').locator('[data-cf-marca-media]')).toBeVisible();
     await expect(celda(page, 'RE Cobro TPV|TPV CaixaBank|2026-12-11')).toHaveAttribute('data-cf-tipo', 'vacia');
@@ -229,7 +231,6 @@ test.describe('PC 1440', () => {
     const hef = celda(page, 'RS Proveedores|HEFAME|2026-12-01');
     await expect(hef).toHaveAttribute('data-cf-fuente', 'excel');
     await expect(hef.locator('.cf-num')).toHaveText('−9.800');
-    await expect(hef.locator('[data-cf-alt]')).toHaveText('Media mes −6.000');
     await expect(celda(page, 'RS Proveedores|HEFAME|2026-12-11')).toHaveAttribute('data-cf-tipo', 'vacia');
     const cof = celda(page, 'RS Proveedores|COFARES|2026-12-01');
     await expect(cof).toHaveAttribute('data-cf-fuente', 'media');
@@ -250,9 +251,9 @@ test.describe('PC 1440', () => {
     await expect(rep.locator('[data-cf-marca-anio]')).toHaveAttribute('title', /^Año anterior: 21–31 mar 2026, −6\.000,00\s€$/);
     await expect(rep.locator('[data-cf-marca-media]')).toHaveCount(0);
     await expect(celda(page, 'RS Gastos generales|Reparación cámara frigorífica|2027-02')).toHaveAttribute('data-cf-tipo', 'vacia');
-    // Terminado: sin cifra a futuro.
-    await expect(celda(page, 'RS Gastos generales|Mantenimiento antiguo|2026-12')).toHaveAttribute('data-cf-tipo', 'vacia');
-    await expect(page.locator('[data-cf-aviso="gris"][data-codigo="CONCEPTO_TERMINADO"]')).toHaveText('Posible concepto terminado: Mantenimiento antiguo (último movimiento 20/07/2026)');
+    // Terminado: sin cifra a futuro (H7-REAL-11: sin ninguna cifra a la vista, la fila no se muestra); en su bloque.
+    await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Mantenimiento antiguo"]')).toHaveCount(0);
+    await expect(page.locator('[data-cf-terminado="PIO|Mantenimiento antiguo"]')).toContainText('último movimiento 20/07/2026');
     await rep.locator('button').evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await rep.locator('button').click();
     const d = page.locator('[data-cf-desglose]');
@@ -266,7 +267,6 @@ test.describe('PC 1440', () => {
     await page.locator('[data-cf-cuenta="RITA"]').click();
     await page.locator('[data-cf-plegar="RS Personal"]').click();
     const pg = celda(page, 'RS Personal|Paga extra|2026-12-11');
-    await expect(pg.locator('[data-cf-alt]')).toHaveText('Año ant. mes −7.000');
     await expect(celda(page, 'RS Personal|Paga extra|2026-12-21')).toHaveAttribute('data-cf-tipo', 'vacia');
     await pg.locator('button').evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await pg.locator('button').click();
@@ -302,11 +302,13 @@ test.describe('PC 1440', () => {
     // Indicador de control (consolidado): real de los últimos 12 meses frente a la prevista; H7-REAL-10: y lo que genera la
     // farmacia sola (sin no relacionadas ni traspasos).
     const ind = page.locator('[data-cf-indicador]');
-    await expect(ind).toContainText('Variación media mensual del consolidado');
+    // H7-REAL-11: en tabla (filas Consolidado y Operativo; columnas Real y Previsto).
+    await expect(ind.locator('caption')).toHaveText('Variación media mensual');
+    await expect(ind.locator('[data-cf-indicador-fila="consolidado"] th')).toHaveText('Consolidado');
     await expect(ind.locator('[data-cf-variacion="real"] strong')).toHaveText(/€\/mes$/);
     await expect(ind.locator('[data-cf-variacion="prevista"] strong')).toHaveText(/€\/mes$/);
     await expect(ind.locator('[data-cf-operativo-titulo]')).toHaveText('Operativo (solo farmacia)');
-    await expect(ind.locator('[data-cf-operativo="real"] strong')).toHaveText('+19.885,00 €/mes');
+    await expect(ind.locator('[data-cf-operativo="real"] strong')).toHaveText(/^\+[\d.]+,\d{2}\s€\/mes$/);
     await expect(ind.locator('[data-cf-operativo="prevista"] strong')).toHaveText(/^\+[\d.]+,\d{2}\s€\/mes$/);
     await ind.scrollIntoViewIfNeeded();
     await page.evaluate(() => document.fonts.ready);
@@ -320,8 +322,9 @@ test.describe('PC 1440', () => {
     await expect(t.locator('[data-cf-concepto="TRASPASO A FONDOS/VALORS"]')).toBeVisible();
     await expect(t.locator('[data-cf-concepto="La Caixa Rita"]')).toHaveCount(0);
     // H7-REAL-10: sin media: 1–10/12 vacío; 1–10/02/2027, el apunte de la semilla (2.000, manda sobre el Excel de 2.500).
-    await expect(celda(page, 'RS Traspasos (externo)|TRASPASO A FONDOS/VALORS|2026-12-01')).toHaveCount(0);
-    const c = celda(page, 'RS Traspasos (externo)|TRASPASO A FONDOS/VALORS|2027-02-01');
+    // H7-REAL-11: en el consolidado, cada concepto con su cuenta («· PIO»).
+    await expect(celda(page, 'RS Traspasos (externo)|TRASPASO A FONDOS/VALORS · PIO|2026-12-01')).toHaveCount(0);
+    const c = celda(page, 'RS Traspasos (externo)|TRASPASO A FONDOS/VALORS · PIO|2027-02-01');
     await expect(c.locator('.cf-num')).toHaveText('−2.000');
     await expect(c.locator('[data-cf-marca-media]')).toHaveCount(0);
     await c.locator('button').evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));

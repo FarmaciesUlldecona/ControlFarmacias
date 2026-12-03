@@ -1771,7 +1771,7 @@ comprobar('H7-REAL-8: fusiones por prefijo: PIO «DERMOPHARMACIE I PERF…» →
   const distintos = ['PIO', 'RITA', 'CONSOLIDADO'].flatMap((v) => r.decenas.filter((d) => r.vistas[v].decenas[d].saldo !== sinFusiones.vistas[v].decenas[d].saldo).map((d) => `${v} ${d}`));
   return si(isDeepStrictEqual(nombres('PIO'), ['DERMOFARMACIA PERFUMERIA SL']) && pio.celdas['2026-03-11'].importe === -200 && isDeepStrictEqual(pio.incluye, ['DERMOPHARMACIE I PERFUMERIA'])
     && isDeepStrictEqual(nombres('RITA'), ['DERMOFARMACIA PERFUMERIA SL', 'DERMOFARMACIA PERFUMES BCN', 'DERMOPHARMACIE I PERFUMERIA'])
-    && isDeepStrictEqual(r.equivalencias, { filas: { PIO: 3, RITA: 0 }, ambiguas: 1, sin_coincidencia: 1 })
+    && isDeepStrictEqual(r.equivalencias, { filas: { PIO: 3, RITA: 0 }, ambiguas: 1, sin_coincidencia: 1, cuenta_distinta: 0 })
     && sinFusiones.equivalencias.filas.PIO === 0 && distintos.length === 0,
   JSON.stringify({ pio: nombres('PIO'), rita: nombres('RITA'), eq: r.equivalencias, distintos: distintos.slice(0, 3) }));
 });
@@ -1782,6 +1782,21 @@ comprobar('H7-REAL-7: avisos de saldo solo dentro del horizonte (12 meses previs
   const negativoFuera = r.decenas.filter((d) => d > fin && C.decenas[d].saldo !== null && C.decenas[d].saldo < 0);
   return si(negativoFuera.includes(FUERA_HORIZONTE.decena_inicio) && r.avisos.every((a) => a.decenas.every((x) => x.decena <= fin))
     && r.avisos.filter((a) => a.tipo !== 'gris').length === 2, JSON.stringify({ negativoFuera, avisos: r.avisos.map((a) => [a.tipo, a.decena, a.hasta]) }));
+});
+
+comprobar('H7-REAL-11: horizonte completo (Decenas de 11–20/10/2026 a 01–10/11/2027; Mes de 08/2026 a 11/2027); INTELIA dado de baja desde 01/12/2026 (su Excel de 1–10/01/2027 no cuenta; no es un posible terminado); terminados uno por cuenta y concepto', () => {
+  const r = calcularCashflow(cashflowDatos);
+  const L = r.vistas.CONSOLIDADO.ultima_real;
+  const d = columnasVista(r.hoy, 'decenas', CONFIG_CASHFLOW, L);
+  const m = columnasVista(r.hoy, 'mes', CONFIG_CASHFLOW, L);
+  const intelia = r.vistas.PIO.lineas.find((l) => l.concepto.startsWith('INTELIA'));
+  const t = r.avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO');
+  return si(d[0].clave === '2026-10-11' && d[d.length - 1].clave === '2027-11-01' && m[0].clave === '2026-08' && m[m.length - 1].clave === '2027-11'
+    && intelia?.baja?.desde === '2026-12-01' && intelia.celdas['2027-01-01'] === undefined && intelia.baja.excel_ignorado['2027-01-01'] === -250
+    && isDeepStrictEqual(r.bajas, { aplicados: { PIO: 1, RITA: 0 }, sin_coincidencia: 1, ambiguos: 0 })
+    && t.length === 1 && t[0].detalle?.concepto === 'Mantenimiento antiguo' && t[0].detalle.media_mensual === 300
+    && new Set(t.map((a) => `${a.cuenta}|${a.detalle?.concepto}`)).size === t.length,
+  JSON.stringify({ d: [d[0]?.clave, d.at(-1)?.clave], m: [m[0]?.clave, m.at(-1)?.clave], baja: intelia?.baja, bajas: r.bajas, t: t.map((a) => a.detalle) }));
 });
 
 // --- Casos H7-AP1: apuntes manuales (migración 40), semilla web/fixtures/cashflow/apuntes.json ---------------------

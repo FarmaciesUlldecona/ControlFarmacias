@@ -106,11 +106,17 @@ export interface CeldaFija { cuenta: CuentaCashflow; categoria: string; concepto
 /** Edición: lo anterior se anula (con motivo) y se crea lo nuevo en la misma transacción. */
 export interface Edicion { tabla: TablaAnulable; fila: ApunteCashflow | RecurrenteCashflow }
 
-function estadoInicial(fija: CeldaFija | null, edicion: Edicion | null): Estado {
+/** H7-REAL-11: recurrente con cuenta, categoría, concepto e importe ya puestos (editables), p. ej. «Sigue activo». */
+export interface PresetApunte { cuenta: CuentaCashflow; categoria: string; concepto: string; importe: number }
+
+function estadoInicial(fija: CeldaFija | null, edicion: Edicion | null, preset: PresetApunte | null = null): Estado {
   const base: Estado = {
     tipo: 'SUELTO', cuenta: fija?.cuenta ?? 'PIO', categoria: fija?.categoria ?? '', concepto: fija?.concepto ?? '', nombreNuevo: '', cif: '',
     importe: '', fecha: '', frecuencia: 'MENSUAL', dia: '', inicio: '', fin: '', nota: '', motivo: '',
   };
+  if (preset !== null) {
+    return { ...base, tipo: 'RECURRENTE', cuenta: preset.cuenta, categoria: preset.categoria, concepto: preset.concepto, importe: String(preset.importe).replace('.', ',') };
+  }
   if (edicion === null) return base;
   const f = edicion.fila;
   const comun = { ...base, cuenta: f.cuenta, categoria: f.categoria, concepto: f.concepto, nota: f.nota ?? '' };
@@ -136,10 +142,10 @@ function cuerpoAlta(e: Estado): Record<string, unknown> {
   };
 }
 
-export function FormularioApunte({ d, fija = null, edicion = null, onHecho, onCancelar }: {
-  d: CashflowDTO; fija?: CeldaFija | null; edicion?: Edicion | null; onHecho: (texto: string) => void; onCancelar?: () => void;
+export function FormularioApunte({ d, fija = null, edicion = null, preset = null, onHecho, onCancelar }: {
+  d: CashflowDTO; fija?: CeldaFija | null; edicion?: Edicion | null; preset?: PresetApunte | null; onHecho: (texto: string) => void; onCancelar?: () => void;
 }) {
-  const [e, setE] = useState<Estado>(() => estadoInicial(fija, edicion));
+  const [e, setE] = useState<Estado>(() => estadoInicial(fija, edicion, preset));
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);

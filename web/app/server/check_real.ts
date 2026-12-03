@@ -39,6 +39,8 @@
  * H7-REAL-10 (en DIAGNOSTICO cashflow, lectura_real.ts → diagnosticoReglasPrevision): por cuenta, operativo (solo
  * farmacia) real y previsto, nº de conceptos esporádicos y terminados (sin nombres), doble cómputo evitado por la regla
  * del mes (casos e importe: entero + _negativa) y, por mes previsto, las 5 mayores cifras con categoría, fuente y sentido.
+ * H7-REAL-11: conceptos_baja_aplicados_<cuenta>, conceptos_baja_sin_coincidencia, conceptos_baja_ambiguos y
+ * equivalencias_cuenta_distinta (recuentos).
  * Solo recuentos, sí/no o nombres de columna; nunca valores.
  * Código de salida: 0 si todas OK; 1 si alguna falla (también sin conexión); 2 si falta .env.web o está incompleto.
  */

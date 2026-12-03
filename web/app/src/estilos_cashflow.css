@@ -17,6 +17,7 @@
   --cf-tam-aviso: 15px;      /* avisos de saldo */
   --cf-tam-min: 12px;        /* «dif. banco», «incompleto», Media/Excel, marca «m»… */
   --cf-ancho-concepto: 232px; /* primera columna */
+  --cf-ancho-col: 96px;       /* H7-REAL-11: cada columna (decena o mes); la tabla se desplaza dentro de su marco */
 }
 
 .cashflow { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -144,6 +145,8 @@
 /* H7-REAL-6: con la letra mayor, 12 columnas no caben en 1440 px: la tabla se desplaza a lo ancho con la primera
    columna fija (nunca se reduce la letra para que quepa). */
 .cf-tabla { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1380px; table-layout: fixed; font-size: var(--cf-tam-celda); }
+/* H7-REAL-11: con el ancho por columna (estilo en línea) la tabla mide lo que necesita: el mínimo de antes ya no aplica. */
+.cf-tabla[style] { min-width: 0; }
 .cf-tabla th, .cf-tabla td { padding: 0; border-bottom: 1px solid var(--borde-suave); }
 .cf-tabla thead th { position: sticky; top: 0; background: var(--superficie); z-index: 3; box-shadow: inset 0 -1px 0 var(--borde); }
 .cf-tabla tbody th, .cf-esquina {
@@ -165,7 +168,45 @@
   display: flex; flex-direction: column; align-items: flex-end; gap: 2px; width: 100%; min-height: 38px; padding: 8px 8px;
   border: 0; background: transparent; font: inherit; color: inherit; text-align: right; cursor: pointer;
 }
-.cf-linea1 { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; }
+.cf-linea1 { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; max-width: 100%; }
+/* H7-REAL-11: nada se sale de su celda: las marcas en su propia línea (debajo de la cifra) y los textos con «…». */
+.cf-cbtn { min-width: 0; overflow: hidden; }
+.cf-marcas { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 100%; }
+.cf-marcas > span { margin: 0; }
+.cf-c .cf-sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cf-saldo { max-width: 100%; }
+.cf-concepto-cuenta { color: var(--tenue); font-weight: 600; }
+.cf-concepto-baja { color: var(--gris-texto); font-style: italic; }
+/* H7-REAL-11: navegación de la tabla (◀ Anterior · Hoy · Siguiente ▶). */
+.cf-tabla-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.cf-navegar { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cf-navegar .boton-secundario { min-height: 36px; padding: 0 12px; font-size: 14px; }
+/* H7-REAL-11: indicador en tabla pequeña. */
+.cf-indicador-tabla { border-collapse: collapse; font-size: var(--cf-tam-indicador); }
+.cf-indicador-tabla caption { text-align: left; padding-bottom: 6px; }
+.cf-indicador-tabla th, .cf-indicador-tabla td { padding: 4px 18px 4px 0; text-align: left; white-space: nowrap; }
+.cf-indicador-tabla thead th { font-size: 14px; font-weight: 700; }
+.cf-indicador-tabla tbody th { font-weight: 600; }
+.cf-indicador-tabla td { text-align: right; }
+.cf-indicador-tabla td strong { font-weight: 800; }
+.cf-indicador { flex-direction: column; align-items: flex-start; }
+.cf-indicador-nota { margin: 0; }
+@media (max-width: 640px) {
+  /* En móvil, en bloque: cada fila con su nombre y, debajo, Real y Previsto con su etiqueta. */
+  .cf-indicador-tabla, .cf-indicador-tabla tbody, .cf-indicador-tabla tr, .cf-indicador-tabla th, .cf-indicador-tabla td { display: block; }
+  .cf-indicador-tabla thead { display: none; }
+  .cf-indicador-tabla tr { padding: 6px 0; }
+  .cf-indicador-tabla th, .cf-indicador-tabla td { padding: 2px 0; text-align: left; white-space: normal; }
+  .cf-indicador-tabla td::before { content: attr(data-etiqueta) ' '; font-weight: 500; color: var(--tenue); }
+}
+/* H7-REAL-11: posibles conceptos terminados (plegado), dentro de «Avisos de saldo». */
+.cf-terminados { border-top: 1px solid var(--borde-suave); padding-top: 10px; font-size: 14px; }
+.cf-terminados summary { cursor: pointer; font-weight: 700; color: var(--gris-texto); min-height: 28px; }
+.cf-terminados ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cf-terminados li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 10px; border-radius: 8px; background: var(--gris-fondo); }
+.cf-terminado-cuenta { font-weight: 800; }
+.cf-enlace { border: 0; background: none; padding: 0; font: inherit; color: var(--azul-texto); text-decoration: underline; cursor: pointer; }
+.cf-enlace:disabled { color: var(--tenue); cursor: not-allowed; text-decoration: none; }
 .cf-cbtn:hover { background: var(--primario-fondo); }
 .cf-c.f-vencimientos .cf-cbtn { box-shadow: inset 3px 0 0 var(--primario); }
 .cf-c.f-media .cf-cbtn { box-shadow: inset 3px 0 0 var(--cf-rita); }
@@ -206,8 +247,9 @@
 .cf-dif.estatico { margin-left: 8px; }
 .cf-seccion th {
   position: sticky; left: 0; background: #f7f8f6; padding: 10px 12px 6px; font-size: 13px; font-weight: 800;
-  color: var(--tenue); text-align: left; border-right: 0;
+  color: var(--tenue); text-align: left; border-right: 0; white-space: nowrap; overflow: visible; z-index: 3;
 }
+.cf-seccion td { background: #f7f8f6; }
 .cf-categoria th { font-weight: 700; }
 .cf-cat-cabeza { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .cf-plegar {

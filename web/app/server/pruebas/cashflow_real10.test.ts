@@ -116,7 +116,8 @@ describe('H7-REAL-10: regla 3, conceptos terminados', () => {
     assert.equal(celdas(r, 'Luz')['2026-12-11'].importe, -100);
     const g = r.avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO');
     assert.deepEqual(g.map((a) => [a.tipo, a.cuenta, a.texto]), [['gris', 'PIO', 'Posible concepto terminado: Alarma antigua (último movimiento 20/07/2026)']]);
-    assert.deepEqual(r.prevision.PIO.terminados, [{ categoria: 'RS Gastos generales', concepto: 'Alarma antigua', ultimo: '2026-07-20' }]);
+    // H7-REAL-11: con su media mensual cuando estaba activo (80 € de noviembre de 2025 a julio de 2026).
+    assert.deepEqual(r.prevision.PIO.terminados, [{ categoria: 'RS Gastos generales', concepto: 'Alarma antigua', ultimo: '2026-07-20', media_mensual: 80 }]);
     // Movimiento dentro de los últimos 3 meses (agosto–noviembre): no está terminado.
     const vivo = calcular(reales('RS Gastos generales', 'Alarma antigua', 80, 2, (ym) => ym <= '2026-07' || ym === '2026-09'));
     assert.deepEqual([vivo.avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO').length, celdas(vivo, 'Alarma antigua')['2026-12-11'].fuente], [0, 'MEDIA']);
@@ -184,10 +185,10 @@ describe('H7-REAL-10: indicador «Operativo (solo farmacia)» y check:real', () 
     const r = calcularCashflow({ ...BASE, saldos, importes, vencimientos: [] });
     const op = variacionOperativa(r.vistas.PIO, r.decenas);
     const v = variacionMensual(r.vistas.PIO, r.decenas);
-    // Previsto: hasta el final del horizonte (8,33 meses; 8 primeras decenas con TPV).
-    assert.deepEqual([op.real?.desde, op.real?.hasta, op.real?.por_mes, op.prevista?.meses, op.prevista?.por_mes], [v.real?.desde, v.real?.hasta, 3000, 8.33, 2880]);
+    // Previsto: los 12 meses del horizonte (H7-REAL-11).
+    assert.deepEqual([op.real?.desde, op.real?.hasta, op.real?.por_mes, op.prevista?.meses, op.prevista?.por_mes], [v.real?.desde, v.real?.hasta, 3000, 12, 3000]);
     // El saldo real crece menos (500 €/mes) por lo ajeno; en lo previsto, sin media de lo ajeno, lo que da la farmacia.
-    assert.deepEqual([v.real?.por_mes, v.prevista?.por_mes], [500, 2880]);
+    assert.deepEqual([v.real?.por_mes, v.prevista?.por_mes], [500, 3000]);
   });
   test('diagnóstico: operativo por cuenta, esporádicos y terminados (recuento), doble cómputo evitado y las 5 mayores cifras de cada mes previsto (sin conceptos)', async () => {
     const semilla = leerSemillaCashflow();

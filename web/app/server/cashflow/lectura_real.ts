@@ -415,12 +415,20 @@ export const TOP_MES_PREVISTO = 5;
  *   conceptos_esporadicos_<cuenta> / conceptos_terminados_<cuenta>: cuántos (nunca sus nombres);
  *   doble_computo_<cuenta>_casos: conceptos y meses en que la regla 4 evitó un doble cómputo; _evitado (entero sin
  *     signo + _negativa + _disponible);
+ *   H7-REAL-11: conceptos_baja_aplicados_<cuenta>, conceptos_baja_sin_coincidencia, conceptos_baja_ambiguos y
+ *     equivalencias_cuenta_distinta (recuentos);
  *   top_<cuenta>_<aaaa_mm>_categorias|_fuentes|_eur|_sentido: por cada mes previsto (12 tras la última decena real), las 5
  *     mayores cifras previstas por concepto y mes (Σ de lo que entra en el saldo), de mayor a menor en valor absoluto,
  *     con la etiqueta de su categoría, su fuente dominante y entrada/salida. Nunca el concepto.
  */
 export function diagnosticoReglasPrevision(r: ResultadoCashflow): Record<string, ValorDiagnostico> {
   const out: Record<string, ValorDiagnostico> = {};
+  // H7-REAL-11: CONCEPTOS_DE_BAJA (aplicados por cuenta; prefijos sin coincidencia o ambiguos) y pares de equivalencia de
+  // «misma cuenta» con los nombres en cuentas distintas (no fusionados).
+  out.conceptos_baja_sin_coincidencia = r.bajas.sin_coincidencia;
+  out.conceptos_baja_ambiguos = r.bajas.ambiguos;
+  for (const c of CUENTAS_CASHFLOW) out[`conceptos_baja_aplicados_${c.toLowerCase()}`] = r.bajas.aplicados[c] ?? 0;
+  out.equivalencias_cuenta_distinta = r.equivalencias.cuenta_distinta;
   for (const cuenta of CUENTAS_CASHFLOW) {
     const k = cuenta.toLowerCase();
     const v = r.vistas[cuenta];

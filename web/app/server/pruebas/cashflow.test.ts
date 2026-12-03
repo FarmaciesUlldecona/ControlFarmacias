@@ -638,7 +638,8 @@ describe('H7-REAL-2: previsión por cuenta y categoría (vencimientos > apunte m
     const r = calcularCashflow({ ...base, vencimientos: [], importes: reales('PIO', 'RS Gastos generales', 'Luz', [100, 0, 0]), saldos: saldosR });
     const x = variacionMensual(r.vistas.PIO, r.decenas);
     assert.deepEqual([x.real?.desde, x.real?.hasta, x.real?.meses, x.real?.por_mes], ['2025-11-11', '2026-11-11', 12, 1000]);
-    assert.deepEqual([x.prevista?.desde, x.prevista?.hasta, x.prevista?.meses, x.prevista?.por_mes], ['2026-11-11', '2027-07-21', 8.33, -96]);
+    // H7-REAL-11: el horizonte llega a los 12 meses previstos completos.
+    assert.deepEqual([x.prevista?.desde, x.prevista?.hasta, x.prevista?.meses, x.prevista?.por_mes], ['2026-11-11', '2027-11-11', 12, -100]);
   });
 
   test('apunte manual (hueco preparado): antes que el Excel y comparado con los vencimientos; sin apuntes, nada cambia', () => {
@@ -887,7 +888,7 @@ describe('H7-REAL-7: equivalencias de concepto y horizonte de los avisos', () =>
   });
 
   test('H7-REAL-8: las 9 fusiones de Pío; truncados («…») por prefijo en el alias y en el que queda (texto del Excel); ambiguo o sin coincidencia: sin fusionar', () => {
-    assert.equal(CONCEPTOS_EQUIVALENTES.length, 11);
+    assert.equal(CONCEPTOS_EQUIVALENTES.length, 13); // H7-REAL-11: + COBRO EFECTIU y COBRO TARJETA (misma cuenta)
     const exactos: [string, string][] = [['PROTECTFARMA', 'PROTECFARMA'], ['SM NATURAL (SOLARAY)', 'SOLARAY'], ['LAB. VILARDELL (NO USAR)', 'LAB. VILARDELL'],
       ['BIODERMA (NAOS)', 'BIODERMA'], ['DERMOFARM (CUMLAUDE)', 'CUMLAUDE'], ['AREAFAR (ENNA CYCLE)', 'AREAFAR'], ['EXPOFARM CREU, CASH', 'EXPOFARM'], ['PEROXIDOS', 'PEROXFARMA']];
     for (const [a, q] of exactos) assert.equal(conceptoEquivalente(a), q, a);
@@ -1080,9 +1081,10 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
       cat_rita_re_cobro_tpv_reales: 1,
       // H7-REAL-5: sin vencimientos; indicador real no disponible (una sola decena real), previsto disponible. H7-REAL-10:
       // con una sola decena real todos los conceptos son esporádicos (el año anterior, que no hay): solo lo anotado.
+      // H7-REAL-11: sobre los 12 meses previstos completos.
       vencimientos_leidos: 0,
-      indicador_antes_real_disponible: false, indicador_antes_prevista_disponible: true, indicador_antes_prevista_eur_mes: 12, indicador_antes_prevista_negativa: true,
-      indicador_despues_real_disponible: false, indicador_despues_prevista_disponible: true, indicador_despues_prevista_eur_mes: 12, indicador_despues_prevista_negativa: true,
+      indicador_antes_real_disponible: false, indicador_antes_prevista_disponible: true, indicador_antes_prevista_eur_mes: 31, indicador_antes_prevista_negativa: false,
+      indicador_despues_real_disponible: false, indicador_despues_prevista_disponible: true, indicador_despues_prevista_eur_mes: 31, indicador_despues_prevista_negativa: false,
     });
     const vacia = diagnosticoCashflow(await leerCashflowReal(consultarSimulada(baseSimulada({ importaciones: [] }))), '2026-11-16');
     assert.deepEqual([vacia.vigente, 'dias_desde_vigente' in vacia, vacia.ultima_error, vacia.importes_pio], [false, false, false, 0]);

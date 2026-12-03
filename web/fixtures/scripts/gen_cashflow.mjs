@@ -141,6 +141,9 @@ const CONCEPTOS = {
     // H7-REAL-10: concepto frecuente (300 € en la 2.ª decena hasta julio de 2026) sin movimiento en los últimos 3 meses:
     // posible concepto terminado (sin media; aviso gris). Meses que la retirada deja a 0: los saldos reales no cambian.
     ['RS Gastos generales', 'Mantenimiento antiguo', (d) => (ord(d) === 2 && ym(d) <= '2026-07' ? 300 : null), nada],
+    // H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA: INTELIA desde 01/12/2026): real hasta julio de 2026 (sería un
+    // posible terminado: no sale en ese bloque) y 250 € anotados en el Excel en 1–10/01/2027 (no cuentan).
+    ['RS Gastos generales', 'INTELIA (Mantenimiento informático)', (d) => (ord(d) === 1 && ym(d) <= '2026-07' ? 250 : null), (d) => (d === '2027-01-01' ? 250 : null)],
     ['RS No relacionadas con la farmacia', 'Préstamo vivienda', (d) => (ord(d) === 1 ? 1200 : null), nada],
     ['RS Traspasos', 'La Caixa Rita', (d) => TRASPASOS[d] ?? null, (d) => TRASPASOS[d] ?? null],
     ['RS Traspasos', SIN_CONTRAPARTIDA.PIO[0], (d) => (conSinContrapartida(d) ? SIN_CONTRAPARTIDA.PIO[1] : null), nada],

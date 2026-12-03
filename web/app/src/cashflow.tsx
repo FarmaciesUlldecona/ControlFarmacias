@@ -6,7 +6,7 @@
  * en este navegador). H7-REAL: importación vigente de las tablas cf_cashflow_*; sin vigente, «Todavía no hay datos
  * importados». El saldo final se abre en su desglose: banco frente a fórmulas (E7, informativa) y cuadre de control.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Importe } from '../server/contrato.ts';
 import { DICCIONARIO_ESTADOS } from '../server/pagos/pagos.ts';
@@ -15,7 +15,7 @@ import {
   avisosColumna, calcularCashflow, celdaColumna, columnasVista, finDecena, porCategoria, resumenColumna, saldoColumna, tipoColumna, totalCategoria,
   traspasosNoCompensados, variacionMensual, variacionOperativa, type TramoOperativo, type TramoVariacion,
   type AvisoCashflow, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
-  type ResultadoCashflow, type ResultadoVista, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
+  type Linea, type ResultadoCashflow, type ResultadoVista, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
 } from '../server/cashflow/cashflow.ts';
 import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
 import { useApiRecargable } from './api.ts';
@@ -102,8 +102,13 @@ function textoAviso(a: AvisoCashflow, imp?: EstadoImportacion): ReactNode {
   return a.decena ? <>{a.texto} ({textoDecenaLargo(a.decena)})</> : a.texto;
 }
 
-function ListaAvisos({ avisos }: { avisos: AvisoCashflow[] }) {
+/** H7-REAL-11: «Sigue activo»: recurrente con cuenta, categoría, concepto y la media mensual de cuando estaba activo. */
+export interface RecurrenteSugerido { cuenta: 'PIO' | 'RITA'; categoria: string; concepto: string; importe: number }
+
+function ListaAvisos({ avisos, escritura, onRecurrente }: { avisos: AvisoCashflow[]; escritura: boolean; onRecurrente: (x: RecurrenteSugerido) => void }) {
   const saldo = avisos.filter((a) => a.tipo !== 'gris');
+  // H7-REAL-11: posibles conceptos terminados, fuera de la cabecera: un bloque propio, plegado (uno por cuenta y concepto).
+  const terminados = avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO' && a.detalle && (a.cuenta === 'PIO' || a.cuenta === 'RITA'));
   return (
     <section className="tarjeta cf-avisos" aria-labelledby="t-cf-avisos" id="cf-avisos">
       <h2 id="t-cf-avisos">Avisos de saldo <span className="tenue">(mínimo 0 €)</span></h2>
@@ -117,6 +122,29 @@ function ListaAvisos({ avisos }: { avisos: AvisoCashflow[] }) {
             </li>
           ))}
         </ul>
+      )}
+      {terminados.length > 0 && (
+        <details className="cf-terminados" data-cf-terminados={terminados.length}>
+          <summary>Posibles conceptos terminados ({terminados.length})</summary>
+          <p className="tenue">Conceptos con movimiento casi todos los meses que llevan 3 meses sin ninguno: ya no se prevén por media.</p>
+          <ul>
+            {terminados.map((a) => {
+              const x = a.detalle as NonNullable<AvisoCashflow['detalle']>;
+              return (
+                <li key={`${a.cuenta}|${x.concepto}`} data-cf-terminado={`${a.cuenta}|${x.concepto}`}>
+                  <span className="cf-terminado-cuenta">{a.cuenta}</span>
+                  <span>{x.categoria}</span>
+                  <strong>{x.concepto}</strong>
+                  <span className="tenue">último movimiento {fechaCorta(x.ultimo)}</span>
+                  <button type="button" className="cf-enlace" data-cf-sigue-activo disabled={!escritura}
+                    onClick={() => onRecurrente({ cuenta: a.cuenta as 'PIO' | 'RITA', categoria: x.categoria, concepto: x.concepto, importe: x.media_mensual })}>
+                    Sigue activo: añadir apunte recurrente
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
       )}
     </section>
   );
@@ -252,7 +280,8 @@ function Grafico({ r, cols, vista, movil }: { r: ResultadoCashflow; cols: Column
               <text className="cf-eje" x={M.l - 8} y={y(t) + 5} textAnchor="end">{t === 0 ? '0 €' : cifra(t)}</text>
             </g>
           ))}
-          {cols.map((c, i) => (movil && i % 3 !== 0 ? null : (
+          {/* H7-REAL-11: con todo el horizonte en Decenas, solo la 1.ª decena de cada mes lleva su etiqueta (y la de hoy). */}
+          {cols.map((c, i) => ((movil ? i % 3 !== 0 : cols.length > 16 && c.escala === 'decenas' && !c.clave.endsWith('-01') && !c.actual) ? null : (
             // H7-REAL-6: a 14 px, «21–31 oct» no cabe en su columna: dos líneas (días y mes, o mes y año).
             <text key={c.clave} className={`cf-eje${c.actual ? ' actual' : ''}`} x={x(i)} y={H - M.b + 18} textAnchor="middle">
               {textoColumna(c).split(' ').map((p, k) => <tspan key={k} x={x(i)} dy={k === 0 ? 0 : 16}>{p}</tspan>)}
@@ -297,23 +326,29 @@ function IndicadorVariacion({ r }: { r: ResultadoCashflow }) {
   const op = variacionOperativa(r.vistas.CONSOLIDADO, r.decenas);
   const conSigno = (t: { por_mes: number } | null) => (t === null ? '—' : `${t.por_mes > 0 ? '+' : ''}${eurosExactos(t.por_mes)}/mes`);
   const meses = (t: TramoVariacion | TramoOperativo | null) => (t === null ? 'sin datos' : `${String(t.meses).replace('.', ',')} meses, ${textoDecenaLargo(t.desde)} → ${textoDecenaLargo(t.hasta)}`);
+  // H7-REAL-11: tabla pequeña (filas Consolidado y Operativo; columnas Real y Previsto) y la nota debajo.
+  const op_ = (t: TramoOperativo | null) => `${meses(t)}: cash flow generado farmacia, sin no relacionadas ni traspasos`;
   return (
     <div className="cf-indicador" data-cf-indicador>
-      <span className="cf-indicador-titulo">Variación media mensual del consolidado</span>
-      <span className="cf-indicador-dato" data-cf-variacion="real" title={meses(x.real)}>
-        Real, últimos 12 meses <strong className="cf-num">{conSigno(x.real)}</strong>
-      </span>
-      <span className="cf-indicador-dato" data-cf-variacion="prevista" title={meses(x.prevista)}>
-        Prevista, próximos 12 meses <strong className="cf-num">{conSigno(x.prevista)}</strong>
-      </span>
-      <span className="cf-indicador-titulo" data-cf-operativo-titulo>Operativo (solo farmacia)</span>
-      <span className="cf-indicador-dato" data-cf-operativo="real" title={`${meses(op.real)}: cash flow generado farmacia, sin no relacionadas ni traspasos`}>
-        Real <strong className="cf-num">{conSigno(op.real)}</strong>
-      </span>
-      <span className="cf-indicador-dato" data-cf-operativo="prevista" title={`${meses(op.prevista)}: cash flow generado farmacia, sin no relacionadas ni traspasos`}>
-        Previsto <strong className="cf-num">{conSigno(op.prevista)}</strong>
-      </span>
-      <span className="tenue cf-indicador-nota">Si la prevista se aleja mucho de la real, revisa la previsión.</span>
+      <table className="cf-indicador-tabla">
+        <caption className="cf-indicador-titulo">Variación media mensual</caption>
+        <thead>
+          <tr><th scope="col"><span className="visualmente-oculto">Saldo</span></th><th scope="col">Real <span className="tenue">(últimos 12 meses)</span></th><th scope="col">Previsto <span className="tenue">(próximos 12 meses)</span></th></tr>
+        </thead>
+        <tbody>
+          <tr data-cf-indicador-fila="consolidado">
+            <th scope="row">Consolidado</th>
+            <td data-cf-variacion="real" data-etiqueta="Real:" title={meses(x.real)}><strong className="cf-num">{conSigno(x.real)}</strong></td>
+            <td data-cf-variacion="prevista" data-etiqueta="Previsto:" title={meses(x.prevista)}><strong className="cf-num">{conSigno(x.prevista)}</strong></td>
+          </tr>
+          <tr data-cf-indicador-fila="operativo">
+            <th scope="row" data-cf-operativo-titulo>Operativo (solo farmacia)</th>
+            <td data-cf-operativo="real" data-etiqueta="Real:" title={op_(op.real)}><strong className="cf-num">{conSigno(op.real)}</strong></td>
+            <td data-cf-operativo="prevista" data-etiqueta="Previsto:" title={op_(op.prevista)}><strong className="cf-num">{conSigno(op.prevista)}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="tenue cf-indicador-nota">Si lo previsto se aleja mucho de lo real, revisa la previsión. «Operativo»: lo que genera la farmacia sola, sin no relacionadas ni traspasos.</p>
     </div>
   );
 }
@@ -325,8 +360,10 @@ function IndicadorVariacion({ r }: { r: ResultadoCashflow }) {
 interface Abrir {
   titulo: string; col: Columna; celda: CeldaColumna | null; externo?: boolean; incluye?: string[];
   /** H7-AP1: celda de un concepto en la vista de una cuenta: desde ella se anota un apunte manual. */
-  linea?: { cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[] };
+  linea?: { cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[]; baja?: Linea['baja'] };
 }
+/** H7-REAL-11: «Dado de baja desde dd/mm/aaaa». */
+const textoBaja = (b: NonNullable<Linea['baja']>) => `Dado de baja desde ${fechaCorta(b.desde)}`;
 
 /** H7-AP1: popup de la marca «a»: «Apunte manual: nota · Marc · fecha». */
 function textoApuntes(cs: readonly Celda[]): string {
@@ -361,26 +398,44 @@ function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }:
   const estimadas = c.celdas.filter((x) => !x.real && x.en_saldo && x.suma_media !== null);
   const conMedia = estimadas.some((x) => x.media?.regla !== 'ANIO_ANTERIOR');
   const conAnio = estimadas.some((x) => x.media?.regla === 'ANIO_ANTERIOR');
-  // H7-REAL-10: en la cifra de un concepto y decena, la estimación del MES con la que se compara (regla 4), a la vista.
-  const mes = c.celdas.length === 1 ? c.celdas[0].mes : null;
-  const otra = mes === null ? null : { texto: mes.regla === 'ANIO_ANTERIOR' ? 'Año ant. mes' : 'Media mes', importe: mes.media };
   const fuente = c.tipo === 'real' ? 'real' : c.fuentes.includes('VENCIMIENTOS') ? 'vencimientos' : c.fuentes.includes('MANUAL') ? 'manual' : usaMedia ? 'media' : 'excel';
+  // H7-REAL-11: una sola marca (la de la fuente que manda: apunte, año anterior o media); las demás, en el popup. Las
+  // marcas van en su propia línea, debajo de la cifra: nunca la tapan. La comparación del mes, solo en el desglose.
+  const manda = c.fuentes.includes('MANUAL') && apuntes.length > 0 ? 'apunte' : conAnio ? 'anio' : conMedia ? 'media' : apuntes.length > 0 ? 'apunte' : null;
+  const otras = [conMedia && manda !== 'media' ? 'incluye media calculada' : null, conAnio && manda !== 'anio' ? `incluye año anterior: ${textoAnio(estimadas)}` : null]
+    .filter((x): x is string => x !== null);
+  const dif = c.diferencia ? textoDiferencia(c.celdas) : null;
   return (
     <td className={`cf-c ${c.tipo} f-${fuente}${col.actual ? ' actual' : ''}`} data-cf-celda={clave} data-cf-tipo={c.tipo} data-cf-fuente={fuente}>
       <button type="button" className="cf-cbtn" onClick={() => onAbrir({ titulo, col, celda: c, linea })}
-        title={`${titulo} · ${textoColumnaLargo(col)}: ${eurosExactos(c.importe)}${conMedia ? ' (incluye media calculada)' : ''}${conAnio ? ` (incluye año anterior: ${textoAnio(estimadas)})` : ''}${apuntes.length ? `\n${textoApuntes(c.celdas)}` : ''} (ver de dónde sale)`}>
+        title={`${titulo} · ${textoColumnaLargo(col)}: ${eurosExactos(c.importe)}${conMedia ? ' (incluye media calculada)' : ''}${conAnio ? ` (incluye año anterior: ${textoAnio(estimadas)})` : ''}${apuntes.length ? `\n${textoApuntes(c.celdas)}` : ''}${dif ? `\n${dif}` : ''} (ver de dónde sale)`}>
         <span className="cf-linea1">
-          {c.diferencia && <span className="cf-dif" title={TEXTO_POSIBLE_DUPLICADO} data-cf-diferencia>!</span>}
-          {conMedia && <span className="cf-marca-media" title="Media calculada" aria-label="media" data-cf-marca-media>m</span>}
-          {conAnio && <span className="cf-marca-anio" title={`Año anterior: ${textoAnio(estimadas)}`} aria-label="año anterior" data-cf-marca-anio>año</span>}
-          {apuntes.length > 0 && <span className="cf-marca-apunte" title={textoApuntes(c.celdas)} aria-label="apunte manual" data-cf-marca-apunte={apuntes.length}>a</span>}
           <span className="cf-num">{c.importe === null && c.desconocidos > 0 ? 'pend.' : cifra(c.importe)}</span>
         </span>
+        {(dif !== null || manda !== null) && (
+          <span className="cf-marcas" data-cf-marcas>
+            {dif !== null && <span className="cf-dif" title={dif} aria-label={TEXTO_POSIBLE_DUPLICADO} data-cf-diferencia>!</span>}
+            {manda === 'apunte' && <span className="cf-marca-apunte" title={[textoApuntes(c.celdas), ...otras].join('\n')} aria-label="apunte manual" data-cf-marca-apunte={apuntes.length}>a</span>}
+            {manda === 'anio' && <span className="cf-marca-anio" title={[`Año anterior: ${textoAnio(estimadas)}`, ...otras].join('\n')} aria-label="año anterior" data-cf-marca-anio>año</span>}
+            {manda === 'media' && <span className="cf-marca-media" title={['Media calculada', ...otras].join('\n')} aria-label="media" data-cf-marca-media>m</span>}
+          </span>
+        )}
         {c.desconocidos > 0 && <span className="cf-sub aviso">+{c.desconocidos} sin importe</span>}
-        {otra !== null && <span className="cf-sub" data-cf-alt>{otra.texto} {cifra(otra.importe)}</span>}
       </button>
     </td>
   );
+}
+
+/** H7-REAL-11: explicación de «posible duplicado o diferencia»: Excel, facturas recibidas (vencimientos) y diferencia. */
+export const AYUDA_DIFERENCIA = 'Excel y facturas recibidas (vencimientos) distintos en la misma decena: posible duplicado o diferencia; se cuenta la mayor.';
+function textoDiferencia(cs: readonly Celda[]): string {
+  const partes = cs.flatMap((x) => (x.partes.length ? x.partes : [x])).filter((x) => x.diferencia);
+  const abs = (v: Importe) => (v === null ? null : Math.abs(v));
+  return partes.map((x) => {
+    const v = vencConSigno(x);
+    const dif = v === null || x.excel === null ? null : Math.round(Math.abs(Math.abs(v) - Math.abs(x.excel)) * 100) / 100;
+    return `Excel ${eurosExactos(abs(x.excel))} · facturas recibidas (vencimientos) ${eurosExactos(abs(v))} · diferencia ${eurosExactos(dif)} · se cuenta la mayor`;
+  }).join('\n');
 }
 
 function FilaTotal({ etiqueta, v, cols, valor, clase = '', datos }: { etiqueta: ReactNode; v: ResultadoVista; cols: Columna[]; valor: (c: Columna) => ReactNode; clase?: string; datos?: string }) {
@@ -392,20 +447,26 @@ function FilaTotal({ etiqueta, v, cols, valor, clase = '', datos }: { etiqueta: 
   );
 }
 
-function Tabla({ r, v, cols, onAbrir, onAbrirSaldo }: {
+function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef }: {
   r: ResultadoCashflow; v: ResultadoVista; cols: Columna[]; onAbrir: (a: Abrir) => void; onAbrirSaldo: (c: Columna) => void;
+  marcoRef: RefObject<HTMLDivElement | null>;
 }) {
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const grupos = porCategoria(v.lineas);
   const alternar = (c: string) => setAbiertas((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
   const consolidado = v.vista === 'CONSOLIDADO';
 
-  const bloque = (gs: typeof grupos) => gs.map((g) => {
+  // H7-REAL-11: los conceptos sin ninguna cifra en las columnas visibles no se muestran (el total no cambia); un concepto
+  // dado de baja con Excel que ya no cuenta en ellas, sí (para verlo).
+  const visible = (l: Linea) => cols.some((c) => celdaColumna(l, c, v) !== null || (l.baja !== null && c.decenas.some((d) => d in (l.baja as NonNullable<Linea['baja']>).excel_ignorado)));
+  const bloque = (gs0: typeof grupos) => gs0.map((g0) => ({ ...g0, lineas: g0.lineas.filter(visible) })).filter((g) => g.lineas.length > 0).map((g) => {
     // H7-REAL-4: una categoría de traspasos puede salir dos veces (internos y externos): clave propia.
     const externo = g.clase === 'TRASPASO_EXTERNO';
     const k = externo ? `${g.categoria} (externo)` : g.categoria;
     const abierta = abiertas.has(k);
     const abrir = (a: Abrir) => onAbrir({ ...a, externo });
+    // H7-REAL-11: en el consolidado, cada concepto con su cuenta.
+    const nombre = (l: Linea) => (consolidado ? `${l.concepto} · ${l.cuenta}` : l.concepto);
     return [
       <tr key={k} className="cf-categoria" data-cf-categoria={k}>
         <th scope="row">
@@ -420,16 +481,22 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo }: {
         {cols.map((c) => <CeldaTabla key={c.clave} c={totalCategoria(g.lineas, c, v)} col={c} titulo={g.categoria} onAbrir={abrir} clave={`${k}|*|${c.clave}`} />)}
       </tr>,
       ...(abierta ? g.lineas.map((l) => (
-        <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}`} data-cf-concepto={l.concepto}>
-          <th scope="row"><span className="cf-concepto-nombre" title={l.incluye.length ? `${l.concepto} (incluye: ${l.incluye.join(', ')})` : l.concepto}>{l.concepto}</span></th>
-          {cols.map((c) => <CeldaTabla key={c.clave} c={celdaColumna(l, c, v)} col={c} titulo={`${l.concepto} (${g.categoria})`} onAbrir={(a) => abrir({ ...a, incluye: l.incluye })} clave={`${k}|${l.concepto}|${c.clave}`}
-            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye }} previsto={tipoColumna(v, c) !== 'real'} />)}
+        <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}`} data-cf-concepto={l.concepto} data-cf-cuenta-linea={l.cuenta}>
+          <th scope="row">
+            <span className="cf-concepto-nombre" title={`${nombre(l)}${l.incluye.length ? ` (incluye: ${l.incluye.join(', ')})` : ''}${l.baja ? ` · ${textoBaja(l.baja)}` : ''}`}>
+              {l.concepto}{consolidado && <span className="cf-concepto-cuenta" data-cf-cuenta-etiqueta> · {l.cuenta}</span>}
+              {l.baja && <span className="cf-concepto-baja" data-cf-baja-etiqueta> (baja)</span>}
+            </span>
+          </th>
+          {cols.map((c) => <CeldaTabla key={c.clave} c={celdaColumna(l, c, v)} col={c} titulo={`${nombre(l)} (${g.categoria})`} onAbrir={(a) => abrir({ ...a, incluye: l.incluye })} clave={`${k}|${nombre(l)}|${c.clave}`}
+            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja }} previsto={tipoColumna(v, c) !== 'real'} />)}
         </tr>
       )) : []),
     ];
   });
   const seccion = (titulo: string, clave: string) => (
-    <tr className="cf-seccion" data-cf-seccion={clave}><th scope="rowgroup" colSpan={cols.length + 1}>{titulo}</th></tr>
+    // H7-REAL-11: con todo el horizonte la tabla es muy ancha: el título va en la primera columna (fija) y el resto vacío.
+    <tr className="cf-seccion" data-cf-seccion={clave}><th scope="rowgroup">{titulo}</th><td colSpan={cols.length} /></tr>
   );
   const entradas = grupos.filter((g) => g.clase === 'FARMACIA' && g.sentido === 'ENTRADA');
   const salidas = grupos.filter((g) => g.clase === 'FARMACIA' && g.sentido === 'SALIDA');
@@ -440,8 +507,9 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo }: {
   const total = (campo: Parameters<typeof resumenColumna>[2]) => (c: Columna) => <span className="cf-num">{cifra(resumenColumna(v, c, campo))}</span>;
 
   return (
-    <div className="cf-tabla-marco" tabIndex={0} aria-label="Tabla de cashflow (desplazable)">
-      <table className="cf-tabla" data-cf-tabla={v.vista}>
+    <div className="cf-tabla-marco" tabIndex={0} aria-label="Tabla de cashflow (desplazable)" ref={marcoRef}>
+      {/* H7-REAL-11: todo el horizonte: ancho fijo por columna (la tabla se desplaza dentro de su marco). */}
+      <table className="cf-tabla" data-cf-tabla={v.vista} style={{ width: `calc(var(--cf-ancho-concepto) + ${cols.length} * var(--cf-ancho-col))` }}>
         <caption className="visualmente-oculto">Cashflow de {NOMBRE_VISTA[v.vista]} por {cols[0]?.escala === 'mes' ? 'mes' : 'decena'}, en euros</caption>
         <thead>
           <tr>
@@ -713,6 +781,17 @@ function Desglose({ abrir, d, onCerrar, onCambio }: { abrir: Abrir; d: CashflowD
           Incluye: {abrir.incluye.join(', ')} (mismo proveedor en el Excel con otro nombre).
         </p>
       )}
+      {/* H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA). */}
+      {abrir.linea?.baja && (() => {
+        const b = abrir.linea.baja;
+        const ignorado = abrir.col.decenas.flatMap((x) => (x in b.excel_ignorado ? [b.excel_ignorado[x]] : []));
+        return (
+          <p className="cf-nota" data-cf-baja>
+            <strong>{textoBaja(b)}</strong> ({b.cita}): sin media, Excel ni año anterior; los apuntes manuales y los vencimientos del sistema sí cuentan.
+            {ignorado.length > 0 && <> Anotado en el Excel que no cuenta: <strong className="cf-num" data-cf-baja-excel>{eurosExactos(ignorado.reduce((a, x) => Math.round((a + x) * 100) / 100, 0))}</strong>.</>}
+          </p>
+        );
+      })()}
       {celdas.map((c, i) => (
         <DesgloseCelda key={i} c={c} d={d}
           mostrarMes={c.mes === null || celdas.findIndex((x) => x.mes === c.mes) === i} />
@@ -833,7 +912,35 @@ export function PaginaCashflow() {
   const d = carga.estado === 'ok' ? carga.datos : null;
   // H7-AP1: los apuntes manuales (sueltos y ocurrencias) entran en el motor: mandan sobre el Excel y la media.
   const r = useMemo(() => (d ? calcularCashflow({ ...d, apuntes_manuales: apuntesMotor(d.previsiones) }) : null), [d]);
-  const cols = useMemo(() => (d ? columnasVista(d.hoy, escala, d.config) : []), [d, escala]);
+  // H7-REAL-11: todo el horizonte de previsión (12 meses tras la última decena real), en Decenas y en Mes.
+  const ultimaReal = r?.vistas.CONSOLIDADO?.ultima_real ?? null;
+  const cols = useMemo(() => (d ? columnasVista(d.hoy, escala, d.config, ultimaReal) : []), [d, escala, ultimaReal]);
+  // H7-REAL-11: navegación de la tabla: al abrir, la columna de hoy tras las 3 anteriores; ◀ / ▶ de 3 en 3 columnas.
+  const marco = useRef<HTMLDivElement | null>(null);
+  const [recurrente, setRecurrente] = useState<RecurrenteSugerido | null>(null);
+  const columnasMarco = () => {
+    const el = marco.current;
+    if (!el) return null;
+    const ths = [...el.querySelectorAll<HTMLElement>('thead th[data-cf-columna]')];
+    const esquina = el.querySelector<HTMLElement>('thead .cf-esquina')?.getBoundingClientRect().width ?? 0;
+    const izq = el.getBoundingClientRect().left + esquina;
+    return { el, ths, izq };
+  };
+  const irA = useCallback((i: number) => {
+    const m = columnasMarco();
+    if (!m || m.ths.length === 0) return;
+    const th = m.ths[Math.max(0, Math.min(i, m.ths.length - 1))];
+    m.el.scrollLeft = Math.max(0, m.el.scrollLeft + th.getBoundingClientRect().left - m.izq);
+  }, []);
+  const primeraVisible = () => {
+    const m = columnasMarco();
+    if (!m) return 0;
+    const i = m.ths.findIndex((th) => th.getBoundingClientRect().left >= m.izq - 2);
+    return i < 0 ? m.ths.length - 1 : i;
+  };
+  const indiceHoy = Math.max(0, cols.findIndex((c) => c.actual) - 3);
+  const listo = d !== null && r !== null;
+  useLayoutEffect(() => { if (listo) irA(indiceHoy); }, [listo, escala, vista, indiceHoy, irA]);
   const cambiar = (k: string, valor: string | null) => {
     const n = new URLSearchParams(params);
     if (valor === null) n.delete(k); else n.set(k, valor);
@@ -842,7 +949,8 @@ export function PaginaCashflow() {
   const v = r?.vistas[vista] ?? null;
   // Sin importación vigente: ninguna cifra («Todavía no hay datos importados»); sí el aviso de una ERROR.
   const sinDatos = r !== null && r.importacion.vigente === null;
-  const grises = r?.avisos.filter((a) => a.tipo === 'gris' && !(sinDatos && a.codigo === 'SIN_IMPORTACION_VIGENTE')) ?? [];
+  // H7-REAL-11: los posibles conceptos terminados no van arriba: en «Avisos de saldo», en su bloque plegado.
+  const grises = r?.avisos.filter((a) => a.tipo === 'gris' && a.codigo !== 'CONCEPTO_TERMINADO' && !(sinDatos && a.codigo === 'SIN_IMPORTACION_VIGENTE')) ?? [];
   const avisosGrises = grises.map((a, i) => (
     <p key={i} className="cf-aviso-gris" role="status" data-cf-aviso="gris" data-codigo={a.codigo}>{textoAviso(a, r?.importacion)}</p>
   ));
@@ -901,7 +1009,7 @@ export function PaginaCashflow() {
               <span className="cf-fuente-m f-media" /> <span className="cf-marca-media estatico">m</span> media
               {' '}<span className="cf-marca-anio estatico" data-cf-leyenda-anio>año</span> año anterior
               <span className="cf-fuente-m f-excel" /> Excel
-              <span className="cf-dif estatico">!</span> {TEXTO_POSIBLE_DUPLICADO}
+              <span className="cf-leyenda-dif" title={AYUDA_DIFERENCIA} data-cf-leyenda-dif><span className="cf-dif estatico">!</span> {TEXTO_POSIBLE_DUPLICADO}</span>
             </span>
           </div>
 
@@ -911,18 +1019,32 @@ export function PaginaCashflow() {
             <IndicadorVariacion r={r} />
           </section>
 
-          <ListaAvisos avisos={r.avisos} />
+          <ListaAvisos avisos={r.avisos} escritura={d.escritura_cashflow.habilitada} onRecurrente={setRecurrente} />
 
           <section className="tarjeta cf-bloque" aria-labelledby="t-cf-tabla">
-            <h2 id="t-cf-tabla">{NOMBRE_VISTA[vista]}: real frente a previsto</h2>
+            <div className="cf-tabla-cabeza">
+              <h2 id="t-cf-tabla">{NOMBRE_VISTA[vista]}: real frente a previsto</h2>
+              <div className="cf-navegar" role="group" aria-label="Desplazar la tabla">
+                <button type="button" className="boton-secundario" data-cf-navegar="anterior" onClick={() => irA(primeraVisible() - 3)}>◀ Anterior</button>
+                <button type="button" className="boton-secundario" data-cf-navegar="hoy" onClick={() => irA(indiceHoy)}>Hoy</button>
+                <button type="button" className="boton-secundario" data-cf-navegar="siguiente" onClick={() => irA(primeraVisible() + 3)}>Siguiente ▶</button>
+              </div>
+            </div>
             <p className="tenue cf-ayuda">Pulsa una cifra para ver de dónde sale. Cada categoría se despliega por concepto; en PIO o RITA, la celda futura de un concepto permite anotar un apunte manual.</p>
-            <Tabla v={v} cols={cols} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} />
+            <Tabla v={v} cols={cols} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} marcoRef={marco} />
           </section>
 
           <SeccionApuntes d={d} aviso={aviso} onCambio={cambio} />
           <Fuera r={r} />
           {abrir && <Desglose abrir={abrir} d={d} onCerrar={cerrar} onCambio={cambio} />}
           {abrirSaldo && <DesgloseSaldo r={r} vista={vista} col={abrirSaldo} onCerrar={cerrarSaldo} />}
+          {/* H7-REAL-11: «Sigue activo»: recurrente con los datos del concepto y su media mensual (editable). */}
+          {recurrente && (
+            <Dialogo titulo="Añadir apunte recurrente" subtitulo={`${recurrente.cuenta} · ${recurrente.categoria} · ${recurrente.concepto}`} onCerrar={() => setRecurrente(null)} datos="recurrente">
+              <FormularioApunte d={d} preset={{ ...recurrente, concepto: conceptoEnPlantilla(plantillaCuenta(d, d.previsiones, recurrente.cuenta), recurrente.categoria, recurrente.concepto) ?? recurrente.concepto }}
+                onHecho={(t) => { setRecurrente(null); cambio(t); }} onCancelar={() => setRecurrente(null)} />
+            </Dialogo>
+          )}
         </div>
       )}
     </>

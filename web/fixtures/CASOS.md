@@ -802,6 +802,17 @@ Reglas en `server/cashflow/cashflow.ts` (`CATEGORIAS_SIN_MEDIA`, `UMBRAL_ESPORAD
 | Doble cómputo evitado (check:real) | Regla 4 frente a la comparación por decena | PIO: 1 caso, 3.500 €; RITA: 3 casos, 18.000 € |
 | Apunte en el mes | RITA Suministros: recurrente 180 € el 31 (3.ª decena) y media de 500 € en la 2.ª | El apunte manda en su mes: sin media (antes, 180 + 500) |
 
+## H7-REAL-11: horizonte completo, conceptos de baja, terminados agrupados, filas por cuenta (prueba REAL de Marc, 27/11/2026)
+
+| Caso | Datos | Efecto |
+|---|---|---|
+| Horizonte completo | Última decena real 01–10/11/2026 | Decenas: de 11–20/10/2026 a 01–10/11/2027 (39 columnas); Mes: de 08/2026 a 11/2027 (16). Al abrir, hoy tras las 3 anteriores; «◀ Anterior», «Hoy», «Siguiente ▶» de 3 en 3 columnas |
+| Concepto dado de baja (`CONCEPTOS_DE_BAJA`) | PIO «RS Gastos generales / INTELIA (Mantenimiento informático)» 250 € en la 1.ª decena hasta julio de 2026 (meses que la retirada deja a 0) y 250 € en el Excel en 1–10/01/2027 | Desde 01/12/2026, sin media, Excel ni año anterior: la fila sale con «(baja)» y la celda de enero vacía; popup «Dado de baja desde 01/12/2026 (decisión de Pío, 27/11/2026)…» y «Anotado en el Excel que no cuenta: −250,00 €». No sale como posible terminado. RITA sin INTELIA: `conceptos_baja_sin_coincidencia` 1. Un apunte manual sí cuenta (Playwright) |
+| Posibles terminados | «Mantenimiento antiguo» (PIO) | En «Avisos de saldo», bloque plegado «Posibles conceptos terminados (1)»: cuenta, categoría, concepto y último movimiento; «Sigue activo: añadir apunte recurrente» abre el recurrente con PIO, la categoría, el concepto y 300 € (su media mensual cuando estaba activo) |
+| Filas vacías | Conceptos sin ninguna cifra en las columnas visibles (p. ej. «Mantenimiento antiguo») | No se muestran; los totales no cambian |
+| Consolidado por cuenta | «Alquiler local» en PIO (2.500) y en RITA (1.500) | Dos filas, «Alquiler local · PIO» y «Alquiler local · RITA» |
+| Equivalencias de misma cuenta | No están en los fixtures (ningún «Ingresos en metálico RITA» ni «Cobros Tarjetas RITA») | Playwright añade los nombres en la respuesta (navegador): en RITA, «COBRO EFECTIU» + «Ingresos en metálico RITA» → una fila; «COBRO TARJETA» (RITA) y «Cobros Tarjetas RITA» (PIO), sin fusionar (`equivalencias_cuenta_distinta`). También en las pruebas unitarias |
+
 ## H7-AP1: apuntes manuales de Cashflow (fixtures/cashflow/apuntes.json; migración 40)
 
 Filas con la forma de la migración 40 (`cf_cashflow_conceptos`, `cf_cashflow_recurrentes`, `cf_cashflow_apuntes`; `docs/referencia/ESQUEMA_CASHFLOW.md`), escritas a mano. Las ocurrencias se calculan como `cf_cashflow_ocurrencias`. En FIXTURES se guardan en un almacén en memoria (`server/cashflow/almacen.ts`), como en pagos. Autor «Marc». Todos los casos van de febrero de 2027 en adelante, salvo la primera ocurrencia del recurrente (31/01/2027): así no cambia nada de lo que comprueban las pruebas de H7 (saldos antes del 21/01/2027 y avisos idénticos; lo comprueba check_fixtures).

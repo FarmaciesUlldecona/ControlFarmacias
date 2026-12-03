@@ -192,7 +192,8 @@ describe('H7-AP1: motor (el apunte manda; con vencimientos, el mayor en valor ab
     const luz = rr.vistas.RITA.lineas.find((l) => l.concepto === 'Luz');
     assert.deepEqual(['2027-01-21', '2027-02-21', '2027-03-21'].map((d) => [luz?.celdas[d]?.fuente, luz?.celdas[d]?.importe, luz?.celdas[d]?.apuntes[0]?.fecha]),
       [['MANUAL', -180, '2027-01-31'], ['MANUAL', -180, '2027-02-28'], ['MANUAL', -180, '2027-03-31']]);
-    assert.equal(rr.vistas.CONSOLIDADO.lineas.find((l) => l.concepto === 'Luz')?.celdas['2027-02-21']?.apuntes.length, 1);
+    // H7-REAL-11: en el consolidado, una línea por cuenta.
+    assert.equal(rr.vistas.CONSOLIDADO.lineas.find((l) => l.concepto === 'Luz' && l.cuenta === 'RITA')?.celdas['2027-02-21']?.apuntes.length, 1);
     // Concepto nuevo con su apunte: línea propia.
     const k = calcular(previsiones({ apuntes: [apunte({ id: U(1), categoria: 'RS Gastos generales', concepto: 'Agua', importe: 70, fecha: '2026-11-25' })] }));
     assert.equal(celdaPio(k, 'Agua', '2026-11-21')?.importe, -70);
