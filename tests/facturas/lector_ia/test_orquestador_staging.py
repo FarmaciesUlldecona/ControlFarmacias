@@ -1,0 +1,398 @@
+"""Orquestador del lector generico con IA en sombra (src/facturas/lector_ia/orquestador_staging.py).
+
+Sin red, sin ``claude`` real, sin Drive y sin Supabase: todas las dependencias se simulan. Los NIF de las farmacias
+salen de la barrera y nunca se imprimen; se comprueba que no llegan a ningun fichero de salida."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
+from src.facturas.lector_ia import orquestador_staging as o
+
+MADRID = ZoneInfo("Europe/Madrid")
+NIF_PIO = AUTORIDADES_DOCUMENTALES_FARMACIA["PIO"].nif
+NIF_OTRA_TITULAR = "B99999999"  # ficticio: cualquier NIF que no es el de PIO sale OTRO
+DNI_FICTICIO = "12345678Z"
+
+
+def factura(numero="F-1", destinatario=NIF_PIO, emisor="A50004324", **extra) -> dict:
+    f = {"emisor_nombre": "PROVEEDOR DE PRUEBA SL", "emisor_cif": emisor, "destinatario_nif": destinatario,
+         "numero": numero, "fecha": "01/12/2026", "tipo_documento_literal": "FACTURA",
+         "tramos": [{"base": "100,00", "pct_iva": "4", "cuota_iva": "4,00", "pct_re": "0,5", "cuota_re": "0,50"}],
+         "total_factura": "104,50", "total_a_pagar": "104,50", "retencion_capital_social": None,
+         "vencimientos": [{"fecha": "10/12/2026", "importe": "104,50"}], "paginas": [1],
+         "dudas_lectura": [], "notas": []}
+    return f | extra
+
+
+def respuesta_ok(*facturas: dict, envoltorio: str = "{}") -> dict:
+    texto = envoltorio.replace("{}", json.dumps({"facturas": list(facturas)}))
+    sobre = {"type": "result", "subtype": "success", "is_error": False, "result": texto,
+             "usage": {"input_tokens": 10, "output_tokens": 20}, "modelUsage": {"modelo-x": {}}, "num_turns": 3}
+    return {"estado": "RESPUESTA", "codigo": 0, "stdout": json.dumps(sobre), "stderr": ""}
+
+
+def respuesta_limite() -> dict:
+    sobre = {"type": "result", "subtype": "error_during_execution", "is_error": True,
+             "result": "Claude AI usage limit reached|1764864000"}
+    return {"estado": "RESPUESTA", "codigo": 1, "stdout": json.dumps(sobre), "stderr": ""}
+
+
+class Escenario:
+    """PDF ficticios (bytes distintos) con su texto, su lector y la respuesta de la IA."""
+
+    def __init__(self, tmp_path: Path):
+        self.raiz = tmp_path / "FACTURES PIO"
+        self.raiz.mkdir(parents=True)
+        self.salida = tmp_path / "ia"
+        self.pdfs: list[Path] = []
+        self.meta: dict[str, dict] = {}
+        self.llamadas: list[dict] = []
+        self.hora = dt.datetime(2026, 12, 4, 10, 30, tzinfo=MADRID)
+        self.entorno = {"PATH": "x", "USERPROFILE": "u", "VARIABLE_DEL_ENV_FICTICIA": "secreto", "FARMATIC_PWD": "s"}
+        self.base_tmp = tmp_path / "temporal_sistema"
+        self.temporales: list[Path] = []
+
+    def pdf(self, nombre, *, lector=None, paginas=1, respuesta=None, texto="FACTURA F-1 01/12/2026"):
+        ruta = self.raiz / "DESEMBRE_26" / "1A_DESENA" / nombre
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(f"%PDF ficticio {nombre}".encode())
+        self.pdfs.append(ruta)
+        self.meta[ruta.name] = {"lector": lector, "paginas": paginas, "respuesta": respuesta, "texto": texto}
+        return ruta
+
+    def dep(self) -> o.Dependencias:
+        def cargar(ruta):
+            m = self.meta[ruta.name]
+            return SimpleNamespace(nombre=ruta.name, paginas=[SimpleNamespace(texto=m["texto"])] * m["paginas"])
+
+        def renderizar(ruta, destino):
+            (destino / "pagina_001.png").write_bytes(b"png con datos")
+            self.ultimo_tmp = destino
+            return self.meta[ruta.name]["paginas"]
+
+        def claude(directorio, prompt, entorno, timeout):
+            assert directorio.exists() and (directorio / "pagina_001.png").exists()
+            self.llamadas.append({"dir": directorio, "entorno": entorno, "prompt": prompt})
+            return self.respuestas.pop(0)
+
+        def directorio_temporal():
+            self.temporales.append(self.base_tmp / f"cf_ia_{len(self.temporales)}")
+            self.temporales[-1].mkdir(parents=True)
+            return self.temporales[-1]
+
+        self.respuestas = [m["respuesta"] for m in self.meta.values() if m["respuesta"] is not None]
+        return o.Dependencias(listar_pdfs=lambda: (self.raiz, list(self.pdfs)), cargar_documento=cargar,
+                              lector_registrado=lambda d: self.meta[d.nombre]["lector"], renderizar=renderizar,
+                              claude=claude, ahora=lambda: self.hora, entorno=dict(self.entorno),
+                              directorio_temporal=directorio_temporal)
+
+
+def contenido_salida(salida: Path) -> bytes:
+    return b"".join(p.read_bytes() for p in salida.rglob("*") if p.is_file())
+
+
+# ------------------------------------------------------------------------------------------------------ puertas
+
+
+@pytest.mark.parametrize("variable", o.VARIABLES_API)
+def test_credencial_de_api_aborta_sin_leer_ni_escribir(tmp_path, variable):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.entorno[variable] = "algo"
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["resultado"] == "PUERTA_CERRADA"
+    assert informe["puerta"].startswith("CREDENCIAL_API_EN_ENTORNO")
+    assert e.llamadas == [] and not e.salida.exists()
+
+
+@pytest.mark.parametrize("hora,abierta", [((7, 59), False), ((8, 0), True), ((10, 30), True), ((19, 29), True),
+                                          ((19, 30), False), ((22, 15), False)])
+def test_puerta_horaria(tmp_path, hora, abierta):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.hora = dt.datetime(2026, 12, 4, *hora, tzinfo=MADRID)
+    informe = o.pasada(e.salida, e.dep())
+    assert (informe["resultado"] != "PUERTA_CERRADA") is abierta
+    assert bool(e.llamadas) is abierta
+
+
+def test_hora_sin_zona_falla_cerrado():
+    with pytest.raises(o.PuertaCerrada, match="HORA_SIN_ZONA"):
+        o.puerta_horaria(dt.datetime(2026, 12, 4, 10, 30))
+
+
+def test_bloqueo_exclusivo(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.salida.mkdir()
+    (e.salida / ".bloqueo_orquestador_ia").write_text("otra pasada")
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["puerta"] == "PASADA_EN_CURSO_O_BLOQUEO_HUERFANO" and e.llamadas == []
+    (e.salida / ".bloqueo_orquestador_ia").unlink()
+    assert o.pasada(e.salida, e.dep())["resultado"] == "PASADA_OK"
+    assert not (e.salida / ".bloqueo_orquestador_ia").exists()
+
+
+def test_entorno_del_hijo_sin_secretos():
+    hijo = o.entorno_hijo({"PATH": "p", "APPDATA": "a", "VARIABLE_DEL_ENV_FICTICIA": "s", "ANTHROPIC_API_KEY": "k",
+                           "FARMATIC_PWD": "f"})
+    assert hijo == {"PATH": "p", "APPDATA": "a"}
+
+
+# ------------------------------------------------------------------------------------------------ pasada normal
+
+
+def test_pasada_selecciona_lee_valida_y_sanea(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("alliance.pdf", lector="alliance-local")
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    e.pdf("otra.pdf", respuesta=respuesta_ok(factura(destinatario=NIF_OTRA_TITULAR)),
+          texto="FACTURA F-1 01/12/2026")
+    e.pdf("persona.pdf", respuesta=respuesta_ok(factura(emisor=DNI_FICTICIO, dudas_lectura=["total_factura: borroso"],
+                                                        notas=["sello"])))
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["resultado"] == "PASADA_OK"
+    estados = {d["ruta"].split("\\")[-1].split("/")[-1]: d["estado"] for d in informe["documentos"]}
+    assert estados == {"alliance.pdf": "CON_LECTOR", "bueno.pdf": "LEIDO", "otra.pdf": "LEIDO", "persona.pdf": "LEIDO"}
+    assert len(e.llamadas) == 3  # el de Alliance no va a la IA
+    # El proceso hijo solo recibe el entorno minimo; el prompt es el v2 (solo transcribe).
+    for llamada in e.llamadas:
+        assert "VARIABLE_DEL_ENV_FICTICIA" not in llamada["entorno"] and "FARMATIC_PWD" not in llamada["entorno"]
+        assert "TRANSCRIBIR" in llamada["prompt"]
+        assert not llamada["dir"].exists()  # imagenes borradas al terminar el documento
+
+    lecturas = {json.loads(p.read_text(encoding="utf-8"))["ruta"].replace("\\", "/").split("/")[-1]:
+                json.loads(p.read_text(encoding="utf-8")) for p in (e.salida / "lecturas").glob("*.json")}
+    bueno = lecturas["bueno.pdf"]["facturas"][0]
+    assert bueno["validacion"]["resultado"] == "AUTO_OK" and bueno["destinatario_clasificacion"] == "PIO"
+    assert lecturas["bueno.pdf"]["autoridad"] is False
+    rita = lecturas["otra.pdf"]["facturas"][0]
+    assert rita["validacion"]["resultado"] == "REVISION"
+    assert "DESTINATARIO:OTRO" in rita["validacion"]["causas"]
+    persona = lecturas["persona.pdf"]["facturas"][0]
+    assert persona["emisor_cif"] == persona["emisor_nombre"] == "PERSONA_FISICA"
+    assert persona["dudas_lectura_campos"] == ["total_factura"] and persona["notas_n"] == 1
+    assert "DUDAS_LECTURA:DUDAS_LECTURA" in persona["validacion"]["causas"]
+
+    # Ningun NIF de farmacia, ningun DNI ni texto libre de dudas/notas en ningun fichero de salida.
+    todo = contenido_salida(e.salida)
+    for prohibido in (NIF_PIO, NIF_OTRA_TITULAR, DNI_FICTICIO, "borroso", "sello", "png con datos"):
+        assert prohibido.encode() not in todo
+    assert not list(e.salida.glob("_tmp_*"))
+
+    # Excel para Pio: REVISION primero, con su causa; hoja de documentos con los cuatro.
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    filas = list(wb["Facturas"].iter_rows(min_row=2, values_only=True))
+    assert [f[0] for f in filas] == ["REVISION", "REVISION", "AUTO_OK"]
+    assert any("DESTINATARIO:OTRO" in f[1] for f in filas)
+    assert {f[0] for f in wb["Documentos"].iter_rows(min_row=2, values_only=True)} == {"CON_LECTOR", "LEIDO"}
+    assert (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8").count("revision_ia.xlsx") == 1
+
+
+def test_segunda_pasada_no_repite_lo_ya_leido(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    e.pdf("alliance.pdf", lector="alliance-local")
+    o.pasada(e.salida, e.dep())
+    e.llamadas.clear()
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["documentos"] == [] and e.llamadas == []
+
+
+def test_respuesta_entre_bloques_json_se_acepta(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura(), envoltorio="```json\n{}\n```"))
+    assert o.pasada(e.salida, e.dep())["documentos"][0]["estado"] == "LEIDO"
+
+
+# ---------------------------------------------------------------------------------------- fallos: atomicidad
+
+
+@pytest.mark.parametrize("respuesta,motivo", [
+    ({"estado": "RESPUESTA", "codigo": 0, "stdout": "no es json", "stderr": ""}, "ERROR_CLAUDE"),
+    ({"estado": "ERROR_CLAUDE", "detalle": "TIEMPO_AGOTADO"}, "ERROR_CLAUDE"),
+    (respuesta_ok(), "ESQUEMA_INVALIDO"),
+    (respuesta_ok({"numero": "F-1"}), "ESQUEMA_INVALIDO"),
+])
+def test_lectura_fallida_se_descarta_entera_y_queda_pendiente(tmp_path, respuesta, motivo):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta)
+    informe = o.pasada(e.salida, e.dep())
+    doc = informe["documentos"][0]
+    assert doc["estado"] == "PENDIENTE" and doc["motivo"] == motivo
+    assert not (e.salida / "lecturas").exists()
+    assert not list(e.salida.glob("_tmp_*"))
+    # PENDIENTE no es final: la siguiente pasada lo vuelve a intentar.
+    e.respuestas = [respuesta_ok(factura())]
+    e.llamadas.clear()
+    d = e.dep()
+    d.claude = lambda *a: respuesta_ok(factura())
+    assert o.pasada(e.salida, d)["documentos"][0]["estado"] == "LEIDO"
+
+
+def test_fallo_al_renderizar_no_tumba_la_pasada_y_borra_el_temporal(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.pdf("b.pdf", respuesta=respuesta_ok(factura()))
+    d = e.dep()
+    original = d.renderizar
+
+    def renderizar(ruta, destino):
+        (destino / "pagina_001.png").write_bytes(b"png con datos")
+        if ruta.name == "a.pdf":
+            raise RuntimeError("pdfium")
+        return original(ruta, destino)
+
+    d.renderizar = renderizar
+    informe = o.pasada(e.salida, d)
+    assert [(x["estado"], x.get("detalle")) for x in informe["documentos"]] == [
+        ("PENDIENTE", "EXCEPCION:RuntimeError"), ("LEIDO", None)]
+    assert len(e.temporales) == 2 and not any(t.exists() for t in e.temporales)
+
+
+def test_directorio_temporal_por_defecto_fuera_del_proyecto():
+    tmp = o.Dependencias().directorio_temporal()
+    try:
+        assert tmp.name.startswith("cf_ia_") and "ControlFarmacias" not in str(tmp)
+    finally:
+        tmp.rmdir()
+
+
+def test_limite_del_plan_para_la_pasada_sin_reintentar(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_limite())
+    e.pdf("b.pdf", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["resultado"] == "LIMITE_PLAN"
+    assert [d["estado"] for d in informe["documentos"]] == ["LIMITE_PLAN"]
+    assert len(e.llamadas) == 1 and not (e.salida / "lecturas").exists()
+    assert [x["estado"] for x in o.leer_indice(e.salida).values()] == ["LIMITE_PLAN"]
+
+
+def test_limites_por_pasada(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("grande.pdf", paginas=130)
+    e.pdf("a.pdf", paginas=70, respuesta=respuesta_ok(factura()))
+    e.pdf("b.pdf", paginas=60, respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, e.dep())
+    assert [d["estado"] for d in informe["documentos"]] == ["SUPERA_LIMITE_PAGINAS", "LEIDO"]
+    assert informe["resultado"] == "FIN_LIMITE_PASADA"  # 70 + 60 > 120
+    e2 = Escenario(tmp_path / "x")
+    for n in "abc":
+        e2.pdf(f"{n}.pdf", respuesta=respuesta_ok(factura()))
+    assert [d["estado"] for d in o.pasada(e2.salida, e2.dep(), max_pdf=2)["documentos"]] == ["LEIDO", "LEIDO"]
+
+
+def test_solo_seleccion_no_llama_a_la_ia_ni_escribe(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("alliance.pdf", lector="alliance-local")
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, e.dep(), solo_seleccion=True)
+    assert [d["estado"] for d in informe["documentos"]] == ["CON_LECTOR", "SELECCIONADO"]
+    assert e.llamadas == [] and [p.name for p in e.salida.iterdir()] == []
+
+
+def test_pdf_ilegible_queda_anotado(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("roto.pdf")
+    d = e.dep()
+
+    def falla(_ruta):
+        raise ValueError("pdf roto")
+
+    d.cargar_documento = falla
+    assert o.pasada(e.salida, d)["documentos"][0]["estado"] == "PDF_ILEGIBLE"
+
+
+def test_pdf_que_el_motor_no_carga_va_a_la_ia_con_su_texto(tmp_path, monkeypatch):
+    import pypdfium2 as pdfium
+
+    from src.facturas.motor_local.backend import pdfium as backend
+
+    ruta = tmp_path / "dos_paginas.pdf"
+    nuevo = pdfium.PdfDocument.new()
+    nuevo.new_page(595, 842)
+    nuevo.new_page(595, 842)
+    nuevo.save(str(ruta))
+    nuevo.close()
+
+    def falla(self, _ruta):
+        raise ValueError("Texto y cajas de caracteres no estan alineados")
+
+    monkeypatch.setattr(backend.BackendPdfium, "cargar_pdf", falla)
+    documento = o.cargar_documento(ruta)
+    assert documento.minimo is True and len(documento.paginas) == 2
+    assert o.lector_registrado(documento) is None
+
+
+def test_selector_del_drive_del_mes_mas_reciente_al_mas_antiguo(tmp_path, monkeypatch):
+    from src.facturas import importar_facturas_drive as imp
+
+    raiz = tmp_path / "FACTURES PIO"
+    rutas = [raiz / "ABRIL 26" / "2A DESENA" / "a.pdf", raiz / "DESEMBRE 26" / "1A DESENA" / "b.pdf",
+             raiz / "NOVEMBRE 26" / "3A DESENA" / "c.pdf", raiz / "NOVEMBRE 26" / "1A DESENA" / "d.pdf"]
+    monkeypatch.setattr(imp, "RUTA_FACTURAS", raiz)
+    monkeypatch.setattr(imp, "obtener_facturas_pdf", lambda: list(rutas))
+    r, pdfs = o.listar_pdfs_drive()
+    assert r == raiz and [p.name for p in pdfs] == ["b.pdf", "c.pdf", "d.pdf", "a.pdf"]
+
+
+# -------------------------------------------------------------------------------------------- llamada y CLI
+
+
+def test_orden_de_claude_solo_read_y_sin_api(tmp_path, monkeypatch):
+    vistos = {}
+
+    def run(orden, **kw):
+        vistos.update(orden=orden, **kw)
+        return SimpleNamespace(returncode=0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(o.shutil, "which", lambda *a, **k: "claude.exe")
+    monkeypatch.setattr(o.subprocess, "run", run)
+    o.ejecutar_claude(tmp_path, "prompt", {"PATH": "p"}, 5)
+    orden = vistos["orden"]
+    # Solo la herramienta Read y sin reglas de permiso amplias: con dontAsk solo lee dentro de su directorio.
+    assert orden[orden.index("--tools") + 1] == "Read" and "--allowedTools" not in orden
+    assert orden[orden.index("--add-dir") + 1] == str(tmp_path)
+    assert orden[orden.index("--permission-mode") + 1] == "dontAsk"
+    assert "--strict-mcp-config" in orden and "--no-session-persistence" in orden
+    assert not any("dangerously" in x or "bypass" in x.lower() for x in orden)
+    assert vistos["env"] == {"PATH": "p"} and vistos["cwd"] == tmp_path and vistos["input"] == "prompt"
+
+
+@pytest.mark.parametrize("args", [["--max-pdf", "21"], ["--max-paginas", "121"], ["--timeout", "901"],
+                                  ["--salida", r"C:\ControlFarmacias\Programa\data"],
+                                  ["--salida", r"C:\ControlFarmacias\estrategia_facturas\ia\..\otra"]])
+def test_cli_rechaza_limites_y_salidas_no_aprobados(args, monkeypatch):
+    monkeypatch.setattr(o, "pasada", lambda *a, **k: pytest.fail("no debe llegar a la pasada"))
+    with pytest.raises(SystemExit):
+        o.main(args)
+
+
+def test_saneado_descarta_claves_extra_de_tramos_y_vencimientos():
+    f = factura()
+    f["tramos"][0]["texto_libre"] = "dato ajeno"
+    f["vencimientos"][0]["cuenta"] = "ES00 0000"
+    f["campo_inventado"] = "x"
+    g = o.sanear_factura(f)
+    assert set(g["tramos"][0]) == set(o.CLAVES_TRAMO) and set(g["vencimientos"][0]) == {"fecha", "importe"}
+    assert "campo_inventado" not in g and "dato ajeno" not in json.dumps(g)
+
+
+def test_prompt_versionado_y_modulo_sin_produccion():
+    prompt = o.PROMPT_RUTA.read_text(encoding="utf-8")
+    assert "TRANSCRIBIR" in prompt and "No calcules" in prompt
+    for campo in ("dudas_lectura", "notas", "destinatario_nif", "retencion_capital_social", "tramos"):
+        assert campo in prompt
+    fuente = Path(o.__file__).read_text(encoding="utf-8")
+    for prohibido in ("runtime_supabase", "supabase_client", "src.database", "noche_automatica", "pyodbc"):
+        assert prohibido not in fuente

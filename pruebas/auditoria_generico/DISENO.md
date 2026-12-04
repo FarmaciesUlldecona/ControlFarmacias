@@ -1,7 +1,9 @@
 # Lector genérico con IA, en staging y de día (diseño)
 
-Estado: `PROPUESTA`. Solo diseño: sin código en `src/`, sin migración y sin tarea programada.
-Orden de Pio del 2026-11-29: «Medición v2 aceptada: se construye el lector con IA».
+Estado: `PROPUESTA`, sin migración y sin tarea programada. Orden de Pio del 2026-11-29: «Medición v2 aceptada: se
+construye el lector con IA».
+**2026-12-04 (orden de Pio):** orquestador en sombra en `src/facturas/lector_ia/orquestador_staging.py`, solo a mano,
+sin producción y con staging local; reglas en REGLAS_CRITICAS y diferencias con este diseño en ESTADO_ACTUAL.
 
 Evidencias, fuera del repositorio: `C:\ControlFarmacias\estrategia_facturas\generico\`, con `INFORME_MEDICION.md`,
 `validacion_v2.json`, `banco_alliance_179.json`, los scripts y `SHA256SUMS.txt`.

@@ -1,0 +1,557 @@
+"""Orquestador del lector generico con IA, EN SOMBRA (orden de Pio del 2026-12-04; diseno en
+``pruebas/auditoria_generico/DISENO.md`` §4 y §5).
+
+Que hace, en una pasada lanzada A MANO (sin tarea programada y sin conectar a la noche):
+1. puertas, todas con fallo cerrado: ninguna credencial de API en el entorno (``claude -p`` usa la sesion del plan de
+   Pio, nunca una API), franja de 08:00 a 19:30 (Europe/Madrid) y un solo orquestador a la vez (bloqueo exclusivo);
+2. selector: los PDF de PIO del Drive (mismo recorrido que la importacion: desde 2026-04-01, sin RITA ni las
+   subcarpetas excluidas) que aun no estan en el staging y que ningun lector registrado reconoce (tambien los de
+   sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA;
+3. lectura: las paginas se renderizan a PNG en un directorio temporal del documento y ``claude -p`` las lee con la
+   herramienta Read y nada mas (prompt v2 versionado: solo transcribe). El directorio se borra al terminar el documento;
+4. validacion: ``validadores_ia`` (puros) con la capa de texto del PDF; cada factura sale ``AUTO_OK`` o ``REVISION``
+   con sus causas. Ningun resultado tiene autoridad: la promocion automatica NO esta aprobada;
+5. salida, solo en la carpeta de staging (fuera del repositorio): una lectura saneada por documento, el indice, el
+   informe de la pasada, el Excel para Pio y SHA256SUMS.txt.
+
+Lo que NO hace: no lee ni escribe Supabase ni Farmatic, no cambia el estado de ningun documento, no persiste
+facturas y no la llama la noche. Atomicidad por documento: una lectura que no cumple el esquema, que falla o que agota
+el tiempo se descarta entera y el documento queda ``PENDIENTE``; si ``claude -p`` avisa de limite del plan, el
+documento queda ``LIMITE_PLAN`` y la pasada termina sin reintentar.
+
+Datos de personas: el NIF del destinatario no se guarda (solo su clasificacion: PIO / OTRA_FARMACIA / OTRO /
+AUSENTE); un emisor persona fisica se guarda como ``PERSONA_FISICA``; de las dudas de lectura solo se guarda el campo y
+de las notas solo cuantas hay. Las imagenes no salen del directorio temporal.
+
+Uso (a mano, por Pio): ``.venv\\Scripts\\python.exe -B -m src.facturas.lector_ia.orquestador_staging
+[--salida C:\\ControlFarmacias\\estrategia_facturas\\ia] [--max-pdf 20] [--max-paginas 120] [--solo-seleccion]``
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from src.facturas.certificacion import validadores_ia as v
+
+VERSION = "0.1.0"
+PROMPT_RUTA = Path(__file__).with_name("prompt_v2.txt")
+PROMPT_VERSION = "v2-2026-12-04"
+SALIDA_POR_DEFECTO = Path(r"C:\ControlFarmacias\estrategia_facturas\ia")
+MAX_PDF = 20
+MAX_PAGINAS = 120
+TIMEOUT_SEGUNDOS = 900
+HORA_INICIO = dt.time(8, 0)
+HORA_FIN = dt.time(19, 30)
+ZONA = "Europe/Madrid"
+ESCALA_RENDER = 2.0  # ~144 ppp
+
+# Credenciales que harian que ``claude -p`` usara una API en lugar del plan: con cualquiera, la pasada aborta.
+VARIABLES_API = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+                 "CLAUDE_CODE_USE_FOUNDRY", "AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_BEDROCK_BASE_URL",
+                 "ANTHROPIC_VERTEX_PROJECT_ID")
+# Entorno del proceso hijo: solo lo imprescindible para que el CLI encuentre su sesion. Nada del .env del repositorio.
+VARIABLES_HEREDADAS = ("PATH", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "USERPROFILE", "HOMEDRIVE",
+                       "HOMEPATH", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "USERNAME", "USERDOMAIN",
+                       "PROGRAMDATA", "ProgramFiles", "ProgramFiles(x86)", "LANG")
+LIMITE_RE = re.compile(r"(?i)usage limit|rate.?limit|limit (reached|exceeded)|l[ií]mite|quota|out of (extra )?usage|"
+                       r"credit balance|too many requests|\b429\b|overloaded")
+CLAVES_TRAMO = ("base", "pct_iva", "cuota_iva", "pct_re", "cuota_re")
+CAMPOS_FACTURA = ("numero", "fecha", "total_factura", "tramos", "vencimientos", "dudas_lectura", "notas")
+
+ESTADOS_FINALES = ("LEIDO", "CON_LECTOR", "PDF_ILEGIBLE", "SUPERA_LIMITE_PAGINAS")
+
+
+class PuertaCerrada(RuntimeError):
+    """Una puerta de la pasada falla: no se lee nada."""
+
+
+# --------------------------------------------------------------------------------------------------------- puertas
+
+
+def puerta_sin_api(entorno: dict[str, str]) -> None:
+    presentes = sorted(k for k in VARIABLES_API if (entorno.get(k) or "").strip())
+    if presentes:
+        raise PuertaCerrada(f"CREDENCIAL_API_EN_ENTORNO:{','.join(presentes)}")
+
+
+def puerta_horaria(ahora: dt.datetime) -> None:
+    if ahora.tzinfo is None:
+        raise PuertaCerrada("HORA_SIN_ZONA")
+    if not HORA_INICIO <= ahora.timetz().replace(tzinfo=None) < HORA_FIN:
+        raise PuertaCerrada(f"FUERA_DE_HORARIO:{ahora.strftime('%H:%M')}")
+
+
+def ahora_madrid() -> dt.datetime:
+    from zoneinfo import ZoneInfo
+
+    return dt.datetime.now(ZoneInfo(ZONA))
+
+
+@contextlib.contextmanager
+def bloqueo_exclusivo(salida: Path):
+    ruta = salida / ".bloqueo_orquestador_ia"
+    try:
+        fd = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise PuertaCerrada("PASADA_EN_CURSO_O_BLOQUEO_HUERFANO") from None
+    try:
+        os.write(fd, f"{os.getpid()} {dt.datetime.now().isoformat()}".encode())
+        os.close(fd)
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            ruta.unlink()
+
+
+def entorno_hijo(entorno: dict[str, str]) -> dict[str, str]:
+    return {k: entorno[k] for k in VARIABLES_HEREDADAS if k in entorno}
+
+
+# ---------------------------------------------------------------------------------------------- dependencias reales
+
+
+def listar_pdfs_drive() -> tuple[Path, list[Path]]:
+    """(raiz FACTURES PIO, PDF de PIO): el mismo recorrido que la importacion de Drive (corte, RITA, exclusiones),
+    del mes mas reciente al mas antiguo (lo nuevo primero; el historico, en pasadas posteriores).
+
+    Usa ``src/facturas/importar_facturas_drive.py`` solo para el recorrido de carpetas: ``RUTA_FACTURAS``,
+    ``obtener_facturas_pdf`` y ``obtener_fecha_carpeta_mes``, que leen el sistema de ficheros. No llama a nada que
+    conecte con Supabase ni toque su indice SQLite. Al importarse, ese modulo carga el ``.env`` en el entorno de este
+    proceso; por eso el hijo de ``claude -p`` recibe solo ``VARIABLES_HEREDADAS``."""
+    from src.facturas import importar_facturas_drive as imp
+
+    raiz = imp.RUTA_FACTURAS
+
+    def clave(ruta: Path):
+        partes = ruta.relative_to(raiz).parts
+        mes = imp.obtener_fecha_carpeta_mes(partes[0]) or dt.date.min
+        return mes, tuple(p.upper() for p in partes[1:])
+
+    return raiz, sorted(imp.obtener_facturas_pdf(), key=clave, reverse=True)
+
+
+def cargar_documento(ruta: Path):
+    """El documento con su capa de texto. Si el backend del motor no lo admite (p. ej. «Texto y cajas de caracteres
+    no estan alineados»), ningun lector lo puede leer: se carga solo el texto por pagina y se marca ``minimo``."""
+    from src.facturas.motor_local.backend.pdfium import BackendPdfium
+
+    try:
+        return BackendPdfium().cargar_pdf(ruta)
+    except ValueError:
+        import pypdfium2 as pdfium
+        from types import SimpleNamespace
+
+        documento = pdfium.PdfDocument(str(ruta))
+        try:
+            paginas = []
+            for i in range(len(documento)):
+                pagina = documento[i]
+                texto_pagina = pagina.get_textpage()
+                try:
+                    paginas.append(SimpleNamespace(numero=i + 1, texto=texto_pagina.get_text_range()))
+                finally:
+                    texto_pagina.close()
+                    pagina.close()
+        finally:
+            documento.close()
+        return SimpleNamespace(ruta=str(ruta), paginas=paginas, minimo=True)
+
+
+def lector_registrado(documento) -> str | None:
+    if getattr(documento, "minimo", False):
+        return None  # el motor no lo carga: ningun lector lo reconoce
+    from src.facturas.certificacion.emisor_por_lector import lector_que_reconoce
+
+    r = lector_que_reconoce(documento)
+    return r[0] if r else None
+
+
+def renderizar_paginas(ruta: Path, destino: Path) -> int:
+    import pypdfium2 as pdfium
+
+    documento = pdfium.PdfDocument(str(ruta))
+    try:
+        for i in range(len(documento)):
+            pagina = documento[i]
+            try:
+                bitmap = pagina.render(scale=ESCALA_RENDER)
+                try:
+                    bitmap.to_pil().save(destino / f"pagina_{i + 1:03d}.png")
+                finally:
+                    bitmap.close()
+            finally:
+                pagina.close()
+        return len(documento)
+    finally:
+        documento.close()
+
+
+def ejecutar_claude(directorio: Path, prompt: str, entorno: dict[str, str], timeout: int) -> dict:
+    """Una llamada a ``claude -p`` para un documento: solo la herramienta Read, sobre su directorio temporal."""
+    ejecutable = shutil.which("claude", path=entorno.get("PATH"))
+    if not ejecutable:
+        return {"estado": "ERROR_CLAUDE", "detalle": "CLAUDE_NO_ENCONTRADO"}
+    # Sin ``--allowedTools``: con ``dontAsk`` solo se permite lo que no pide permiso, es decir, leer dentro del
+    # directorio de trabajo (el temporal). Una lectura fuera de el pediria permiso y queda denegada.
+    orden = [ejecutable, "-p", "--output-format", "json", "--tools", "Read", "--permission-mode", "dontAsk",
+             "--add-dir", str(directorio), "--strict-mcp-config", "--no-session-persistence"]
+    try:
+        r = subprocess.run(orden, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+                           cwd=directorio, env=entorno, check=False)
+    except subprocess.TimeoutExpired:
+        return {"estado": "ERROR_CLAUDE", "detalle": "TIEMPO_AGOTADO"}
+    return {"estado": "RESPUESTA", "codigo": r.returncode, "stdout": r.stdout, "stderr": r.stderr[-2000:]}
+
+
+@dataclass
+class Dependencias:
+    listar_pdfs: Callable[[], tuple[Path, list[Path]]] = listar_pdfs_drive
+    cargar_documento: Callable[[Path], Any] = cargar_documento
+    lector_registrado: Callable[[Any], str | None] = lector_registrado
+    renderizar: Callable[[Path, Path], int] = renderizar_paginas
+    claude: Callable[[Path, str, dict, int], dict] = ejecutar_claude
+    ahora: Callable[[], dt.datetime] = ahora_madrid
+    entorno: dict[str, str] = field(default_factory=lambda: dict(os.environ))
+    directorio_temporal: Callable[[], Path] = lambda: Path(tempfile.mkdtemp(prefix="cf_ia_"))
+
+
+# ------------------------------------------------------------------------------------------- respuesta de la IA
+
+
+def interpretar_respuesta(respuesta: dict) -> tuple[str, Any, dict]:
+    """(estado, lectura o detalle, uso). Estados: OK, LIMITE_PLAN, ERROR_CLAUDE, ESQUEMA_INVALIDO."""
+    if respuesta.get("estado") != "RESPUESTA":
+        return "ERROR_CLAUDE", respuesta.get("detalle", "SIN_RESPUESTA"), {}
+    bruto = respuesta.get("stdout") or ""
+    try:
+        sobre = json.loads(bruto)
+    except json.JSONDecodeError:
+        sobre = None
+    texto_error = f"{bruto[-2000:]} {respuesta.get('stderr') or ''}"
+    if not isinstance(sobre, dict):
+        estado = "LIMITE_PLAN" if LIMITE_RE.search(texto_error) else "ERROR_CLAUDE"
+        return estado, f"SALIDA_NO_JSON:codigo={respuesta.get('codigo')}", {}
+    uso = {"usage": sobre.get("usage"), "modelos": sorted((sobre.get("modelUsage") or {}).keys()),
+           "duracion_ms": sobre.get("duration_ms"), "turnos": sobre.get("num_turns")}
+    resultado = sobre.get("result")
+    if sobre.get("is_error") or respuesta.get("codigo") or sobre.get("subtype") not in (None, "success"):
+        estado = "LIMITE_PLAN" if LIMITE_RE.search(f"{resultado} {texto_error}") else "ERROR_CLAUDE"
+        return estado, f"ERROR:{sobre.get('subtype')}:codigo={respuesta.get('codigo')}", uso
+    lectura = extraer_json(resultado if isinstance(resultado, str) else "")
+    motivo = motivo_esquema_invalido(lectura)
+    if motivo:
+        return "ESQUEMA_INVALIDO", motivo, uso
+    return "OK", lectura, uso
+
+
+def extraer_json(texto: str) -> Any:
+    """El objeto JSON de la respuesta (admite el bloque entre ```json y ```). Sin JSON valido: None."""
+    t = texto.strip()
+    m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", t, flags=re.S)
+    if m:
+        t = m.group(1)
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        return None
+
+
+def motivo_esquema_invalido(lectura: Any) -> str | None:
+    if not isinstance(lectura, dict) or not isinstance(lectura.get("facturas"), list):
+        return "SIN_OBJETO_FACTURAS"
+    if not lectura["facturas"]:
+        return "SIN_FACTURAS"
+    for i, f in enumerate(lectura["facturas"]):
+        if not isinstance(f, dict):
+            return f"FACTURA_{i}_NO_ES_OBJETO"
+        faltan = [k for k in CAMPOS_FACTURA if k not in f]
+        if faltan:
+            return f"FACTURA_{i}_SIN_{'_'.join(faltan).upper()}"
+        if not all(isinstance(f[k], list) for k in ("tramos", "vencimientos")):
+            return f"FACTURA_{i}_LISTAS_INVALIDAS"
+    return None
+
+
+# ------------------------------------------------------------------------------------------- saneado y validacion
+
+
+def sanear_factura(f: dict) -> dict:
+    """Factura sin datos de personas: sin NIF del destinatario, emisor persona fisica anonimizado, dudas por campo."""
+    g = {k: f.get(k) for k in ("emisor_nombre", "emisor_cif", "numero", "fecha", "tipo_documento_literal",
+                               "total_factura", "total_a_pagar", "retencion_capital_social", "paginas")}
+    # Lista blanca tambien dentro de tramos y vencimientos: ninguna clave extra que traiga la IA llega al staging.
+    g["tramos"] = [{k: t.get(k) for k in CLAVES_TRAMO} for t in f.get("tramos") or [] if isinstance(t, dict)]
+    g["vencimientos"] = [{k: x.get(k) for k in ("fecha", "importe")} for x in f.get("vencimientos") or []
+                         if isinstance(x, dict)]
+    g["destinatario_clasificacion"] = v.clasificar_destinatario(f.get("destinatario_nif"))
+    cif = v.compacto(f.get("emisor_cif"))
+    cif = cif[2:] if cif.startswith("ES") and len(cif) == 11 else cif
+    if cif and v.nif_persona_valido(cif):
+        g["emisor_cif"] = g["emisor_nombre"] = "PERSONA_FISICA"
+    dudas, notas = v.dudas_y_notas(f)
+    g["dudas_lectura_campos"] = sorted({re.split(r"[\s:/(]", d.strip(), maxsplit=1)[0][:30] for d in dudas if d.strip()})
+    g["notas_n"] = len(notas)
+    return g
+
+
+def validar_y_sanear(lectura: dict, texto: str) -> list[dict]:
+    facturas = lectura["facturas"]
+    validaciones = v.validar_documento(facturas, texto)
+    return [sanear_factura(f) | {"validacion": val} for f, val in zip(facturas, validaciones)]
+
+
+# ------------------------------------------------------------------------------------------------- staging
+
+
+def _escribir_json(ruta: Path, datos: Any) -> None:
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(ruta.suffix + ".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def leer_indice(salida: Path) -> dict:
+    ruta = salida / "indice.json"
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
+
+
+def _sha256(ruta: Path) -> str:
+    return hashlib.sha256(ruta.read_bytes()).hexdigest()
+
+
+def _relativa(ruta: Path, raiz: Path) -> str:
+    try:
+        return str(ruta.relative_to(raiz))
+    except ValueError:
+        return ruta.name
+
+
+def leer_documento(ruta: Path, salida: Path, prompt: str, dep: Dependencias, timeout: int) -> dict:
+    """Lee un documento con la IA. El directorio temporal (con las imagenes) esta fuera de C:\\ControlFarmacias (para
+    que la sesion de ``claude -p`` no cargue ningun CLAUDE.md del proyecto) y se borra siempre. Un fallo al renderizar
+    o al llamar a la IA deja el documento PENDIENTE, sin tumbar la pasada."""
+    tmp = dep.directorio_temporal()
+    try:
+        try:
+            dep.renderizar(ruta, tmp)
+            estado, lectura, uso = interpretar_respuesta(
+                dep.claude(tmp, prompt, entorno_hijo(dep.entorno), timeout))
+        except Exception as e:  # noqa: BLE001 - atomicidad por documento: se descarta entero
+            estado, lectura, uso = "ERROR_CLAUDE", f"EXCEPCION:{type(e).__name__}", {}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return {"estado": estado, "lectura": lectura if estado == "OK" else None,
+            "detalle": None if estado == "OK" else lectura, "uso": uso}
+
+
+def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_PDF,
+           max_paginas: int = MAX_PAGINAS, timeout: int = TIMEOUT_SEGUNDOS, solo_seleccion: bool = False) -> dict:
+    """Una pasada completa. Devuelve el informe (tambien escrito en ``salida/pasadas``)."""
+    dep = dep or Dependencias()
+    inicio = dep.ahora()
+    informe: dict[str, Any] = {"version": VERSION, "prompt": PROMPT_VERSION, "validadores": v.VERSION,
+                               "inicio": inicio.isoformat(), "solo_seleccion": solo_seleccion, "puerta": None,
+                               "documentos": [], "resultado": None}
+    try:
+        puerta_sin_api(dep.entorno)
+        puerta_horaria(inicio)
+    except PuertaCerrada as e:
+        informe |= {"puerta": str(e), "resultado": "PUERTA_CERRADA"}
+        return informe
+    salida.mkdir(parents=True, exist_ok=True)
+    try:
+        with bloqueo_exclusivo(salida):
+            _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
+    except PuertaCerrada as e:
+        informe |= {"puerta": str(e), "resultado": "PUERTA_CERRADA"}
+        return informe
+    informe["fin"] = dep.ahora().isoformat()
+    if not solo_seleccion:
+        _escribir_json(salida / "pasadas" / f"pasada_{inicio.strftime('%Y%m%dT%H%M%S')}.json", informe)
+        escribir_excel(salida)
+        escribir_sumas(salida)
+    return informe
+
+
+def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion) -> None:
+    prompt = PROMPT_RUTA.read_text(encoding="utf-8")
+    indice = leer_indice(salida)
+    raiz, pdfs = dep.listar_pdfs()
+    leidos = paginas = 0
+    informe["resultado"] = "PASADA_OK"
+    for ruta in pdfs:
+        sha = _sha256(ruta)
+        if indice.get(sha, {}).get("estado") in ESTADOS_FINALES:
+            continue
+        entrada = {"ruta": _relativa(ruta, raiz), "sha12": sha[:12]}
+        try:
+            documento = dep.cargar_documento(ruta)
+        except Exception as e:  # noqa: BLE001 - un PDF que no carga no se lee; queda anotado
+            entrada |= {"estado": "PDF_ILEGIBLE", "detalle": type(e).__name__}
+            _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
+            continue
+        lector = dep.lector_registrado(documento)
+        if lector:
+            entrada |= {"estado": "CON_LECTOR", "lector": lector}
+            _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
+            continue
+        n_paginas = len(documento.paginas)
+        entrada["paginas"] = n_paginas
+        if n_paginas > max_paginas:
+            entrada |= {"estado": "SUPERA_LIMITE_PAGINAS"}
+            _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
+            continue
+        if leidos >= max_pdf or paginas + n_paginas > max_paginas:
+            informe["resultado"] = "FIN_LIMITE_PASADA"
+            break
+        if solo_seleccion:
+            entrada["estado"] = "SELECCIONADO"
+            informe["documentos"].append(entrada)
+            leidos += 1
+            paginas += n_paginas
+            continue
+        texto = "\n".join(p.texto for p in documento.paginas)
+        r = leer_documento(ruta, salida, prompt, dep, timeout)
+        leidos += 1
+        paginas += n_paginas
+        entrada |= {"leido_at": dep.ahora().isoformat(), "uso": r["uso"]}
+        if r["estado"] == "OK":
+            facturas = validar_y_sanear(r["lectura"], texto)
+            entrada |= {"estado": "LEIDO", "facturas": len(facturas),
+                        "resultados": dict(Counter(f["validacion"]["resultado"] for f in facturas))}
+            _escribir_json(salida / "lecturas" / f"{sha}.json", {
+                "sha256": sha, "ruta": entrada["ruta"], "paginas": n_paginas, "leido_at": entrada["leido_at"],
+                "orquestador": VERSION, "prompt": PROMPT_VERSION, "validadores": v.VERSION, "uso": r["uso"],
+                "procedencia": f"IA_STAGING:{PROMPT_VERSION}", "autoridad": False, "facturas": facturas})
+        else:
+            entrada |= {"estado": "LIMITE_PLAN" if r["estado"] == "LIMITE_PLAN" else "PENDIENTE",
+                        "motivo": r["estado"], "detalle": r["detalle"]}
+        _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
+        if r["estado"] == "LIMITE_PLAN":
+            informe["resultado"] = "LIMITE_PLAN"
+            break
+
+
+def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
+    informe["documentos"].append(entrada)
+    if solo_seleccion:
+        return
+    indice[sha] = {k: entrada.get(k) for k in ("ruta", "estado", "lector", "paginas", "motivo", "leido_at")}
+    indice[sha]["actualizado"] = dt.datetime.now().isoformat(timespec="seconds")
+    _escribir_json(salida / "indice.json", indice)
+
+
+# ------------------------------------------------------------------------------------------------ Excel para Pio
+
+
+COLUMNAS_FACTURAS = ("Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
+                     "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Dudas (campos)", "Notas",
+                     "Leído", "Prompt", "Validadores")
+
+
+def filas_excel(salida: Path) -> list[tuple]:
+    filas = []
+    for ruta in sorted((salida / "lecturas").glob("*.json")):
+        d = json.loads(ruta.read_text(encoding="utf-8"))
+        for f in d["facturas"]:
+            val = f["validacion"]
+            filas.append((val["resultado"], "; ".join(val["causas"]), d["ruta"], d["sha256"][:12], f.get("numero"),
+                          f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
+                          f.get("destinatario_clasificacion"), f.get("tipo_documento_literal"), f.get("total_factura"),
+                          f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
+                          ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
+                          d["prompt"], d["validadores"]))
+    return sorted(filas, key=lambda x: (x[0] != "REVISION", x[2], str(x[4])))
+
+
+def escribir_excel(salida: Path) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    filas = filas_excel(salida)
+    indice = leer_indice(salida)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Facturas"
+    ws.append(COLUMNAS_FACTURAS)
+    for fila in filas:
+        ws.append(fila)
+    rojo, verde = PatternFill("solid", fgColor="F8D7DA"), PatternFill("solid", fgColor="D4EDDA")
+    for celda in ws[1]:
+        celda.font = Font(bold=True)
+    for fila in ws.iter_rows(min_row=2):
+        fila[0].fill = verde if fila[0].value == "AUTO_OK" else rojo
+    ws.freeze_panes = "A2"
+    docs = wb.create_sheet("Documentos")
+    docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado"))
+    for sha, e in sorted(indice.items(), key=lambda x: (x[1].get("estado") or "", x[1].get("ruta") or "")):
+        docs.append((e.get("estado"), e.get("ruta"), sha[:12], e.get("paginas"), e.get("lector"), e.get("motivo"),
+                     e.get("leido_at"), e.get("actualizado")))
+    resumen = wb.create_sheet("Resumen", 0)
+    resumen.append(("Lector genérico con IA, EN SOMBRA: sin autoridad. Nada de esto está en producción.",))
+    resumen.append(("AUTO_OK = todos los validadores en OK. REVISION = alguno falla (columna Causas).",))
+    resumen.append(())
+    resumen.append(("Facturas", "Total"))
+    for k, n in sorted(Counter(f[0] for f in filas).items()):
+        resumen.append((k, n))
+    resumen.append(())
+    resumen.append(("Documentos", "Total"))
+    for k, n in sorted(Counter(e.get("estado") for e in indice.values()).items()):
+        resumen.append((k, n))
+    resumen.append(())
+    resumen.append(("Causas de REVISION", "Facturas"))
+    for k, n in Counter(c.strip() for f in filas if f[0] == "REVISION" for c in f[1].split(";")).most_common():
+        resumen.append((k, n))
+    ruta = salida / "revision_ia.xlsx"
+    tmp = salida / "revision_ia.xlsx.tmp"
+    wb.save(tmp)
+    os.replace(tmp, ruta)
+    return ruta
+
+
+def escribir_sumas(salida: Path) -> None:
+    ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", *sorted((salida / "lecturas").glob(
+        "*.json")), *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
+    (salida / "SHA256SUMS.txt").write_text(
+        "".join(f"{_sha256(p)} *{p.relative_to(salida).as_posix()}\n" for p in ficheros), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------------------------------------- main
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Lector generico con IA en sombra (a mano; sin produccion).")
+    p.add_argument("--salida", type=Path, default=SALIDA_POR_DEFECTO)
+    p.add_argument("--max-pdf", type=int, default=MAX_PDF)
+    p.add_argument("--max-paginas", type=int, default=MAX_PAGINAS)
+    p.add_argument("--timeout", type=int, default=TIMEOUT_SEGUNDOS)
+    p.add_argument("--solo-seleccion", action="store_true", help="lista los PDF que leeria, sin llamar a la IA")
+    a = p.parse_args(argv)
+    if not (0 < a.max_pdf <= MAX_PDF and 0 < a.max_paginas <= MAX_PAGINAS and 0 < a.timeout <= TIMEOUT_SEGUNDOS):
+        p.error(f"limites: como mucho {MAX_PDF} PDF y {MAX_PAGINAS} paginas por pasada y {TIMEOUT_SEGUNDOS} s por PDF")
+    salida = a.salida.resolve()
+    if salida != SALIDA_POR_DEFECTO and SALIDA_POR_DEFECTO not in salida.parents:
+        p.error(f"--salida tiene que estar dentro de {SALIDA_POR_DEFECTO}")
+    informe = pasada(salida, max_pdf=a.max_pdf, max_paginas=a.max_paginas, timeout=a.timeout,
+                     solo_seleccion=a.solo_seleccion)
+    resumen = {"resultado": informe["resultado"], "puerta": informe["puerta"],
+               "estados": dict(Counter(d["estado"] for d in informe["documentos"]))}
+    print(json.dumps(resumen, ensure_ascii=False))
+    return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
