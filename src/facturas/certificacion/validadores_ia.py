@@ -29,11 +29,29 @@ Validadores (por factura), con sus decisiones de Pio:
   otra factura que no sea una CF de Fedefarma falla cerrado;
 - TEXTO: si se pasa la capa de texto del PDF, el numero y la fecha aparecen en ella; sin texto, ``NO_APLICA``;
 - DUDAS_LECTURA: ``dudas_lectura`` bloquean; ``notas`` no bloquean (solo se cuentan).
-AUTO_OK = todos OK (``OK_R14``, ``OK_VENCIMIENTO_COMUN`` y ``NO_APLICA`` cuentan como OK). Si no, REVISION con sus causas.
+AUTO_OK = todos OK (``OK_R14``, ``OK_VENCIMIENTO_COMUN``, ``OK_PLAZO``, ``OK_DECLARADO_PIO`` y ``NO_APLICA`` cuentan
+como OK). Si no, REVISION con sus causas.
+
+2.2.0 (ORDEN DE PIO, 2026-12-07), solo para una factura SIN vencimientos impresos y solo si la lectura trae
+``condiciones_pago`` (prompt v3: la IA copia lo que la factura imprime sobre el pago y no calcula nada). Sin ese campo
+(lecturas anteriores, banco) no se sabe si la factura imprime un plazo: sigue ``AUSENTES``. Lo calcula este modulo:
+- ``DERIVADO:PLAZO``: un unico plazo en dias impreso («60 dias», «30 d.f.f.», «a 30 dies data factura») y ninguna otra
+  cifra: vencimiento = fecha de factura + N dias naturales, importe = total (fuera de los cuadres, como R14);
+- REVISION: «contado» (decision de Pio), varios plazos o cualquier otra cifra, fin de mes, dias de pago fijos, dias
+  habiles, plazo contado desde otra fecha (recepcion, entrega, albaran), pronto pago, una fecha dentro de las
+  condiciones, y una forma de pago sin fecha ni plazo (domiciliacion, recibo, transferencia: el agua, que resolvera la
+  Norma 43) de un proveedor que no esta en la tabla de Pio. Nunca del nombre del archivo ni de otra factura;
+- ``DECLARADO:PIO`` (procedencia propia, distinta de lo impreso): si la factura no trae fecha ni plazo, las
+  condiciones de pago que declara Pio, en una tabla cerrada por CIF del emisor, ampliable solo con su OK
+  (``CONDICIONES_PAGO_PIO``). En un PAGO, la fecha mas temprana del rango; en un COBRO, la mas tardia. El rango es el
+  margen del aviso.
 """
 from __future__ import annotations
 
+import calendar
+import datetime as dt
 import re
+import unicodedata
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -41,7 +59,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -50,7 +68,7 @@ RE_DE_IVA = {Decimal("21"): Decimal("5.2"), Decimal("10"): Decimal("1.4"), Decim
 TOPE_TOLERANCIA_SUMA = Decimal("0.50")
 CIF_FEDEFARMA = "F08173395"
 PCT_RETENCION_CF = Decimal("19")
-RESULTADOS_OK = ("OK", "OK_R14", "OK_VENCIMIENTO_COMUN", "NO_APLICA")
+RESULTADOS_OK = ("OK", "OK_R14", "OK_VENCIMIENTO_COMUN", "OK_PLAZO", "OK_DECLARADO_PIO", "NO_APLICA")
 # Esquema antiguo (una sola lista «dudas»): bloquea solo lo que dice que el dato no se lee con seguridad.
 DUDA_LECTURA_RE = re.compile(r"(?i)borros|no (es )?segur|lectura no segura|podr[ií]a ser|ilegible|tenue|desva[ií]d|cortad|"
                              r"no se lee|dif[ií]cil de leer|dudos|no queda claro|sin poder atribuir|casi invisible")
@@ -248,16 +266,158 @@ def validar_suma_tramos(suma: Decimal, n_tramos: int, total: Decimal | None, ret
     return "OK" if abs(suma + retencion - total) <= tol else "DESCUADRE"
 
 
+# ------------------------------------------------- 2.2.0: plazo impreso y condiciones declaradas por Pio (2026-12-07)
+
+PLAZO_MAX_DIAS = 365
+# Lo que no es un plazo unico en dias desde la fecha de factura: REVISION (decisiones de Pio del 2026-12-07).
+CONTADO_RE = re.compile(r"\b(contado|comptat|cash|a la vista)\b")
+PLAZO_AMBIGUO_RE = re.compile(
+    r"\bfin(al)?\s+de(l)?\s+mes|\bfi\s+de\s+mes|\bf\.\s?m\b|dias?\s+de\s+pago|dies\s+de\s+pagament|habil|laborable|"
+    r"feiner|recepci|entrega|albar|pronto\s+pago|prompte\s+pagament|descuento|descompte|%|\bmes(es)?\b|\bmesos?\b|"
+    r"\bmonths?\b|semana|setmana|\bdia\b")  # «dia» en singular: dia de pago fijo
+PLAZO_RE = re.compile(r"(?<![\d/.,])(\d{1,3})\s*(?:dias|dies|days|jours|d\.\s?f\.\s?f\.?|dff|d\.|d\b)")
+CIFRA_RE = re.compile(r"\d+")
+DIAS_SIN_CIFRA_RE = re.compile(r"\b(dias|dies|days|jours|dff)\b|d\.\s?f\.\s?f|plazo|termini")
+# Numero de cuenta o IBAN: no es un plazo; se quita antes de contar cifras (y el orquestador lo enmascara al guardar).
+# Una cuenta sin IBAN tiene 20 cifras (CCC): se exigen 16 o mas, con un separador como mucho entre cifras, para que
+# una lista de plazos («30 60 90 120 a 60 dias») nunca se tome por una cuenta y deje un plazo unico.
+CUENTA_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]{4}){2,7}\b|\d(?:[\s-]?\d){15,}")
+# Tabla cerrada de Pio (ORDEN DE PIO, 2026-12-07), por CIF del emisor; ampliable solo con su OK:
+# - GUIMERA (Farmacia Guimera C.B.; formulas magistrales, compra y no traspaso): PAGO entre el 25 y el 30 del mes
+#   siguiente;
+# - B17733601 es a la vez Ecoceutics y Hygie31 (maestro de emisores): una «Devolucio» es una devolucion de Ecoceutics,
+#   COBRO a favor de PIO aunque el total salga en positivo, que llega a los 10-15 dias; cualquier otro documento de
+#   ese CIF son puntos de Hygie31 canjeados en euros, abono o cargo segun el documento (si no esta claro, REVISION),
+#   entre el 15 y el 30 del mes siguiente.
+CONDICIONES_PAGO_PIO = {"E12943437": "GUIMERA", "B17733601": "HYGIE31_ECOCEUTICS"}
+PROCEDENCIA_PLAZO = "DERIVADO:PLAZO"
+PROCEDENCIA_PIO = "DECLARADO:PIO"
+
+
+def _normalizado(s: Any) -> str:
+    t = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def leer_condiciones_pago(texto: Any) -> tuple[str, int | None]:
+    """Clase de lo que la factura imprime sobre el pago: (VACIA | CONTADO | CON_FECHA | AMBIGUO | PLAZO |
+    SIN_FECHA_NI_PLAZO, dias del plazo). PLAZO solo con un unico plazo en dias y ninguna otra cifra (sin contar un
+    numero de cuenta)."""
+    t = _normalizado(CUENTA_RE.sub(" ", str(texto or "")))
+    if not t:
+        return "VACIA", None
+    if CONTADO_RE.search(t):
+        return "CONTADO", None
+    if _fecha_iso(t):  # solo una fecha valida («30/60/90» no lo es: es AMBIGUO)
+        return "CON_FECHA", None
+    apariciones = CIFRA_RE.findall(t)
+    if len(apariciones) > 1:  # «a 30 dias, vencimiento dia 30»: una cifra repetida tampoco es un plazo unico
+        return "AMBIGUO", None
+    cifras = {int(x) for x in apariciones}
+    if PLAZO_AMBIGUO_RE.search(t):
+        return "AMBIGUO", None
+    if not cifras:
+        # «dias» sin cifra (p. ej. una lista larga de plazos tomada por una cuenta): nunca es «sin plazo».
+        return ("AMBIGUO" if DIAS_SIN_CIFRA_RE.search(t) else "SIN_FECHA_NI_PLAZO"), None
+    plazos = {int(x) for x in PLAZO_RE.findall(t)}
+    if len(cifras) == 1 and plazos == cifras and 1 <= next(iter(cifras)) <= PLAZO_MAX_DIAS:
+        return "PLAZO", next(iter(cifras))
+    return "AMBIGUO", None
+
+
+def sentido_por_documento(f: dict) -> str | None:
+    """PAGO o COBRO segun el documento (tipo literal y signo del total); si no esta claro, None (REVISION)."""
+    total = num(f.get("total_factura"))
+    lit = _normalizado(f.get("tipo_documento_literal"))
+    abono = re.search(r"abon|devoluci|credit|rectific", lit) is not None
+    cargo = re.search(r"factura|carrec|cargo", lit) is not None
+    if total is None or total == 0 or abono == cargo and lit:
+        return None
+    if abono:
+        return "COBRO"
+    if cargo:
+        return "PAGO" if total > 0 else None
+    return "COBRO" if total < 0 else None  # sin literal: solo un total negativo es claro
+
+
+def _fecha_iso(s: Any) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(fecha(s) or "")
+    except ValueError:
+        return None
+
+
+def _dia_del_mes_siguiente(d: dt.date, dia: int) -> dt.date:
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return dt.date(y, m, min(dia, calendar.monthrange(y, m)[1]))
+
+
+def _vencimiento(fecha_v: dt.date, total: Decimal, sentido: str, procedencia: str, evidencia: str,
+                 desde: dt.date, hasta: dt.date) -> dict:
+    return {"fecha": fecha_v.isoformat(), "importe": str(abs(total)), "sentido": sentido, "procedencia": procedencia,
+            "evidencia": evidencia, "margen": {"desde": desde.isoformat(), "hasta": hasta.isoformat()}}
+
+
+def _condicion_declarada(regla: str, f: dict, fecha_f: dt.date, total: Decimal) -> tuple[str, dict | None]:
+    """La condicion de la tabla de Pio. PAGO: la fecha mas temprana del rango; COBRO: la mas tardia."""
+    if regla == "HYGIE31_ECOCEUTICS" and _normalizado(f.get("tipo_documento_literal")).startswith("devoluci"):
+        regla, sentido = "ECOCEUTICS_DEVOLUCION", "COBRO"  # COBRO aunque el total salga en positivo
+        desde, hasta = fecha_f + dt.timedelta(days=10), fecha_f + dt.timedelta(days=15)
+    else:
+        sentido = sentido_por_documento(f)
+        if sentido is None or (regla == "GUIMERA" and sentido != "PAGO"):
+            return "SENTIDO_NO_CLARO", None
+        if regla == "GUIMERA":
+            desde, hasta = _dia_del_mes_siguiente(fecha_f, 25), _dia_del_mes_siguiente(fecha_f, 30)
+        else:
+            regla = "HYGIE31_PUNTOS"
+            desde, hasta = _dia_del_mes_siguiente(fecha_f, 15), _dia_del_mes_siguiente(fecha_f, 30)
+    fecha_v = desde if sentido == "PAGO" else hasta
+    return "OK_DECLARADO_PIO", _vencimiento(fecha_v, total, sentido, PROCEDENCIA_PIO, f"TABLA_PIO:{regla}", desde, hasta)
+
+
+def derivar_vencimiento(f: dict) -> tuple[str, dict | None]:
+    """Factura sin vencimientos impresos: (resultado de VENCIMIENTOS, vencimiento derivado o None).
+
+    Sin ``condiciones_pago`` en la lectura (prompt anterior al v3, banco): ``AUSENTES``, como hasta la 2.1.0."""
+    if "condiciones_pago" not in f:
+        return "AUSENTES", None
+    texto = f.get("condiciones_pago")
+    if texto is not None and not isinstance(texto, str):
+        return "CONDICIONES_ILEGIBLES", None
+    clase, dias = leer_condiciones_pago(texto)
+    if clase in ("CONTADO", "CON_FECHA", "AMBIGUO"):
+        return {"CONTADO": "CONTADO", "CON_FECHA": "CONDICIONES_CON_FECHA", "AMBIGUO": "PLAZO_AMBIGUO"}[clase], None
+    cif = compacto(f.get("emisor_cif"))
+    cif = cif[2:] if cif.startswith("ES") and len(cif) == 11 else cif
+    regla = CONDICIONES_PAGO_PIO.get(cif) if clase != "PLAZO" else None
+    if clase != "PLAZO" and regla is None:
+        return ("AUSENTES" if clase == "VACIA" else "FORMA_DE_PAGO_SIN_FECHA"), None
+    fecha_f, total = _fecha_iso(f.get("fecha")), num(f.get("total_factura"))
+    if fecha_f is None or total is None or total == 0:
+        return "SIN_FECHA_O_TOTAL", None
+    if regla:
+        return _condicion_declarada(regla, f, fecha_f, total)
+    sentido = sentido_por_documento(f)
+    if sentido is None:
+        return "SENTIDO_NO_CLARO", None
+    fecha_v = fecha_f + dt.timedelta(days=dias)
+    return "OK_PLAZO", _vencimiento(fecha_v, total, sentido, PROCEDENCIA_PLAZO, f"PLAZO:{dias}_DIAS", fecha_v, fecha_v)
+
+
 def validar_vencimientos(f: dict, doc_facturas: Sequence[dict] = ()) -> str:
     """Vencimientos = total a pagar o total (0,01), o R14 (OK_R14), o vencimientos comunes del documento
-    (OK_VENCIMIENTO_COMUN: la suma de los vencimientos del documento = la suma de sus totales)."""
+    (OK_VENCIMIENTO_COMUN: la suma de los vencimientos del documento = la suma de sus totales). Sin vencimientos
+    impresos (2.2.0): ``derivar_vencimiento`` (OK_PLAZO, OK_DECLARADO_PIO o la causa de REVISION)."""
     total, pagar = num(f.get("total_factura")), num(f.get("total_a_pagar"))
     vs = f.get("vencimientos") or []
     venc = [num(x.get("importe")) for x in vs]
     if len(venc) == 1 and venc[0] is None and fecha(vs[0].get("fecha")) and total is not None:
         return "OK_R14"  # R14: un unico vencimiento con fecha y sin importe impreso -> importe = total (DERIVADO:R14)
-    if not venc or any(x is None for x in venc):
-        return "AUSENTES" if not venc else "IMPORTE_ILEGIBLE"  # mas de uno sin importe: no certifica
+    if not venc:
+        return derivar_vencimiento(f)[0]
+    if any(x is None for x in venc):
+        return "IMPORTE_ILEGIBLE"  # mas de uno sin importe: no certifica
     if any(r is not None and abs(sum(venc) - r) <= C for r in (pagar, total)):
         return "OK"
     tot_doc = sum((num(g.get("total_factura")) or 0) for g in doc_facturas)
@@ -326,8 +486,11 @@ def validar_factura(f: dict, doc_facturas: Sequence[dict] = (), texto: str | Non
     if v["VENCIMIENTOS"] == "OK_R14" and len(f.get("vencimientos") or []) == 1 and num(
             (f.get("vencimientos") or [{}])[0].get("importe")) is None:
         procedencia.append("DERIVADO:R14")
+    derivado = derivar_vencimiento(f)[1] if v["VENCIMIENTOS"] in ("OK_PLAZO", "OK_DECLARADO_PIO") else None
+    if derivado:
+        procedencia.append(derivado["procedencia"])
     return {"validadores": v, "causas": causas, "resultado": "REVISION" if causas else "AUTO_OK",
-            "derivado_tipo": t["derivado_tipo"], "procedencia": procedencia,
+            "derivado_tipo": t["derivado_tipo"], "procedencia": procedencia, "vencimiento_derivado": derivado,
             "notas": len(dudas_y_notas(f)[1]), "version": VERSION}
 
 

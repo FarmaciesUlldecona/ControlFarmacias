@@ -434,6 +434,23 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   ×1, destinatario ausente ×1). `SHA256SUMS.txt` ya en LF: `sha256sum -c` directo, todo OK. `revision_ia.xlsx`
   actualizado. Ninguna con autoridad.
 
+### Lector IA 0.3.0: vencimiento por plazo impreso y condiciones declaradas por Pio (2026-12-07)
+
+- **Qué imprimen las 8 «sin vencimientos» de las 10:30 (revisado a mano):** ninguna trae fecha ni plazo. Guimerà ×2
+  (escaneadas) no dicen nada del pago; las 4 «Devolució» de Ecoceutics (Hygie31) solo «Domiciliació»; el agua ×2,
+  cargo en cuenta sin fecha.
+- **Aprobado por Pio y hecho, en sombra (REGLAS, «vencimiento sin fechas impresas»):** prompt v3 con
+  `condiciones_pago`, validadores 2.2.0 (`DERIVADO:PLAZO`; «contado» a REVISION; tabla cerrada `DECLARADO:PIO` para
+  Guimerà, Hygie31 y las devoluciones de Ecoceutics) y orquestador 0.3.0 (lo guarda saneado, sin cuentas, y lo saca en
+  el Excel: columnas «Condiciones de pago» y «Vencimiento derivado», con el margen del aviso). Sin autoridad.
+- **Lo ya leído no cambia:** las lecturas del prompt v2 no traen `condiciones_pago` y siguen `AUSENTES`; el
+  orquestador no relee lo `LEIDO`. Aplica a lo que se lea desde la pasada siguiente al commit.
+- **Interpretaciones a confirmar por Pio:** Hygie31 «al mes siguiente, entre 15 y 30» se toma como del día 15 al 30
+  del mes siguiente (como Guimerà), no como 15–30 días desde la fecha; Ecoceutics «el mismo mes, a los 10–15 días» se
+  calcula como fecha + 15 sin exigir el mismo mes (en 4 de las 7 devoluciones leídas, +15 cae en el mes siguiente).
+- **Tests:** `tests/facturas/certificacion/test_validadores_ia_plazo.py` y los de la 0.3.0 en
+  `tests/facturas/lector_ia/test_orquestador_staging.py`. El banco saneado da el mismo resultado (268 AUTO_OK).
+
 ### Cofares: piezas en sombra y migración 46 preparada (2026-12-07)
 
 - **Decisiones D-A a D-F aprobadas por Pio** tal como se recomendaron (REGLAS_CRITICAS, «Arranque de Cofares»). D-D

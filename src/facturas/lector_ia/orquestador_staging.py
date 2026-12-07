@@ -11,9 +11,11 @@ de lunes a viernes a las 10:30 y a las 16:00; orden de Pio del 2026-12-07; la cr
    subcarpetas excluidas) que aun no estan en el staging y que ningun lector registrado reconoce (tambien los de
    sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA;
 3. lectura: las paginas se renderizan a PNG en un directorio temporal del documento y ``claude -p`` las lee con la
-   herramienta Read y nada mas (prompt v2 versionado: solo transcribe). El directorio se borra al terminar el documento;
+   herramienta Read y nada mas (prompt versionado, v3 desde la 0.3.0: solo transcribe, tambien lo impreso sobre el
+   pago en ``condiciones_pago``). El directorio se borra al terminar el documento;
 4. validacion: ``validadores_ia`` (puros) con la capa de texto del PDF; cada factura sale ``AUTO_OK`` o ``REVISION``
-   con sus causas. Ningun resultado tiene autoridad: la promocion automatica NO esta aprobada;
+   con sus causas y, sin vencimientos impresos, el vencimiento ``DERIVADO:PLAZO`` o ``DECLARADO:PIO`` que calculan
+   ellos (2.2.0). Ningun resultado tiene autoridad: la promocion automatica NO esta aprobada;
 5. salida, solo en la carpeta de staging (fuera del repositorio): una lectura saneada por documento, el indice, el
    informe de la pasada, el Excel para Pio y SHA256SUMS.txt.
 
@@ -49,9 +51,12 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.2.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
-PROMPT_RUTA = Path(__file__).with_name("prompt_v2.txt")
-PROMPT_VERSION = "v2-2026-12-04"
+VERSION = "0.3.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+# 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
+# o DECLARADO:PIO lo calculan los validadores 2.2.0. Lo ya leido con el v2 no se relee.
+PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
+PROMPT_VERSION = "v3-2026-12-07"
+MAX_CONDICIONES_PAGO = 200
 SALIDA_POR_DEFECTO = Path(r"C:\ControlFarmacias\estrategia_facturas\ia")
 MAX_PDF = 20
 MAX_PAGINAS = 120
@@ -72,7 +77,8 @@ VARIABLES_HEREDADAS = ("PATH", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", 
 LIMITE_RE = re.compile(r"(?i)usage limit|rate.?limit|limit (reached|exceeded)|l[ií]mite|quota|out of (extra )?usage|"
                        r"credit balance|too many requests|\b429\b|overloaded")
 CLAVES_TRAMO = ("base", "pct_iva", "cuota_iva", "pct_re", "cuota_re")
-CAMPOS_FACTURA = ("numero", "fecha", "total_factura", "tramos", "vencimientos", "dudas_lectura", "notas")
+CAMPOS_FACTURA = ("numero", "fecha", "total_factura", "tramos", "vencimientos", "condiciones_pago", "dudas_lectura",
+                  "notas")
 
 ESTADOS_FINALES = ("LEIDO", "CON_LECTOR", "PDF_ILEGIBLE", "SUPERA_LIMITE_PAGINAS")
 
@@ -285,7 +291,16 @@ def motivo_esquema_invalido(lectura: Any) -> str | None:
             return f"FACTURA_{i}_SIN_{'_'.join(faltan).upper()}"
         if not all(isinstance(f[k], list) for k in ("tramos", "vencimientos")):
             return f"FACTURA_{i}_LISTAS_INVALIDAS"
+        if f["condiciones_pago"] is not None and not isinstance(f["condiciones_pago"], str):
+            return f"FACTURA_{i}_CONDICIONES_PAGO_INVALIDAS"
     return None
+
+
+def sanear_condiciones_pago(texto: Any) -> str | None:
+    """Lo impreso sobre el pago, sin numeros de cuenta (aunque el prompt pide no copiarlos) y como mucho 200 caracteres."""
+    if not isinstance(texto, str) or not texto.strip():
+        return None
+    return v.CUENTA_RE.sub("[CUENTA]", " ".join(texto.split()))[:MAX_CONDICIONES_PAGO]
 
 
 # ------------------------------------------------------------------------------------------- saneado y validacion
@@ -299,6 +314,7 @@ def sanear_factura(f: dict) -> dict:
     g["tramos"] = [{k: t.get(k) for k in CLAVES_TRAMO} for t in f.get("tramos") or [] if isinstance(t, dict)]
     g["vencimientos"] = [{k: x.get(k) for k in ("fecha", "importe")} for x in f.get("vencimientos") or []
                          if isinstance(x, dict)]
+    g["condiciones_pago"] = sanear_condiciones_pago(f.get("condiciones_pago"))
     g["destinatario_clasificacion"] = v.clasificar_destinatario(f.get("destinatario_nif"))
     cif = v.compacto(f.get("emisor_cif"))
     cif = cif[2:] if cif.startswith("ES") and len(cif) == 11 else cif
@@ -466,8 +482,16 @@ def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
 
 
 COLUMNAS_FACTURAS = ("Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
-                     "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Dudas (campos)", "Notas",
-                     "Leído", "Prompt", "Validadores")
+                     "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Condiciones de pago",
+                     "Vencimiento derivado", "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores")
+
+
+def texto_vencimiento_derivado(d: dict | None) -> str | None:
+    """«2026-12-25 PAGO 240.63 DECLARADO:PIO (aviso 2026-12-25 a 2026-12-30)»; None si no hay."""
+    if not d:
+        return None
+    m = d.get("margen") or {}
+    return f"{d['fecha']} {d['sentido']} {d['importe']} {d['procedencia']} (aviso {m.get('desde')} a {m.get('hasta')})"
 
 
 def filas_excel(salida: Path) -> list[tuple]:
@@ -480,6 +504,7 @@ def filas_excel(salida: Path) -> list[tuple]:
                           f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
                           f.get("destinatario_clasificacion"), f.get("tipo_documento_literal"), f.get("total_factura"),
                           f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
+                          f.get("condiciones_pago"), texto_vencimiento_derivado(val.get("vencimiento_derivado")),
                           ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
                           d["prompt"], d["validadores"]))
     return sorted(filas, key=lambda x: (x[0] != "REVISION", x[2], str(x[4])))

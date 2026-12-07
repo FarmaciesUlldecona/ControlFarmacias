@@ -26,7 +26,7 @@ def factura(numero="F-1", destinatario=NIF_PIO, emisor="A50004324", **extra) -> 
          "numero": numero, "fecha": "01/12/2026", "tipo_documento_literal": "FACTURA",
          "tramos": [{"base": "100,00", "pct_iva": "4", "cuota_iva": "4,00", "pct_re": "0,5", "cuota_re": "0,50"}],
          "total_factura": "104,50", "total_a_pagar": "104,50", "retencion_capital_social": None,
-         "vencimientos": [{"fecha": "10/12/2026", "importe": "104,50"}], "paginas": [1],
+         "vencimientos": [{"fecha": "10/12/2026", "importe": "104,50"}], "condiciones_pago": None, "paginas": [1],
          "dudas_lectura": [], "notas": []}
     return f | extra
 
@@ -391,8 +391,11 @@ def test_saneado_descarta_claves_extra_de_tramos_y_vencimientos():
 def test_prompt_versionado_y_modulo_sin_produccion():
     prompt = o.PROMPT_RUTA.read_text(encoding="utf-8")
     assert "TRANSCRIBIR" in prompt and "No calcules" in prompt
-    for campo in ("dudas_lectura", "notas", "destinatario_nif", "retencion_capital_social", "tramos"):
+    for campo in ("dudas_lectura", "notas", "destinatario_nif", "retencion_capital_social", "tramos",
+                  "condiciones_pago"):
         assert campo in prompt
+    assert o.PROMPT_RUTA.name == "prompt_v3.txt" and o.PROMPT_VERSION.startswith("v3-")
+    assert "No calcules ninguna fecha a partir del plazo" in prompt and "IBAN" in prompt
     fuente = Path(o.__file__).read_text(encoding="utf-8")
     for prohibido in ("runtime_supabase", "supabase_client", "src.database", "noche_automatica", "pyodbc"):
         assert prohibido not in fuente
@@ -444,3 +447,68 @@ def test_bat_de_la_tarea_lanza_el_orquestador_sin_argumentos():
     tras_modulo = orden.split("-m src.facturas.lector_ia.orquestador_staging", 1)[1]
     assert tras_modulo.split(">>", 1)[0].strip() == ""  # sin argumentos: ni --solo-seleccion ni limites
     assert "set CODIGO_SALIDA=%ERRORLEVEL%" in lineas and "exit /b %CODIGO_SALIDA%" in lineas
+
+
+# ------------------------------------------------ 0.3.0: condiciones de pago, DERIVADO:PLAZO y DECLARADO:PIO (Pio, 2026-12-07)
+
+
+def test_sin_condiciones_pago_la_lectura_no_cumple_el_esquema(tmp_path):
+    f = factura()
+    del f["condiciones_pago"]
+    assert o.motivo_esquema_invalido({"facturas": [f]}) == "FACTURA_0_SIN_CONDICIONES_PAGO"
+    assert o.motivo_esquema_invalido({"facturas": [factura(condiciones_pago=["60 días"])]}) == (
+        "FACTURA_0_CONDICIONES_PAGO_INVALIDAS")
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(f))
+    doc = o.pasada(e.salida, e.dep())["documentos"][0]
+    assert doc["estado"] == "PENDIENTE" and doc["motivo"] == "ESQUEMA_INVALIDO"
+
+
+def test_saneado_de_condiciones_pago_sin_cuentas():
+    assert o.sanear_condiciones_pago("Domiciliación  en\nES00 0000 0000 0000 0000 0000") == "Domiciliación en [CUENTA]"
+    assert o.sanear_condiciones_pago("Recibo a la cuenta 0000-0000-00-0000000000") == "Recibo a la cuenta [CUENTA]"
+    assert o.sanear_condiciones_pago("a 30 dies data factura") == "a 30 dies data factura"
+    assert o.sanear_condiciones_pago("   ") is None and o.sanear_condiciones_pago(None) is None
+    assert len(o.sanear_condiciones_pago("x" * 500)) == o.MAX_CONDICIONES_PAGO
+
+
+def test_pasada_con_plazo_y_con_condicion_declarada_de_pio(tmp_path):
+    """El vencimiento lo calculan los validadores; queda en la lectura saneada y en el Excel, sin autoridad."""
+    e = Escenario(tmp_path)
+    sin_venc = {"vencimientos": [], "total_a_pagar": None}
+    e.pdf("plazo.pdf", respuesta=respuesta_ok(factura(condiciones_pago="60 días fecha factura", **sin_venc)))
+    e.pdf("guimera.pdf", respuesta=respuesta_ok(factura(emisor="E12943437", tipo_documento_literal="Factura",
+                                                        condiciones_pago=None, **sin_venc)))
+    e.pdf("agua.pdf", respuesta=respuesta_ok(factura(condiciones_pago="Domiciliación ES00 0000 0000 0000 0000 0000",
+                                                     **sin_venc)))
+    o.pasada(e.salida, e.dep())
+    lecturas = {json.loads(p.read_text(encoding="utf-8"))["ruta"].replace("\\", "/").split("/")[-1]:
+                json.loads(p.read_text(encoding="utf-8"))["facturas"][0] for p in (e.salida / "lecturas").glob("*.json")}
+    plazo, guimera, agua = lecturas["plazo.pdf"], lecturas["guimera.pdf"], lecturas["agua.pdf"]
+    assert plazo["validacion"]["vencimiento_derivado"]["fecha"] == "2027-01-30"  # 01/12/2026 + 60 dias
+    assert plazo["validacion"]["procedencia"] == ["DERIVADO:PLAZO"] and plazo["condiciones_pago"] == "60 días fecha factura"
+    assert guimera["validacion"]["vencimiento_derivado"]["fecha"] == "2027-01-25"  # 25 del mes siguiente
+    assert guimera["validacion"]["procedencia"] == ["DECLARADO:PIO"]
+    assert agua["validacion"]["causas"] == ["VENCIMIENTOS:FORMA_DE_PAGO_SIN_FECHA"]
+    assert agua["condiciones_pago"] == "Domiciliación [CUENTA]" and b"ES00 0000" not in contenido_salida(e.salida)
+
+    from openpyxl import load_workbook
+
+    ws = load_workbook(e.salida / "revision_ia.xlsx")["Facturas"]
+    cab = [c.value for c in ws[1]]
+    filas = [dict(zip(cab, f)) for f in ws.iter_rows(min_row=2, values_only=True)]
+    derivados = sorted(f["Vencimiento derivado"] for f in filas if f["Vencimiento derivado"])
+    assert derivados == ["2027-01-25 PAGO 104.50 DECLARADO:PIO (aviso 2027-01-25 a 2027-01-30)",
+                         "2027-01-30 PAGO 104.50 DERIVADO:PLAZO (aviso 2027-01-30 a 2027-01-30)"]
+    assert {f["Condiciones de pago"] for f in filas} == {"60 días fecha factura", None, "Domiciliación [CUENTA]"}
+
+
+def test_excel_con_lecturas_anteriores_sin_vencimiento_derivado(tmp_path):
+    """Las lecturas de la 0.2.0 (validadores 2.1.0) no traen el campo: el Excel no falla."""
+    (tmp_path / "lecturas").mkdir()
+    val = {"resultado": "REVISION", "causas": ["VENCIMIENTOS:AUSENTES"], "procedencia": [], "derivado_tipo": []}
+    (tmp_path / "lecturas" / "x.json").write_text(json.dumps({
+        "ruta": "a.pdf", "sha256": "0" * 64, "leido_at": "t", "prompt": "v2-2026-12-04", "validadores": "2.1.0",
+        "facturas": [{"numero": "1", "validacion": val}]}), encoding="utf-8")
+    [fila] = o.filas_excel(tmp_path)
+    assert fila[o.COLUMNAS_FACTURAS.index("Vencimiento derivado")] is None
