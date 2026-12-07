@@ -230,6 +230,8 @@ def test_migraciones_06b_y_07_a_13_existen_en_orden() -> None:
         "42_cf_contrato_minimo.sql",
         "45_cf_paginas_no_factura_y_otra_farmacia.rollback.sql",
         "45_cf_paginas_no_factura_y_otra_farmacia.sql",
+        "46_cf_claim_apartando_y_opcion_c_08014334.rollback.sql",
+        "46_cf_claim_apartando_y_opcion_c_08014334.sql",
     ]
     assert [ruta.name for ruta in sorted(MIGRACIONES.glob("*_cf_*.sql"))] == esperadas
 

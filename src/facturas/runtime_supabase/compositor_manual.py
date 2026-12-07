@@ -62,11 +62,26 @@ class DocumentoNoAptoManual(ValueError):
     requiere_revision = True
 
 
+def lectores_autorizados_manual() -> dict[str, dict]:
+    """Migracion 37 (D2), por layout: cada lector con autoridad manual (adaptador y su version del registro local).
+
+    Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): admite varios proveedores con autoridad a la vez. Hoy
+    la tabla de autoridad sigue con solo Alliance, asi que el resultado es el mismo de siempre."""
+    lectores = {}
+    for proveedor, layout in AUTORIDAD_COMPOSITOR_MANUAL.items():
+        [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]
+        lectores[layout] = {"adaptador": layout, "version_adaptador": entrada.version}
+    return lectores
+
+
 def lector_autorizado_manual() -> dict:
-    """Migracion 37 (D2): el lector con autoridad manual (adaptador y su version del registro local)."""
-    [proveedor] = AUTORIDAD_COMPOSITOR_MANUAL
-    [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]
-    return {"adaptador": AUTORIDAD_COMPOSITOR_MANUAL[proveedor], "version_adaptador": entrada.version}
+    """El lector con autoridad manual cuando hay uno solo (compatibilidad); con varios falla cerrado: se usa
+    ``lectores_autorizados_manual``."""
+    lectores = lectores_autorizados_manual()
+    if len(lectores) != 1:
+        raise ValueError("VARIOS_LECTORES_AUTORIZADOS")
+    [lector] = lectores.values()
+    return lector
 
 
 def proveedor_por_layout(layout: str | None) -> ProveedorLocal | None:
@@ -282,7 +297,7 @@ def construir_worker_manual_productivo(
         campos_requeridos=CAMPOS_REQUERIDOS_MANUAL,
         worker_id=worker_id,
         ensamblar_documento=ensamblar_documento_manual,
-        lector_autorizado=lector_autorizado_manual(),
+        lectores_autorizados=lectores_autorizados_manual(),
     )
     conciliacion = construir_worker_conciliacion(
         repositorio,

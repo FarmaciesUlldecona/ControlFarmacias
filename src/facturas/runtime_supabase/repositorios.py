@@ -98,6 +98,8 @@ class RepositorioConciliacion(Protocol):
 
     def reclamar_factura_manual_one_shot(self, worker_id: str) -> FacturaTrabajo | None: ...
 
+    def reclamar_factura_apartando(self, worker_id: str, apartadas: tuple[str, ...]) -> FacturaTrabajo | None: ...
+
     def construir_detalles(
         self,
         factura: FacturaTrabajo,
@@ -425,10 +427,19 @@ class RepositorioRuntimeSupabase:
         """Claim MANUAL_ONE_SHOT (R5, migracion 18): selector oficial, sin preseleccion."""
         return self._reclamar_factura("cf_reclamar_factura_conciliacion_manual_one_shot", worker_id)
 
-    def _reclamar_factura(self, rpc: str, worker_id: str) -> FacturaTrabajo | None:
+    def reclamar_factura_apartando(self, worker_id: str, apartadas: tuple[str, ...]) -> FacturaTrabajo | None:
+        """Claim AUTOMATICO que salta las facturas que la noche ya aparto (migracion 46; pieza 2 de Cofares, en
+        sombra). Fuera de la funcion SQL tambien falla cerrado: entre 1 y 20 ids, sin repetir."""
+        apartadas = tuple(str(a) for a in apartadas)
+        if not apartadas or len(apartadas) > 20 or len(set(apartadas)) != len(apartadas):
+            raise ValueError("APARTADAS_INVALIDAS")
+        return self._reclamar_factura("cf_reclamar_factura_conciliacion_apartando", worker_id,
+                                      p_apartadas=list(apartadas))
+
+    def _reclamar_factura(self, rpc: str, worker_id: str, **extra: Any) -> FacturaTrabajo | None:
         respuesta = self._cliente.rpc(
             rpc,
-            {"p_worker_id": worker_id, "p_bloqueo_segundos": 300},
+            {"p_worker_id": worker_id, "p_bloqueo_segundos": 300, **extra},
         ).execute()
         filas = respuesta.data or []
         if not filas:

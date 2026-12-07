@@ -987,6 +987,41 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   con los derivados, todos los movimientos de la factura quedan con importe: todos o ninguno (DECISIÓN DE PIO,
   2026-12-03). Implementación en `normalizador_generico.derivado_iva` y literalidad 0.7.0; detalle medido en
   ESTADO_ACTUAL («`DERIVADO:IVA`, opción (i) de Cofares»).
+- **Arranque de Cofares: decisiones D-A a D-F (DECISIONES DE PIO, 2026-12-07; aprobadas tal como se recomendaron).**
+  Cofares sigue **sin autoridad** hasta que Pio la dé; estas reglas valen desde ese momento:
+  - **D-A:** el contrato mínimo es `BLOQUEANTE` solo para Cofares desde el primer día; Alliance sigue como está. Un PDF
+    de Cofares que no cuadra no entra;
+  - **D-B:** Cofares entra primero solo a mano (2BJ y 2BP, con el OK de Pio y su revisión); la noche, cuando las
+    primeras salgan bien;
+  - **D-C:** hasta que la migración 46 esté desplegada, Cofares se concilia solo con la 2BP, y la 2BJ y la 2BP se hacen
+    el mismo día antes de las 20:00 (ninguna Cofares persistida pasa una noche en cabeza de la cola). Después, la
+    noche concilia los proveedores con autoridad y aparta los demás sin cortar (pieza 2);
+  - **D-D:** 5450053282: Pio revisa el albarán 1010444383 en papel y, si la fecha de Farmatic es un error, la corrige
+    él en Farmatic. **Hecho (2026-12-07): Pio corrigió la fecha en Farmatic**; la sincronización la trae;
+  - **D-E:** los PDF de Cofares ya importados (`PROVEEDOR_NO_SOPORTADO`) vuelven en una sola tanda 2BJ, con un plan
+    READ_ONLY previo (lista de documentos) que Pio confirma;
+  - **D-F:** 5 + 5, como Alliance: 2BJ y 2BP de 5, revisión, y las 5 siguientes.
+- **Piezas en sombra de Cofares (orden de Pio del 2026-12-07):**
+  - **pieza 1, varios proveedores con autoridad a la vez:** los compositores dan los lectores por layout
+    (`lectores_autorizados_automatico` / `_manual`) y el fallo guarda el lector del layout que lo leyó; con varios y
+    sin layout de ninguno, sin adaptador y con la lista de autorizados (nunca se atribuye a un lector que no lo
+    leyó). Las tablas de autoridad siguen con solo Alliance;
+  - **pieza 2, la noche aparta sin cortar:** con `APARTAR_EN_CONCILIACION` (hoy `False`) y la función de la
+    **migración 46** presente (detección de solo lectura), la n.º 1 que no concilia (proveedor sin conciliación
+    nocturna, R18 pendiente o `DIFERENCIA` simulada) se anota para revisar **sin reclamarla ni gastar intentos** y la
+    noche sigue con la siguiente con `cf_reclamar_factura_conciliacion_apartando` (como mucho 20 apartadas por
+    noche; entre las demás, la n.º 1 del orden oficial de la 18). Si el claim no devuelve la simulada, la noche para.
+    Encenderla es decisión de Pio, después de desplegar la 46.
+- **08014334, opción C (DECISIÓN DE PIO, 2026-12-07), en la misma migración 46 y en una sola ventana:** se completa la
+  factura persistida con la 1.3.4 con lo que la 1.3.5 lee del mismo PDF (sha comprobado), sin borrar nada: sus dos
+  abonos `DIRECTO` (−67,51 y −38,67) en `facturas_movimientos` y la naturaleza `MIXTA` en `datos_extraidos`, con el
+  estado anterior en el historial. Falla cerrada si la factura no está exactamente como se midió el 2026-12-07.
+  Despliegue con `pruebas/auditoria_46/desplegar_46.py`, preflight y el OK de Pio, antes de las 20:00.
+- **AUTORIZACIÓN EXPRESA DE PIO (2026-12-07, M1 de la 46):** nombrar el rol del sistema **solo** en
+  `sql/migrations/46_cf_claim_apartando_y_opcion_c_08014334.sql`, para el permiso de ejecución de
+  `cf_reclamar_factura_conciliacion_apartando`. `desplegar_46.py` y los tests lo comprueban sin nombrarlo (los mismos
+  beneficiarios que `cf_reclamar_factura_conciliacion` de la 18, al menos uno, y nada para anon, authenticated ni
+  PUBLIC). El rollback, otros scripts, tests y documentación no lo nombran; cualquier otro fichero, autorización nueva.
 
 ## Trabajadores
 

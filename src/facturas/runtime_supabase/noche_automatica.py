@@ -58,6 +58,13 @@ TAREAS_PREVIAS = ("ControlFarmacias - Importar facturas", "Sincronización Contr
 # C7 (H7): la de Cashflow (23:45) no es previa ni obligatoria; solo no puede estar en ejecucion.
 TAREA_CASHFLOW = "ControlFarmacias - Importar Cashflow"
 RESULTADO_EN_EJECUCION = 267009
+# Pieza 2 de Cofares (orden de Pio del 2026-12-07; D-C aprobada): la noche aparta la n.o 1 que no concilia (proveedor
+# sin conciliacion nocturna, R18 pendiente o DIFERENCIA simulada), la anota para revisar SIN reclamarla y sigue con la
+# siguiente, reclamando con el claim de la migracion 46 que salta las apartadas. EN SOMBRA: apagado. Aunque se
+# encienda, solo actua si la funcion de la 46 existe (deteccion de solo lectura); si no, la noche corta como siempre.
+APARTAR_EN_CONCILIACION = False
+FUNCION_CLAIM_APARTANDO = "cf_reclamar_factura_conciliacion_apartando"
+MAX_APARTADAS = 20  # el mismo tope que la funcion de la 46
 # Valores certificados (R11, 2AZ; tolerancia documental 0,05).
 TOLERANCIAS_CERTIFICADAS = {
     "tolerancia_conciliacion": Decimal("0.0500"),
@@ -542,9 +549,16 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
     noche.fin_por_limite = True
 
 
-def _n1_conciliacion(lector: LectorReadOnly, modo_claim: str) -> tuple[str | None, dict | None, str | None]:
-    """Devuelve (factura, simulacion, motivo_para_revisar) del n.o 1 del orden oficial."""
-    cola = _cola_conciliacion(lector, modo_claim)
+def claim_apartando_disponible(lector: LectorReadOnly) -> bool:
+    """Deteccion de solo lectura de la funcion de la migracion 46."""
+    return lector.valor("select exists(select 1 from pg_proc where pronamespace = 'public'::regnamespace "
+                        "and proname = %s)", (FUNCION_CLAIM_APARTANDO,)) is True
+
+
+def _n1_conciliacion(lector: LectorReadOnly, modo_claim: str,
+                     apartadas: tuple[str, ...] = ()) -> tuple[str | None, dict | None, str | None]:
+    """Devuelve (factura, simulacion, motivo_para_revisar) del n.o 1 del orden oficial (sin las ya apartadas)."""
+    cola = [f for f in _cola_conciliacion(lector, modo_claim) if f not in apartadas]
     if not cola:
         return None, None, None
     factura = cola[0]
@@ -569,18 +583,31 @@ def _anotar_para_revisar(noche: Noche, factura: str, simulacion: dict, motivo: s
 
 
 def _fase_conciliacion(entorno: Entorno, noche: Noche, worker, limite: int, fin: dt.datetime) -> None:
+    apartar: bool | None = None if APARTAR_EN_CONCILIACION else False
+    apartadas: list[str] = []
     while len(noche.conciliaciones) < limite:
         if entorno.reloj() >= fin:
             noche.fin_por_limite = True
             return
         with entorno.abrir_lectura() as lector:
-            factura, simulacion, motivo = _n1_conciliacion(lector, "AUTOMATICO")
+            if apartar is None:
+                apartar = claim_apartando_disponible(lector)
+            factura, simulacion, motivo = _n1_conciliacion(lector, "AUTOMATICO", tuple(apartadas))
         if factura is None:
             return
         if motivo is not None:
             _anotar_para_revisar(noche, factura, simulacion, motivo)
-            return
-        reclamada = worker.conciliacion.ejecutar_una()
+            # Sin la pieza 2 (o con el tope de apartadas lleno), la noche corta aqui, como siempre.
+            if not apartar or len(apartadas) >= MAX_APARTADAS:
+                return
+            apartadas.append(factura)
+            continue
+        if apartadas:
+            # La simulada es la n.o 1 sin las apartadas: el claim de la 46 debe devolver esa misma; si no, la
+            # comprobacion de abajo (resultado real frente a simulado) para la noche.
+            reclamada = worker.conciliacion.ejecutar_una(apartadas=tuple(apartadas))
+        else:
+            reclamada = worker.conciliacion.ejecutar_una()
         with entorno.abrir_lectura() as lector:
             despues = _factura(lector, factura)
             op = _operacion(lector)

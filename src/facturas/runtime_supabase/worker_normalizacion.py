@@ -18,6 +18,25 @@ MaterializadorPdf = Callable[[DocumentoTrabajo], Path]
 EnsambladorDocumento = Callable[[DocumentoTrabajo, object], dict]
 
 
+def resolver_lector(lectores: Mapping[str, Mapping[str, Any]], layout: str | None) -> dict:
+    """Lector que se guarda con un fallo (migracion 37) cuando puede haber varios proveedores con autoridad.
+
+    - layout con autoridad: su propio lector;
+    - un solo lector con autoridad: ese, como hasta ahora (aunque el layout sea otro o no se haya reconocido);
+    - varios y el layout no es de ninguno (o no se reconocio): sin adaptador ni version y con la lista de los
+      autorizados; nunca se atribuye el fallo a un lector que no lo leyo.
+    """
+    if not lectores:
+        raise ValueError("SIN_LECTORES_AUTORIZADOS")
+    if layout is not None and layout in lectores:
+        return dict(lectores[layout])
+    if len(lectores) == 1:
+        [unico] = lectores.values()
+        return dict(unico)
+    return {"adaptador": None, "version_adaptador": None,
+            "autorizados": sorted(f"{l['adaptador']} {l['version_adaptador']}" for l in lectores.values())}
+
+
 @dataclass(slots=True)
 class WorkerNormalizacion:
     repositorio: RepositorioNormalizacion
@@ -34,13 +53,19 @@ class WorkerNormalizacion:
     # el ``emisor`` identificado en la pagina 1 (``certificacion/emisor.py``: CIF de persona juridica o null). Sin
     # deteccion, o si falla, nada cambia.
     aviso_sin_lector: Callable[[], bool] | None = None
+    # Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): los lectores con autoridad por layout, para que
+    # puedan convivir varios proveedores. Si se da, sustituye a ``lector_autorizado`` (ver ``resolver_lector``).
+    lectores_autorizados: Mapping[str, Mapping[str, Any]] | None = None
 
     def _lector(self, resultado) -> dict | None:
-        if self.lector_autorizado is None:
-            return None
         layouts = [paso.provenance.get("layout") for paso in getattr(resultado, "pasos", ())
                    if paso.provenance.get("layout")]
-        return {**self.lector_autorizado, "layout": layouts[-1] if layouts else None}
+        layout = layouts[-1] if layouts else None
+        if self.lectores_autorizados is not None:
+            return {**resolver_lector(self.lectores_autorizados, layout), "layout": layout}
+        if self.lector_autorizado is None:
+            return None
+        return {**self.lector_autorizado, "layout": layout}
 
     def _aviso_habilitado(self) -> bool:
         if self.aviso_sin_lector is None:

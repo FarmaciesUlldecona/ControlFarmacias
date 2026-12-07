@@ -26,8 +26,13 @@ class WorkerConciliacion:
     def regla(self) -> ReglaTolerancia:
         return self.regla_tolerancia or ReglaTolerancia(suelo=self.tolerancia)
 
-    def ejecutar_una(self) -> bool:
-        factura = self.repositorio.reclamar_factura(self.worker_id)
+    def ejecutar_una(self, apartadas: tuple[str, ...] = ()) -> bool:
+        """Claim AUTOMATICO. Con ``apartadas`` (pieza 2 de Cofares, migracion 46, en sombra): el claim que salta las
+        facturas que la noche ya aparto; entre las demas, la n.o 1 del orden oficial."""
+        if apartadas:
+            factura = self.repositorio.reclamar_factura_apartando(self.worker_id, tuple(apartadas))
+        else:
+            factura = self.repositorio.reclamar_factura(self.worker_id)
         if factura is None:
             return False
         return self._procesar(factura, "AUTOMATICO")

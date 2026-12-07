@@ -48,10 +48,23 @@ AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = Mapp
 })
 
 
+def lectores_autorizados_automatico() -> dict[str, dict]:
+    """Migracion 37 (D2), por layout: cada lector con autoridad en la ruta automatica, que se guarda con cada fallo.
+
+    Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): admite varios proveedores con autoridad a la vez. Hoy
+    la tabla de autoridad sigue con solo Alliance, asi que el resultado es el mismo de siempre."""
+    return {adaptador: {"adaptador": adaptador, "version_adaptador": version}
+            for adaptador, version in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()}
+
+
 def lector_autorizado_automatico() -> dict:
-    """Migracion 37 (D2): el lector con autoridad en la ruta automatica, que se guarda con cada fallo."""
-    [(adaptador, version)] = AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
-    return {"adaptador": adaptador, "version_adaptador": version}
+    """El lector con autoridad cuando hay uno solo (compatibilidad); con varios falla cerrado: se usa
+    ``lectores_autorizados_automatico``."""
+    lectores = lectores_autorizados_automatico()
+    if len(lectores) != 1:
+        raise ValueError("VARIOS_LECTORES_AUTORIZADOS")
+    [lector] = lectores.values()
+    return lector
 
 
 def autoridad_automatica_habilitada(layout: str | None, version: str | None) -> bool:
@@ -144,7 +157,7 @@ def construir_worker_automatico_productivo(
         campos_requeridos=CAMPOS_REQUERIDOS_MANUAL,
         worker_id=worker_id,
         ensamblar_documento=ensamblar_documento_manual,
-        lector_autorizado=lector_autorizado_automatico(),
+        lectores_autorizados=lectores_autorizados_automatico(),
         aviso_sin_lector=aviso_sin_lector,
     )
     conciliacion = construir_worker_conciliacion(

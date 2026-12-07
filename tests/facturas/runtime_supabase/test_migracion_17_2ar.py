@@ -60,7 +60,9 @@ def test_todos_los_motivos_del_compositor_estan_clasificados():
     motivos = set(re.findall(r'"([A-Z][A-Z0-9_]{5,})"', fuente))
     # No son motivos de fallo: identificadores, codigo de incidencia o errores de composicion.
     motivos -= {"PIO", "MOTOR_LOCAL_AUTORIZADO_MANUAL", "AUTORIZADO", "WORKER_ID_OBLIGATORIO",
-                "SOLO_PIO_AUTORIZADA_EN_COMPOSITOR_MANUAL", "PENDIENTE_OCR"}
+                "SOLO_PIO_AUTORIZADA_EN_COMPOSITOR_MANUAL", "PENDIENTE_OCR",
+                # Pieza 1 de Cofares: error de composicion (compatibilidad con un solo lector), no motivo de fallo.
+                "VARIOS_LECTORES_AUTORIZADOS"}
     # TRANSITORIO documentado en DISENO.md 2AR.
     transitorios = {"OBJETO_STORAGE_NO_DISPONIBLE", "CAMPOS_NO_SOLICITADOS"}
     assert all(clasificar_fallo("DocumentoNoAptoManual", m) == TRANSITORIO for m in transitorios)
