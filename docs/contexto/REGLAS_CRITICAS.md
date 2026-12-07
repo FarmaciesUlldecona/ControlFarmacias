@@ -214,9 +214,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       (APROBADO POR PIO, 2026-11-29, noche). Desde la 2.1.0 (orden de Pio): si la lectura trae la clasificación del
       destinatario y también su NIF, se comparan y, si no coinciden, REVISION; los vencimientos comunes de un
       documento con varias facturas salen como `OK_VENCIMIENTO_COMUN`, distinto de `OK_R14`;
-    - **orquestador en sombra (ORDEN DE PIO, 2026-12-04; `src/facturas/lector_ia/orquestador_staging.py`, 0.1.0):**
-      - **solo se lanza a mano.** Sin tarea programada, sin conectar a la noche y **sin leer ni escribir Supabase ni
-        Farmatic**: ningún estado de documento cambia y nada se persiste;
+    - **orquestador en sombra (ORDEN DE PIO, 2026-12-04; `src/facturas/lector_ia/orquestador_staging.py`, 0.2.0
+      desde el 2026-12-07):**
+      - **se lanza a mano o por la tarea «ControlFarmacias - Lector IA en sombra»** (ORDEN DE PIO, 2026-12-07):
+        `ejecutar_lector_ia.bat`, sin argumentos (límites por defecto), de lunes a viernes a las 10:30 y a las 16:00,
+        identidad Usuari, oculta. **La tarea la crea Pio**; volver atrás es deshabilitarla. Sigue **sin conectar a la
+        noche y sin leer ni escribir Supabase ni Farmatic**: ningún estado de documento cambia y nada se persiste;
       - **selector local:** los PDF de PIO del Drive, con el mismo recorrido que la importación (corte, RITA y
         subcarpetas excluidas), del mes más reciente al más antiguo. Los que algún lector registrado reconoce (también
         en sombra) quedan `CON_LECTOR` y no van a la IA;
@@ -225,7 +228,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         PNG, que se borra al terminar cada documento. Un fallo al renderizar o al llamar deja el documento
         `PENDIENTE`. El proceso hijo recibe un entorno mínimo, sin las variables del `.env`;
       - **puertas con fallo cerrado:** una credencial de API en el entorno aborta; franja de 08:00 a 19:30
-        (Europe/Madrid), que deja fuera la noche; una sola pasada a la vez; como mucho 20 PDF y 120 páginas por pasada;
+        (Europe/Madrid), que deja fuera la noche, comprobada al empezar y, desde la 0.2.0, antes de cada documento
+        (fuera de ella la pasada termina con `FIN_HORARIO` y el resto queda para la siguiente); una sola pasada a la
+        vez; como mucho 20 PDF y 120 páginas por pasada. `SHA256SUMS.txt` se escribe con LF desde la 0.2.0;
       - **atomicidad:** una respuesta sin JSON, fuera del esquema, con error o fuera de tiempo (900 s) se descarta
         entera y el documento queda `PENDIENTE`. Un aviso de límite del plan deja `LIMITE_PLAN` y termina la pasada sin
         reintentar;

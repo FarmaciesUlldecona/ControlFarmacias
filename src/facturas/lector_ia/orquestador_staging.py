@@ -1,9 +1,12 @@
 """Orquestador del lector generico con IA, EN SOMBRA (orden de Pio del 2026-12-04; diseno en
 ``pruebas/auditoria_generico/DISENO.md`` §4 y §5).
 
-Que hace, en una pasada lanzada A MANO (sin tarea programada y sin conectar a la noche):
+Que hace, en una pasada lanzada a mano o por la tarea «ControlFarmacias - Lector IA en sombra» (``ejecutar_lector_ia.bat``,
+de lunes a viernes a las 10:30 y a las 16:00; orden de Pio del 2026-12-07; la crea Pio), sin conectar a la noche:
 1. puertas, todas con fallo cerrado: ninguna credencial de API en el entorno (``claude -p`` usa la sesion del plan de
-   Pio, nunca una API), franja de 08:00 a 19:30 (Europe/Madrid) y un solo orquestador a la vez (bloqueo exclusivo);
+   Pio, nunca una API), franja de 08:00 a 19:30 (Europe/Madrid), al empezar y antes de cada documento (desde la
+   0.2.0: fuera de la franja la pasada termina con ``FIN_HORARIO`` y el resto queda para la siguiente), y un solo
+   orquestador a la vez (bloqueo exclusivo);
 2. selector: los PDF de PIO del Drive (mismo recorrido que la importacion: desde 2026-04-01, sin RITA ni las
    subcarpetas excluidas) que aun no estan en el staging y que ningun lector registrado reconoce (tambien los de
    sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA;
@@ -46,7 +49,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 PROMPT_RUTA = Path(__file__).with_name("prompt_v2.txt")
 PROMPT_VERSION = "v2-2026-12-04"
 SALIDA_POR_DEFECTO = Path(r"C:\ControlFarmacias\estrategia_facturas\ia")
@@ -423,6 +426,11 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
             leidos += 1
             paginas += n_paginas
             continue
+        try:
+            puerta_horaria(dep.ahora())  # 0.2.0: tambien antes de cada documento (una pasada de las 16:00 no pasa de las 19:30)
+        except PuertaCerrada as e:
+            informe |= {"resultado": "FIN_HORARIO", "puerta": str(e)}
+            break
         texto = "\n".join(p.texto for p in documento.paginas)
         r = leer_documento(ruta, salida, prompt, dep, timeout)
         leidos += 1
@@ -525,8 +533,9 @@ def escribir_excel(salida: Path) -> Path:
 def escribir_sumas(salida: Path) -> None:
     ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", *sorted((salida / "lecturas").glob(
         "*.json")), *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
+    # 0.2.0: con LF (``newline="\\n"``), para que ``sha256sum -c`` lo compruebe tal cual en Windows.
     (salida / "SHA256SUMS.txt").write_text(
-        "".join(f"{_sha256(p)} *{p.relative_to(salida).as_posix()}\n" for p in ficheros), encoding="utf-8")
+        "".join(f"{_sha256(p)} *{p.relative_to(salida).as_posix()}\n" for p in ficheros), encoding="utf-8", newline="\n")
 
 
 # ---------------------------------------------------------------------------------------------------------- main

@@ -396,3 +396,51 @@ def test_prompt_versionado_y_modulo_sin_produccion():
     fuente = Path(o.__file__).read_text(encoding="utf-8")
     for prohibido in ("runtime_supabase", "supabase_client", "src.database", "noche_automatica", "pyodbc"):
         assert prohibido not in fuente
+
+
+# ---------------------------------------------------------------------- 0.2.0: tarea programada (Pio, 2026-12-07)
+
+
+def test_franja_antes_de_cada_documento(tmp_path):
+    """Si la pasada llega a las 19:30 a mitad, termina con FIN_HORARIO y el resto queda para la siguiente."""
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.pdf("b.pdf", respuesta=respuesta_ok(factura(numero="F-2")))
+    d = e.dep()
+    original = d.claude
+
+    def claude(*args):
+        r = original(*args)
+        e.hora = dt.datetime(2026, 12, 4, 19, 30, tzinfo=MADRID)
+        return r
+
+    d.claude = claude
+    informe = o.pasada(e.salida, d)
+    assert informe["resultado"] == "FIN_HORARIO" and informe["puerta"].startswith("FUERA_DE_HORARIO")
+    assert [x["estado"] for x in informe["documentos"]] == ["LEIDO"] and len(e.llamadas) == 1
+    assert not (e.salida / ".bloqueo_orquestador_ia").exists()
+    # El que no se leyo no queda en el indice: la siguiente pasada, dentro de la franja, lo lee.
+    e.hora = dt.datetime(2026, 12, 5, 10, 30, tzinfo=MADRID)
+    d2 = e.dep()
+    d2.claude = lambda *a: respuesta_ok(factura(numero="F-2"))
+    assert [x["estado"] for x in o.pasada(e.salida, d2)["documentos"]] == ["LEIDO"]
+
+
+def test_sumas_con_lf(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    o.pasada(e.salida, e.dep())
+    sumas = (e.salida / "SHA256SUMS.txt").read_bytes()
+    assert sumas and b"\r\n" not in sumas and sumas.endswith(b"\n")
+
+
+def test_bat_de_la_tarea_lanza_el_orquestador_sin_argumentos():
+    """El .bat de la tarea lanza el modulo con los limites por defecto (20 PDF, 120 paginas) y devuelve su codigo."""
+    bat = Path(o.__file__).resolve().parents[3] / "ejecutar_lector_ia.bat"
+    lineas = [x.strip() for x in bat.read_text(encoding="utf-8").splitlines()]
+    assert r"cd /d C:\ControlFarmacias\Programa" in lineas
+    [orden] = [x for x in lineas if "-m src.facturas.lector_ia.orquestador_staging" in x]
+    assert orden.startswith(r"C:\ControlFarmacias\Programa\.venv\Scripts\python.exe -B -m ")
+    tras_modulo = orden.split("-m src.facturas.lector_ia.orquestador_staging", 1)[1]
+    assert tras_modulo.split(">>", 1)[0].strip() == ""  # sin argumentos: ni --solo-seleccion ni limites
+    assert "set CODIGO_SALIDA=%ERRORLEVEL%" in lineas and "exit /b %CODIGO_SALIDA%" in lineas
