@@ -1,5 +1,5 @@
-"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7). CON AUTORIDAD desde el 2026-12-02 (DECISION DE PIO):
-sustituye a la 1.3.3 en el registro y en la tupla de autoridad. Repeticion fuera de linea contra la 1.3.3
+"""alliance-local 1.3.4 (DECISIONES DE PIO, 2026-11-30; tarea 7). CON AUTORIDAD del 2026-12-02 al 2026-12-07 (DECISION DE
+PIO); desde el 2026-12-07 la 1.3.5 la sustituye en el registro y en la tupla de autoridad (test_alliance_135.py). Repeticion fuera de linea contra la 1.3.3
 (certificacion/repeticion.py) y banco del espejo (179 facturas; 183 desde el 2026-12-02).
 
 - NORMAL, DEVOL. MASIVAS, PEDIDO ALVITA, CANJE DEVOL. y RECOGE CLIENTE en CARGOS: albaran de mercancia (CARGO).
@@ -41,13 +41,14 @@ RECHAZADAS_133 = {"08016111", "08015655", "08001585", "08002058", "08014713", "0
 RECHAZADAS_134 = {"08014334"}
 
 
-def test_sustituye_a_la_133_en_el_registro_y_tiene_la_autoridad():
+def test_fuera_del_registro_y_sin_autoridad_desde_el_07_12():
     assert (AdaptadorAlliance134.id, AdaptadorAlliance134.version) == ("alliance-local", "1.3.4")
     assert issubclass(AdaptadorAlliance134, AdaptadorAlliance133)
     alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
-    assert [(e.clase, e.version) for e in alliance] == [(AdaptadorAlliance134, "1.3.4")]  # nunca dos
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO) == {next(iter(AUTORIDAD_COMPOSITOR_AUTOMATICO)): ("alliance-local", "1.3.4")}
-    assert "alliance_133" not in Path(registro.__file__).read_text(encoding="utf-8")
+    assert [e.version for e in alliance] == ["1.3.5"]  # nunca dos; la 1.3.5 sustituye a la 1.3.4 (Pio, 2026-12-07)
+    assert ("alliance-local", "1.3.4") not in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
+    texto = Path(registro.__file__).read_text(encoding="utf-8")
+    assert "alliance_133" not in texto and "alliance_134" not in texto
 
 
 def _candidato(tipo, sentido, total):

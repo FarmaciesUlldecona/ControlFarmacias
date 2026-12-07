@@ -17,7 +17,8 @@ Hasta el 2026-11-30 estuvo fuera del registro y sin autoridad; ese dia sustituyo
 dos, porque el motor elige un unico lector por contenido y dos versiones de Alliance empatarian (LAYOUT_AMBIGUO). La
 1.3.2 (``alliance.AdaptadorAlliance``) y, desde el 2026-12-02, la 1.3.3 solo se ejecutan con un motor de lista
 explicita, por ejemplo en la repeticion fuera de linea version contra version (``certificacion/repeticion.py``).
-Tupla de autoridad desde el 2026-12-02: ``("alliance-local", "1.3.4")`` en ``compositor_automatico``.
+Tupla de autoridad desde el 2026-12-07: ``("alliance-local", "1.3.5")`` en ``compositor_automatico`` (del 2026-12-02 al
+2026-12-07, la 1.3.4).
 """
 from __future__ import annotations
 

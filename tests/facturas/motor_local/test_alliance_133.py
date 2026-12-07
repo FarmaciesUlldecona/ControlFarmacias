@@ -1,8 +1,8 @@
 """alliance-local 1.3.3 (DECISION DE PIO, 2026-11-28; CON AUTORIDAD del 2026-11-30 al 2026-12-02) y la repeticion
 fuera de linea version contra version (certificacion/repeticion.py).
 
-- Desde el 2026-12-02 (DECISION DE PIO) la 1.3.4 SUSTITUYE a la 1.3.3 en el registro y en la tupla de autoridad (nunca
-  dos: LAYOUT_AMBIGUO). La 1.3.3 y la 1.3.2 solo se ejecutan con un motor de lista explicita.
+- Desde el 2026-12-02 (DECISION DE PIO) la 1.3.4 SUSTITUYE a la 1.3.3 en el registro y en la tupla de autoridad, y desde
+  el 2026-12-07 la 1.3.5 a la 1.3.4 (nunca dos: LAYOUT_AMBIGUO). La 1.3.3 y la 1.3.2 solo se ejecutan con un motor de lista explicita.
 - PACTO COMERCIAL = CARGO solo si es positivo y RAPPEL MENSUAL = ABONO solo si es negativo.
 - En el PDF Alliance del 2AP (sin esos conceptos) la 1.3.3 da la misma salida que la 1.3.2, salvo la version.
 - Con el espejo local (espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla): 08005254 (PACTO COMERCIAL) y 08013786 (RAPPEL MENSUAL) pasan el contrato
@@ -34,9 +34,9 @@ def test_fuera_del_registro_y_sin_autoridad_desde_la_134():
     assert (AdaptadorAlliance133.id, AdaptadorAlliance133.version) == ("alliance-local", "1.3.3")
     assert issubclass(AdaptadorAlliance133, AdaptadorAlliance)
     alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
-    assert [e.version for e in alliance] == ["1.3.4"]  # nunca dos
+    assert [e.version for e in alliance] == ["1.3.5"]  # nunca dos
     assert all(e.clase not in (AdaptadorAlliance, AdaptadorAlliance133) for e in registro.REGISTRO_ADAPTADORES_LOCALES)
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.4")
+    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.5")
 
 
 def test_el_registro_es_una_lista_explicita_sin_descubrimiento():
@@ -45,8 +45,8 @@ def test_el_registro_es_una_lista_explicita_sin_descubrimiento():
     assert not any(isinstance(n, (ast.Import, ast.ImportFrom)) and any(
         a.name in ("importlib", "pkgutil") for a in n.names) for n in ast.walk(arbol))
     assert "import_module" not in fuente and "iter_modules" not in fuente
-    assert "from .alliance_134 import AdaptadorAlliance134" in fuente and "from .alliance import" not in fuente
-    assert "alliance_133" not in fuente
+    assert "from .alliance_135 import AdaptadorAlliance135" in fuente and "from .alliance import" not in fuente
+    assert "alliance_133" not in fuente and "alliance_134" not in fuente
     assert isinstance(registro.REGISTRO_ADAPTADORES_LOCALES, tuple)
 
 
