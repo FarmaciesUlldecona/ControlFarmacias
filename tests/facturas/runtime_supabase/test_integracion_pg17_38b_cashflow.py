@@ -349,6 +349,22 @@ def test_sin_fichero_o_ambiguo_solo_informe(cf, ficheros, detalle):
     assert (codigo, informe["resultado"], informe["detalle_error"], informe["registrado"]) == (
         ic.CODIGO_ERROR, "ERROR", detalle, False)
     assert cf.cliente.rpcs == [] and cf.pg.sql(CONTEOS) == "0|0|0"
+    # C1 revisada (Pio, 2026-12-08): aviso claro en el informe y en resumen.txt.
+    assert informe["aviso"].startswith("No se ha importado nada")
+    resumen = next((cf.tmp / "cf" / "informes").rglob("resumen.txt")).read_text(encoding="utf-8")
+    assert "AVISO: No se ha importado nada" in resumen
+
+
+def test_un_unico_excel_con_otro_nombre_se_importa(cf):
+    """C1 revisada (DECISION DE PIO, 2026-12-08): el unico Excel de la carpeta se importa aunque su nombre no empiece
+    por CASHFLOW, tambien .xlsx; las hojas las exige la lectura."""
+    ef.excel(cf.carpeta, "Previsio tresoreria 2027.xlsx")
+    codigo, informe = cf.importar("MANUAL", "REAL")
+    assert (codigo, informe["resultado"], informe["registrado"]) == (ic.CODIGO_OK, "OK", True)
+    assert "aviso" not in informe
+    assert cf.pg.sql("select archivo_nombre || ':' || estado from public.cf_cashflow_importaciones") == (
+        "Previsio tresoreria 2027.xlsx:OK")
+    assert Path(informe["copia"]).suffix == ".xlsx"
 
 
 # --------------------------------------------------------------------------- puertas y postcheck

@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
+Actualizado: 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, se llame como se llame; comparación
+READ_ONLY de vencimientos con el Excel y cruce de las 83 Alliance de Fedicom, todas en la base); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
 todas las de PIO; la copia 92a0986c de 5450053787 queda en REVISION; horas de la 46-D en hora local);
 2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
 `BLOQUEANTE` para Cofares (D-A) y `FORMATO_COFARES` encendida; la noche sigue solo con Alliance; primera tanda de 5
@@ -458,6 +459,26 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   calcula como fecha + 15 sin exigir el mismo mes (en 4 de las 7 devoluciones leídas, +15 cae en el mes siguiente).
 - **Tests:** `tests/facturas/certificacion/test_validadores_ia_plazo.py` y los de la 0.3.0 en
   `tests/facturas/lector_ia/test_orquestador_staging.py`. El banco saneado da el mismo resultado (268 AUTO_OK).
+
+### Cashflow: selección del Excel por «el único de la carpeta» (2026-12-08)
+
+- **Decisión de Pio (2026-12-08):** el nombre del Excel puede cambiar. `importar_cashflow.seleccionar_fichero` toma el
+  único Excel (`.xlsm` o `.xlsx`, sin `~$`) de `C:\GoogleDrive\CASHFLOW`, se llame como se llame; las hojas PÍO, RITA y
+  SL las sigue exigiendo la lectura (`HOJA_AUSENTE`). Con 0 o con 2 o más, `ERROR` sin registrar nada, con los
+  códigos de siempre en `detalle_error` y un `aviso` claro (nombres de los ficheros) en el informe y en `resumen.txt`.
+  La copia estable conserva la extensión del original. Regla en REGLAS_CRITICAS («Selección del fichero»).
+- **Carpeta hoy (16:55):** un solo fichero, `CASHFLOW.xlsm`, modificado el 2026-12-02 12:56; por eso las noches desde
+  el 03/12 dan `SIN_CAMBIOS` (la importación vigente es la del 03/12 08:10 UTC).
+- **Tests:** `test_cashflow_38b.py` (selección y aviso; copia de un `.xlsx`) y `test_integracion_pg17_38b_cashflow.py`
+  (aviso en el informe y en `resumen.txt`; un `.xlsx` con otro nombre se importa `OK`).
+- **Comparación READ_ONLY base ↔ Excel (2026-12-08, sin tocar nada;
+  `C:\ControlFarmacias\estrategia_facturas\cashflow_vencimientos_0812\`):** Cofares cuadra por decena desde julio
+  salvo 1751,42 (01/08) y 35,86 (01/12) solo en el Excel y los 177,74 de 5460017198 (vencimiento sin importe); Alliance
+  cuadra en las decenas futuras 11/12, 21/12, 11/01, 21/01 y 01/03, y en las demás el Excel lleva casi siempre más. Las
+  83 facturas de Alliance de Fedicom (abril–10/11) están todas en la base con el mismo total y fecha
+  (`C:\ControlFarmacias\fedicom_0\cruce_0812\`). Ningún concepto del cashflow tiene el CIF de Alliance ni de Cofares.
+- **Propuestas para el 2026-12-09 (Pio, sin aplicar):** R14 para los 8 vencimientos sin importe (7 de Alliance y
+  5460017198) y asociar los CIF de Alliance y Cofares a su concepto del cashflow.
 
 ### Lector IA 0.4.0: B17733601 solo abonos a favor de PIO y relectura de «sin vencimientos» (2026-12-08)
 

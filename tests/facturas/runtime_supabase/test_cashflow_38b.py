@@ -287,20 +287,33 @@ def test_los_codigos_de_error_no_llevan_conceptos_ni_categorias(tmp_path):
 # --------------------------------------------------------------------------- seleccion y copia (C1)
 
 
-def test_seleccion_exige_un_unico_xlsm_que_empieza_por_cashflow(tmp_path):
-    with pytest.raises(ic.ErrorExcel, match="EXCEL_NO_ENCONTRADO"):
+def test_seleccion_el_unico_excel_se_llame_como_se_llame(tmp_path):
+    """C1 revisada (DECISION DE PIO, 2026-12-08): el unico .xlsm o .xlsx, sin contar los temporales ~$, aunque su
+    nombre no empiece por CASHFLOW; con 0 o con 2 o mas, error y aviso claro."""
+    with pytest.raises(ic.ErrorExcel, match="^EXCEL_NO_ENCONTRADO$"):
         ic.seleccionar_fichero(tmp_path)
     (tmp_path / "~$CASHFLOW 2026.xlsm").write_bytes(b"temporal")
-    (tmp_path / "CASHFLOW 2026.xlsx").write_bytes(b"otra extension")
-    (tmp_path / "copia CASHFLOW.xlsm").write_bytes(b"otro prefijo")
-    with pytest.raises(ic.ErrorExcel, match="EXCEL_NO_ENCONTRADO"):
+    (tmp_path / "~$otro.xlsx").write_bytes(b"temporal")
+    (tmp_path / "notas.txt").write_bytes(b"no es Excel")
+    (tmp_path / "CASHFLOW.xls").write_bytes(b"formato antiguo")
+    with pytest.raises(ic.ErrorExcel, match="^EXCEL_NO_ENCONTRADO$"):
         ic.seleccionar_fichero(tmp_path)
-    unico = tmp_path / "CASHFLOW 2026 v3.xlsm"
+    aviso = ic.aviso_seleccion("EXCEL_NO_ENCONTRADO", tmp_path)
+    assert aviso.startswith("No se ha importado nada") and "RITA" in aviso
+    unico = tmp_path / "Previsio tresoreria 2027.xlsm"
     unico.write_bytes(b"x")
     assert ic.seleccionar_fichero(tmp_path) == unico
-    (tmp_path / "CASHFLOW antiguo.XLSM").write_bytes(b"y")
-    with pytest.raises(ic.ErrorExcel, match="EXCEL_AMBIGUO:2"):
+    (tmp_path / "CASHFLOW antiguo.XLSX").write_bytes(b"y")
+    with pytest.raises(ic.ErrorExcel, match="^EXCEL_AMBIGUO:2$"):
         ic.seleccionar_fichero(tmp_path)
+    aviso = ic.aviso_seleccion("EXCEL_AMBIGUO:2", tmp_path)
+    assert "hay 2 Excel" in aviso and "CASHFLOW antiguo.XLSX" in aviso and unico.name in aviso
+    (tmp_path / "CASHFLOW antiguo.XLSX").unlink()
+    solo_xlsx = tmp_path / "CASHFLOW 2027.xlsx"
+    unico.unlink()
+    solo_xlsx.write_bytes(b"z")
+    assert ic.seleccionar_fichero(tmp_path) == solo_xlsx
+    assert ic.aviso_seleccion("HOJA_AUSENTE:RITA", tmp_path) is None
 
 
 def test_copia_estable_con_el_mismo_sha(tmp_path):
@@ -314,6 +327,11 @@ def test_copia_estable_con_el_mismo_sha(tmp_path):
     assert sha == hashlib.sha256(b"contenido del libro").hexdigest()
     assert copia == tmp_path / "copias" / f"2026-11-22_{sha[:8]}.xlsm"
     assert copia.read_bytes() == original.read_bytes()
+    # C1 revisada (Pio, 2026-12-08): un .xlsx se copia con su extension.
+    otro = tmp_path / "origen" / "Tresoreria.xlsx"
+    otro.write_bytes(b"otro libro")
+    copia, sha = ic.copiar_estable(otro, tmp_path / "copias", dt.date(2026, 12, 8))
+    assert copia == tmp_path / "copias" / f"2026-12-08_{sha[:8]}.xlsx"
 
 
 def test_copia_inestable_es_error(tmp_path, monkeypatch):

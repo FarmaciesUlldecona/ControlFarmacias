@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP con el OK de Pio, 21
+Actualizado: 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, .xlsm o .xlsx, se llame como se llame, con
+las hojas PÍO, RITA y SL; con 0 o con 2 o más, ERROR con aviso; decisión de Pio); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP con el OK de Pio, 21
 facturas CONCILIADAS; relectura de la IA «una sola vez» = con éxito y orquestador 0.4.1); 2026-12-08 (Cofares con autoridad SOLO en la ruta manual, `cofares-local` 2.2.1, con su contrato siempre
 `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en la conciliación productiva; la ruta automática sigue solo con
 Alliance; decisión de Pio); 2026-12-08 (lector IA en sombra: B17733601 solo para abonos a favor de PIO, COBRO a 15–30 días desde
@@ -1250,6 +1251,11 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
   saneado: sin rutas, SID, correos ni cuentas. Postcheck por fila antes y después: solo cambian las filas de esa
   importación. Informe sin conceptos ni categorías. Lanzarlo pide confirmación (regla `ask` `*importar_cashflow*`).
   Concreciones en DISENO §10: las cuatro primeras, decididas por Pio el 2026-11-22; el resto, `PROPUESTA`.
+- **Selección del fichero (C1 revisada, DECISIÓN DE PIO, 2026-12-08: el nombre del Excel puede cambiar):** en
+  `C:\GoogleDrive\CASHFLOW` se importa el **único** Excel (`.xlsm` o `.xlsx`, sin contar los temporales `~$`), aunque
+  su nombre no empiece por `CASHFLOW`, siempre que tenga las hojas PÍO, RITA y SL (si falta una, `HOJA_AUSENTE`:
+  `ERROR`). Con 0 o con 2 o más no se importa nada: `ERROR` (`EXCEL_NO_ENCONTRADO` / `EXCEL_AMBIGUO:<n>`) con un aviso
+  claro en el informe y en `resumen.txt` que nombra los ficheros. Antes: el único `.xlsm` que empezaba por `CASHFLOW`.
 - **Postchecks:** `TABLAS_CASHFLOW` en la noche y en las series 2BJ y 2BP, fuera del criterio por fila e informadas
   aparte (`postcheck["cashflow"]`), sin afectar al veredicto, como Pagos.
 - **Despliegue y acceso:** `pruebas/auditoria_h7/desplegar_38.py` (ensayado con la imitación del `postgres` de
