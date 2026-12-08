@@ -52,12 +52,14 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.4.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.4.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
 # en REVISION SOLO por «sin vencimientos» (``requiere_relectura``). La lectura anterior se guarda en
 # ``lecturas_anteriores``; si la relectura falla, el documento sigue LEIDO con su lectura anterior.
+# 0.4.1 (Pio, 2026-12-08): en la relectura, primero se escribe la lectura nueva y despues se mueve la anterior
+# (``_sustituir_lectura``): un fallo al escribir la nueva ya no deja el documento sin lectura.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -368,6 +370,27 @@ def requiere_relectura(salida: Path, sha: str) -> bool:
         return False
 
 
+def _sustituir_lectura(salida: Path, sha: str, lectura: dict) -> None:
+    """0.4.1 (Pio, 2026-12-08): primero se escribe la lectura nueva y despues se mueve la anterior. La nueva se escribe
+    entera en ``lecturas/{sha}.nueva`` (fuera del ``*.json`` que leen el Excel y las sumas); si eso falla, la anterior
+    sigue en su sitio sin tocar. Solo entonces la anterior pasa a ``lecturas_anteriores`` (fuera de la carpeta que lee
+    el Excel) y la nueva ocupa su nombre. Si no se puede mover la anterior, se borra la nueva y la anterior se queda."""
+    actual = salida / "lecturas" / f"{sha}.json"
+    nueva = actual.with_name(f"{sha}.nueva")
+    _escribir_json(nueva, lectura)
+    try:
+        prompt_previo = json.loads(actual.read_text(encoding="utf-8"))["prompt"]
+        # Nombre corto (16 del sha + prompt) por el limite de 260 de las rutas de Windows; el JSON lleva el sha256
+        # completo.
+        destino = salida / "lecturas_anteriores" / f"{sha[:16]}_{prompt_previo}.json"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(actual, destino)
+    except BaseException:
+        nueva.unlink(missing_ok=True)
+        raise
+    os.replace(nueva, actual)
+
+
 def _sha256(ruta: Path) -> str:
     return hashlib.sha256(ruta.read_bytes()).hexdigest()
 
@@ -481,18 +504,14 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
             facturas = validar_y_sanear(r["lectura"], texto)
             entrada |= {"estado": "LEIDO", "facturas": len(facturas),
                         "resultados": dict(Counter(f["validacion"]["resultado"] for f in facturas))}
-            if relectura:  # la lectura anterior se conserva, fuera de la carpeta que lee el Excel
-                previa = salida / "lecturas" / f"{sha}.json"
-                prompt_previo = json.loads(previa.read_text(encoding="utf-8"))["prompt"]
-                # Nombre corto (16 del sha + prompt) por el limite de 260 de las rutas de Windows; el JSON lleva el
-                # sha256 completo.
-                destino = salida / "lecturas_anteriores" / f"{sha[:16]}_{prompt_previo}.json"
-                destino.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(previa, destino)
-            _escribir_json(salida / "lecturas" / f"{sha}.json", {
+            lectura = {
                 "sha256": sha, "ruta": entrada["ruta"], "paginas": n_paginas, "leido_at": entrada["leido_at"],
                 "orquestador": VERSION, "prompt": PROMPT_VERSION, "validadores": v.VERSION, "uso": r["uso"],
-                "procedencia": f"IA_STAGING:{PROMPT_VERSION}", "autoridad": False, "facturas": facturas})
+                "procedencia": f"IA_STAGING:{PROMPT_VERSION}", "autoridad": False, "facturas": facturas}
+            if relectura:
+                _sustituir_lectura(salida, sha, lectura)
+            else:
+                _escribir_json(salida / "lecturas" / f"{sha}.json", lectura)
         elif relectura:  # sigue LEIDO con su lectura anterior; la pasada siguiente lo vuelve a intentar
             entrada |= {"estado": "LEIDO", "motivo": f"RELECTURA_{r['estado']}", "detalle": r["detalle"],
                         "leido_at": anterior.get("leido_at")}

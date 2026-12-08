@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -584,6 +585,61 @@ def test_relectura_fallida_deja_la_lectura_anterior_y_se_reintenta(tmp_path, mon
     d.claude = lambda *a: respuesta_ok(factura(condiciones_pago="30 días", **SIN_VENC))
     assert o.pasada(e.salida, d)["documentos"][0]["relectura"] is True
     assert json.loads((e.salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))["prompt"] == o.PROMPT_VERSION
+
+
+# 0.4.1 (Pio, 2026-12-08): primero se escribe la lectura nueva y despues se mueve la anterior.
+
+def _relectura_preparada(tmp_path, monkeypatch):
+    e = Escenario(tmp_path)
+    e.pdf("solo_venc.pdf", respuesta=respuesta_ok(factura(**SIN_VENC)))
+    primera_pasada_con_prompt_v2(e, monkeypatch)
+    [sha] = o.leer_indice(e.salida)
+    d = e.dep()
+    d.claude = lambda *a: respuesta_ok(factura(condiciones_pago="30 días", **SIN_VENC))
+    return e, d, sha, (e.salida / "lecturas" / f"{sha}.json").read_bytes()
+
+
+def test_relectura_si_falla_escribir_la_nueva_la_anterior_no_se_toca(tmp_path, monkeypatch):
+    e, d, sha, antes = _relectura_preparada(tmp_path, monkeypatch)
+    escribir = o._escribir_json
+
+    def escribir_que_falla(ruta, datos):
+        if ruta.name == f"{sha}.nueva":
+            raise OSError("disco lleno")
+        escribir(ruta, datos)
+
+    monkeypatch.setattr(o, "_escribir_json", escribir_que_falla)
+    with pytest.raises(OSError):
+        o.pasada(e.salida, d)
+    assert (e.salida / "lecturas" / f"{sha}.json").read_bytes() == antes
+    assert sorted(p.name for p in (e.salida / "lecturas").iterdir()) == [f"{sha}.json"]
+    assert not (e.salida / "lecturas_anteriores").exists()
+
+
+def test_relectura_la_nueva_se_escribe_antes_de_mover_la_anterior(tmp_path, monkeypatch):
+    e, d, sha, antes = _relectura_preparada(tmp_path, monkeypatch)
+    reemplazar = os.replace
+    vistas = []
+
+    def mover_que_falla(origen, destino):
+        if Path(destino).parent.name == "lecturas_anteriores":
+            nueva = e.salida / "lecturas" / f"{sha}.nueva"
+            vistas.append(json.loads(nueva.read_text(encoding="utf-8"))["prompt"])
+            raise OSError("bloqueado")
+        reemplazar(origen, destino)
+
+    monkeypatch.setattr(o.os, "replace", mover_que_falla)
+    with pytest.raises(OSError):
+        o.pasada(e.salida, d)
+    assert vistas == [o.PROMPT_VERSION]  # la nueva ya estaba entera en disco antes de mover la anterior
+    assert (e.salida / "lecturas" / f"{sha}.json").read_bytes() == antes
+    assert sorted(p.name for p in (e.salida / "lecturas").iterdir()) == [f"{sha}.json"]
+    monkeypatch.undo()
+    # La pasada siguiente vuelve a intentarlo y termina bien.
+    assert o.pasada(e.salida, d)["documentos"][0]["relectura"] is True
+    assert sorted(p.name for p in (e.salida / "lecturas").iterdir()) == [f"{sha}.json"]
+    assert json.loads((e.salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))["prompt"] == o.PROMPT_VERSION
+    assert (e.salida / "lecturas_anteriores" / f"{sha[:16]}_v2-2026-12-04.json").read_bytes() == antes
 
 
 def test_requiere_relectura_falla_cerrado(tmp_path):
