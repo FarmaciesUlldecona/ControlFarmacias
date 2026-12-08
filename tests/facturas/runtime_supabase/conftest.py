@@ -146,6 +146,24 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_42_y_segundo_intento_revierte",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_42_es_de_solo_lectura",
         "test_postcondiciones_en_la_plantilla_42"),
+    # 45-D (2026-12-01): paginas que no son factura y OTRA_FARMACIA desplegadas en produccion. El commit de la 45-D
+    # (f70ebe0, solo docs) no los paso a la historica; entran con el 46-D.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_45_paginas_otra_farmacia.py
+    "test_integracion_pg17_45_paginas_otra_farmacia.py": (
+        "test_rollback_45_devuelve_exactamente_el_esquema_42",
+        "test_la_45_marca_c3522aac_con_su_motivo_y_el_rollback_lo_devuelve",
+        "test_la_45_no_marca_c3522aac_si_tiene_facturas_falla_cerrada",
+        "test_ensayo_completo_despliegue_45_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_45_es_de_solo_lectura",
+        "test_postcondiciones_en_una_base_con_la_45"),
+    # 46-D (2026-12-07): claim que salta las apartadas y opcion C de 08014334 desplegadas en produccion.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_46.py
+    "test_integracion_pg17_46.py": (
+        "test_rollback_46_devuelve_exactamente_el_esquema_45",
+        "test_rollback_deshace_la_opcion_c_y_falla_cerrado_si_ya_esta_conciliada",
+        "test_ensayo_completo_despliegue_46_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_46_es_de_solo_lectura",
+        "test_precondicion_falla_sin_la_factura", "test_postcondiciones_en_una_base_con_la_46"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del
