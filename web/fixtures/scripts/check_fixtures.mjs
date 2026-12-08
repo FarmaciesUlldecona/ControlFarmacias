@@ -49,7 +49,7 @@ import { leerSemillaPagos } from '../../app/server/pagos/rutas.ts';
 import { agregar as agregarCalendario, resumenAnio, sinFecha as sinFechaCalendario } from '../../app/server/pagos/calendario.ts';
 import { PESTANAS_VENCIMIENTOS, cumpleBusquedaLista } from '../../app/server/pagos/lista.ts';
 import {
-  CATEGORIAS_SIN_MEDIA, CONFIG_CASHFLOW, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
+  CATEGORIAS_SIN_MEDIA, CONCEPTOS_DE_BAJA, CONFIG_CASHFLOW, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
 } from '../../app/server/cashflow/cashflow.ts';
 import { RUTA_SEMILLA_APUNTES, vencimientoCashflow } from '../../app/server/cashflow/rutas.ts';
 import { FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, RUTA_CASHFLOW, generarCashflow, serializarCashflow } from './gen_cashflow.mjs';
@@ -1616,7 +1616,8 @@ comprobar('H7-REAL-10: previsión por concepto y MES: media de 12 meses en su l�
   const hef = L('RITA', 'RS Proveedores', 'HEFAME').celdas;
   // ALLIANCE noviembre: Excel 520 (> vencimientos 472,22) frente a la media de 11–30/11 (12.000): 11.480 en 21–30/11.
   const all = L('PIO', 'RS Proveedores', 'ALLIANCE').celdas;
-  const cof = L('RITA', 'RS Proveedores', 'COFARES').celdas['2026-12-01'];
+  // H7-REAL-12: COFARES de RITA, reclasificado a «RS Pago mayorista».
+  const cof = L('RITA', 'RS Pago mayorista', 'COFARES').celdas['2026-12-01'];
   const soe = L('RITA', 'RE Cobro SOE', 'CatSalut receptes');
   const ok = tpv.celdas['2026-11-11'].fuente === 'MEDIA' && tpv.celdas['2026-11-11'].importe === 10000 && base12.length === 12 && base12[0] === '2025-11-11' && base12[11] === '2026-10-11'
     && nav.fuente === 'EXCEL' && nav.importe === 12500 && nav.mes?.gana === 'MEDIA' && nav.mes.media === 30000 && nav.mes.diferencia === 17500 && nav.mes.decena_diferencia === '2026-12-01'
@@ -1642,7 +1643,7 @@ comprobar('H7-REAL-10: CATEGORIAS_SIN_MEDIA: «no relacionadas» y traspasos ext
   return si(malos.length === 0 && f['2027-02-01'].fuente === 'EXCEL' && f['2027-02-01'].importe === -2500 && f['2026-12-01'] === undefined
     && futuras.every((d) => r.vistas.PIO.decenas[d].no_relacionadas === null && r.vistas.RITA.decenas[d].no_relacionadas === null), malos.slice(0, 3).join(', '));
 });
-comprobar('H7-REAL-10: esporádicos por el año anterior (reparación de la cámara 6.000 en 21–31/03/2027; pagas extra; KENVUE y DERMOFARMACIA en 03/2027) y terminado «Mantenimiento antiguo» (sin media; aviso gris con su último movimiento)', () => {
+comprobar('H7-REAL-10: esporádicos por el año anterior (reparación de la cámara 6.000 en 21–31/03/2027; pagas extra; KENVUE en 03/2027; DERMOFARMACIA, de baja desde H7-REAL-12) y terminado «Mantenimiento antiguo» (sin media; aviso gris con su último movimiento)', () => {
   const r = calcularCashflow(cashflowDatos);
   const L = (v, con) => r.vistas[v].lineas.find((l) => l.concepto === con).celdas;
   const rep = L('PIO', PAGO_HACE_8_MESES.concepto);
@@ -1762,12 +1763,15 @@ comprobar('H7-REAL-8/10: media de 12 meses (config); la reparación de PIO de 21
     && isDeepStrictEqual(c['2027-03-21'].media.base.map((b) => b.clave), [PAGO_HACE_8_MESES.decena_inicio]), JSON.stringify({ nov: c?.['2026-11-21']?.importe, mar: c?.['2027-03-21']?.importe }));
 });
 comprobar('H7-REAL-8: fusiones por prefijo: PIO «DERMOPHARMACIE I PERF…» → «DERMOFARMACIA PERFUMERIA SL» (texto del Excel, 120 + 80); RITA ambiguo (dos nombres), sin fusionar; saldos idénticos sin fusiones', () => {
-  const r = calcularCashflow(cashflowDatos);
+  // H7-REAL-12: la baja de DERMOFARMACIA cubre la equivalencia fusionada (sin fusionar, el alias seguiría previsto): la
+  // comparación de saldos con y sin fusiones, sin esa baja (lo que se compara aquí es la fusión).
+  const tablas = { bajas: CONCEPTOS_DE_BAJA.filter((b) => b.concepto !== 'DERMOFARMACIA') };
+  const r = calcularCashflow({ ...cashflowDatos, tablas });
   const nombres = (v) => r.vistas[v].lineas.filter((l) => l.categoria === 'RS Proveedores' && /^DERMO/.test(l.concepto)).map((l) => l.concepto).sort();
   const pio = r.vistas.PIO.lineas.find((l) => l.concepto === 'DERMOFARMACIA PERFUMERIA SL');
   // Sin fusiones: los alias de CONCEPTOS_EQUIVALENTES con otro nombre (mismos importes); el resto, igual.
   const alias = new Set(['PIO', 'RITA'].flatMap((c) => [...resolverEquivalencias(cashflowDatos.importes.filter((f) => f.cuenta === c && f.concepto !== null).map((f) => f.concepto)).mapa.keys()]));
-  const sinFusiones = calcularCashflow({ ...cashflowDatos, importes: cashflowDatos.importes.map((f) => (alias.has(f.concepto) ? { ...f, concepto: `ZZ ${f.concepto}` } : f)) });
+  const sinFusiones = calcularCashflow({ ...cashflowDatos, tablas, importes: cashflowDatos.importes.map((f) => (alias.has(f.concepto) ? { ...f, concepto: `ZZ ${f.concepto}` } : f)) });
   const distintos = ['PIO', 'RITA', 'CONSOLIDADO'].flatMap((v) => r.decenas.filter((d) => r.vistas[v].decenas[d].saldo !== sinFusiones.vistas[v].decenas[d].saldo).map((d) => `${v} ${d}`));
   return si(isDeepStrictEqual(nombres('PIO'), ['DERMOFARMACIA PERFUMERIA SL']) && pio.celdas['2026-03-11'].importe === -200 && isDeepStrictEqual(pio.incluye, ['DERMOPHARMACIE I PERFUMERIA'])
     && isDeepStrictEqual(nombres('RITA'), ['DERMOFARMACIA PERFUMERIA SL', 'DERMOFARMACIA PERFUMES BCN', 'DERMOPHARMACIE I PERFUMERIA'])
@@ -1793,10 +1797,27 @@ comprobar('H7-REAL-11: horizonte completo (Decenas de 11–20/10/2026 a 01–10/
   const t = r.avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO');
   return si(d[0].clave === '2026-10-11' && d[d.length - 1].clave === '2027-11-01' && m[0].clave === '2026-08' && m[m.length - 1].clave === '2027-11'
     && intelia?.baja?.desde === '2026-12-01' && intelia.celdas['2027-01-01'] === undefined && intelia.baja.excel_ignorado['2027-01-01'] === -250
-    && isDeepStrictEqual(r.bajas, { aplicados: { PIO: 1, RITA: 0 }, sin_coincidencia: 1, ambiguos: 0 })
+    // H7-REAL-12: PIO también DERMOFARMACIA y «Sueldo titular»; RITA: INTELIA y «Sueldo titular» sin coincidencia y
+    // DERMOFARMACIA ambiguo (dos nombres).
+    && isDeepStrictEqual(r.bajas, { aplicados: { PIO: 3, RITA: 0 }, sin_coincidencia: 2, ambiguos: 1 })
     && t.length === 1 && t[0].detalle?.concepto === 'Mantenimiento antiguo' && t[0].detalle.media_mensual === 300
     && new Set(t.map((a) => `${a.cuenta}|${a.detalle?.concepto}`)).size === t.length,
   JSON.stringify({ d: [d[0]?.clave, d.at(-1)?.clave], m: [m[0]?.clave, m.at(-1)?.clave], baja: intelia?.baja, bajas: r.bajas, t: t.map((a) => a.detalle) }));
+});
+comprobar('H7-REAL-12: siempre visibles (PIO «LIQUIDACIÓ COLEGI PIO» en «RE Cobro SOE» existe sin cifras; RITA «Bizum» hueco en «RE Bizum (cobro)»), COFARES de RITA en «RS Pago mayorista» con saldos idénticos y bajas de DERMOFARMACIA y «Sueldo titular» (su Excel no cuenta)', () => {
+  const r = calcularCashflow(cashflowDatos);
+  const sinReclas = calcularCashflow({ ...cashflowDatos, tablas: { reclasificaciones: [] } });
+  const bon = r.vistas.PIO.lineas.find((l) => l.concepto === 'LIQUIDACIÓ COLEGI PIO' && l.categoria === 'RE Cobro SOE');
+  const biz = r.vistas.RITA.lineas.find((l) => l.concepto === 'Bizum');
+  const cof = r.vistas.RITA.lineas.find((l) => l.concepto === 'COFARES');
+  const st = r.vistas.PIO.lineas.find((l) => l.categoria === 'RS Sueldo titular');
+  const distintos = ['PIO', 'RITA', 'CONSOLIDADO'].flatMap((v) => r.decenas.filter((d) => r.vistas[v].decenas[d].saldo !== sinReclas.vistas[v].decenas[d].saldo).map((d) => `${v} ${d}`));
+  const futurasBon = Object.values(bon?.celdas ?? {}).filter((c) => !c.real).length;
+  return si(bon?.siempre_visible?.hueco === false && futurasBon === 0 && biz?.siempre_visible?.hueco === true && biz.categoria === 'RE Bizum (cobro)' && Object.keys(biz.celdas).length === 0
+    && cof?.categoria === 'RS Pago mayorista' && cof.reclasificada?.de === 'RS Pago proveedores' && distintos.length === 0
+    && isDeepStrictEqual(st?.baja?.excel_ignorado, { '2026-12-21': -3000, '2027-01-21': -3000 }) && Object.values(st.celdas).length === 0
+    && r.vistas.PIO.lineas.find((l) => l.concepto === 'DERMOFARMACIA PERFUMERIA SL')?.celdas['2027-03-11'] === undefined,
+  JSON.stringify({ bon: bon?.siempre_visible, futurasBon, biz: biz?.siempre_visible, cof: [cof?.categoria, cof?.reclasificada], distintos: distintos.slice(0, 3), st: st?.baja }));
 });
 
 // --- Casos H7-AP1: apuntes manuales (migración 40), semilla web/fixtures/cashflow/apuntes.json ---------------------

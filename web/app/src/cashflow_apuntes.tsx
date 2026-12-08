@@ -102,7 +102,11 @@ interface Estado {
   importe: string; fecha: string; frecuencia: string; dia: string; inicio: string; fin: string; nota: string; motivo: string;
 }
 /** Celda de la que sale el formulario: cuenta, categoría y concepto fijos; fecha dentro de la decena (o el mes). */
-export interface CeldaFija { cuenta: CuentaCashflow; categoria: string; concepto: string; desde: string; hasta: string; texto: string }
+export interface CeldaFija {
+  cuenta: CuentaCashflow; categoria: string; concepto: string; desde: string; hasta: string; texto: string;
+  /** H7-REAL-12: hueco de un concepto siempre visible que no está en el Excel: se guarda como concepto nuevo. */
+  nuevo?: boolean;
+}
 /** Edición: lo anterior se anula (con motivo) y se crea lo nuevo en la misma transacción. */
 export interface Edicion { tabla: TablaAnulable; fila: ApunteCashflow | RecurrenteCashflow }
 
@@ -111,7 +115,8 @@ export interface PresetApunte { cuenta: CuentaCashflow; categoria: string; conce
 
 function estadoInicial(fija: CeldaFija | null, edicion: Edicion | null, preset: PresetApunte | null = null): Estado {
   const base: Estado = {
-    tipo: 'SUELTO', cuenta: fija?.cuenta ?? 'PIO', categoria: fija?.categoria ?? '', concepto: fija?.concepto ?? '', nombreNuevo: '', cif: '',
+    tipo: 'SUELTO', cuenta: fija?.cuenta ?? 'PIO', categoria: fija?.categoria ?? '',
+    concepto: fija?.nuevo ? NUEVO : fija?.concepto ?? '', nombreNuevo: fija?.nuevo ? fija.concepto : '', cif: '',
     importe: '', fecha: '', frecuencia: 'MENSUAL', dia: '', inicio: '', fin: '', nota: '', motivo: '',
   };
   if (preset !== null) {
@@ -175,12 +180,20 @@ export function FormularioApunte({ d, fija = null, edicion = null, preset = null
     setErrores({});
     setGeneral(null);
     const cuerpo = cuerpoAlta(e);
+    // H7-REAL-12: con la celda fija, cuenta, categoría y concepto (también el nuevo de un hueco) no son campos: su error va
+    // como mensaje general.
+    const ocultos = fija ? ['cuenta', 'categoria', 'concepto', 'concepto_nuevo', 'proveedor_cif'] : [];
     const v = validarAlta(cuerpo);
-    if (!v.ok) { setErrores(v.errores); return; }
+    if (!v.ok) {
+      const oculto = Object.entries(v.errores).find(([k]) => ocultos.includes(k));
+      if (oculto) setGeneral(oculto[1]);
+      setErrores(v.errores);
+      return;
+    }
     // Las mismas reglas que la BD, con lo que la pantalla ya ha leído (editar: como si lo anterior ya estuviera anulado).
     const sin = edicion === null ? ctx : { ...ctx, previsiones: { ...ctx.previsiones, apuntes: ctx.previsiones.apuntes.filter((x) => x.id !== edicion.fila.id), recurrentes: ctx.previsiones.recurrentes.filter((x) => x.id !== edicion.fila.id) } };
     const f = comprobarAlta(v.datos as AltaApunte, sin);
-    if (f) { if (f.campo) setErrores({ [f.campo]: mensaje(f.codigo) }); else setGeneral(mensaje(f.codigo)); return; }
+    if (f) { if (f.campo && !ocultos.includes(f.campo)) setErrores({ [f.campo]: mensaje(f.codigo) }); else setGeneral(mensaje(f.codigo)); return; }
     if (fija && v.datos.tipo === 'SUELTO' && v.datos.fecha !== null && (v.datos.fecha < fija.desde || v.datos.fecha > fija.hasta)) {
       setErrores({ fecha: `La fecha tiene que estar dentro de ${fija.texto}.` });
       return;
@@ -210,6 +223,7 @@ export function FormularioApunte({ d, fija = null, edicion = null, preset = null
       {fija ? (
         <p className="ap-fijo" data-ap-fijo>
           <strong>{fija.cuenta}</strong> · {fija.categoria} · <strong>{fija.concepto}</strong>
+          {fija.nuevo && <span className="tenue" data-ap-fijo-nuevo> (concepto nuevo: se crea al guardar)</span>}
           <span className="tenue"> ({sentido}) · {fija.texto}</span>
         </p>
       ) : (
@@ -328,12 +342,26 @@ export function Sugerencia({ c, d, onHecho }: { c: CandidatoSustitucion; d: Cash
 const textoRecurrente = (r: RecurrenteCashflow) =>
   `${TEXTO_FRECUENCIA[r.frecuencia]}, día ${r.dia}, desde ${fechaCorta(r.inicio)}${r.fin ? ` hasta ${fechaCorta(r.fin)}` : ' sin fin'}`;
 
+/** H7-REAL-12: sección «Apuntes manuales» desplegada o plegada (por defecto, plegada): guardado solo en este navegador. */
+export const CLAVE_APUNTES_ABIERTA = 'cf.cashflow.apuntes_abierta.v1';
+function leerAbierta(): boolean {
+  try { return localStorage.getItem(CLAVE_APUNTES_ABIERTA) === '1'; } catch { return false; }
+}
+
 export function SeccionApuntes({ d, aviso, onCambio }: { d: CashflowDTO; aviso: string | null; onCambio: (texto: string) => void }) {
   const [filtro, setFiltro] = useState<CuentaCashflow | null>(null);
   const [nuevo, setNuevo] = useState(false);
   const [editar, setEditar] = useState<Edicion | null>(null);
+  const [abierta, setAbierta] = useState<boolean>(leerAbierta);
+  const alternar = () => setAbierta((x) => {
+    try { localStorage.setItem(CLAVE_APUNTES_ABIERTA, x ? '0' : '1'); } catch { /* sin almacenamiento: solo en esta página */ }
+    return !x;
+  });
   const ctx = contextoDe(d);
   const lista = listaApuntes(ctx, filtro);
+  // Recuento del título: sueltos y recurrentes vigentes de las dos cuentas (sin el filtro).
+  const todos = filtro === null ? lista : listaApuntes(ctx, null);
+  const total = todos.sueltos.length + todos.recurrentes.length;
   const sugerencias = candidatosSustitucion(ctx, d.vencimientos).filter((c) => filtro === null || c.cuenta === filtro);
   const escritura = d.escritura_cashflow;
   const sinEscritura = escritura.habilitada ? null : escritura.mensaje ?? mensaje('CREDENCIAL_CASHFLOW_AUSENTE');
@@ -348,20 +376,31 @@ export function SeccionApuntes({ d, aviso, onCambio }: { d: CashflowDTO; aviso: 
   };
   const autor = (x: { autor: string; creado_at: string }) => <span className="tenue">{x.autor} · {fechaCorta(x.creado_at)}</span>;
   return (
-    <section className="tarjeta cf-bloque ap-seccion" aria-labelledby="t-ap" data-ap-seccion>
+    <section className={`tarjeta cf-bloque ap-seccion${abierta ? '' : ' plegada'}`} aria-labelledby="t-ap" data-ap-seccion={abierta ? 'abierta' : 'plegada'}>
       <div className="ap-cabecera">
-        <h2 id="t-ap">Apuntes manuales <span className="insignia b" data-ap-total>{lista.sueltos.length + lista.recurrentes.length}</span></h2>
-        <div className="cf-segmento" role="group" aria-label="Cuenta de los apuntes">
-          {([null, ...CUENTAS_CASHFLOW] as const).map((c) => (
-            <button key={c ?? 'todas'} type="button" aria-pressed={filtro === c} data-ap-filtro={c ?? 'TODAS'} onClick={() => setFiltro(c)}>{c ?? 'Todas'}</button>
-          ))}
-        </div>
+        {/* H7-REAL-12: desplegable, plegada por defecto, con el recuento en el título. */}
+        <h2 id="t-ap">
+          <button type="button" className="cf-plegar ap-plegar" aria-expanded={abierta} aria-controls="ap-cuerpo" onClick={alternar} data-ap-plegar>
+            <span className="cf-chevron" aria-hidden="true">{abierta ? '▾' : '▸'}</span>
+            <span data-ap-titulo>Apuntes manuales ({total})</span>
+          </button>
+        </h2>
+        {abierta && (
+          <div className="cf-segmento" role="group" aria-label="Cuenta de los apuntes">
+            {([null, ...CUENTAS_CASHFLOW] as const).map((c) => (
+              <button key={c ?? 'todas'} type="button" aria-pressed={filtro === c} data-ap-filtro={c ?? 'TODAS'} onClick={() => setFiltro(c)}>{c ?? 'Todas'}</button>
+            ))}
+          </div>
+        )}
         <button type="button" className="boton-primario" data-ap-anadir disabled={sinEscritura !== null} title={sinEscritura ?? 'Apunte suelto o recurrente, en cualquier concepto o en uno nuevo'}
           onClick={() => { setEditar(null); setNuevo(true); }}>Añadir apunte</button>
       </div>
-      <p className="tenue cf-ayuda">Previsión sin factura: mandan sobre el Excel y la media de su concepto y decena; con vencimientos, cuenta el mayor. Nunca se borran: se anulan con su motivo.</p>
       {sinEscritura && <p className="cf-aviso-gris" role="status" data-ap-sin-escritura>{sinEscritura}</p>}
       {aviso && <p className="rrhh-aviso-ok" role="status" data-ap-aviso-ok>{aviso}</p>}
+
+      {abierta && (
+      <div id="ap-cuerpo" data-ap-cuerpo>
+      <p className="tenue cf-ayuda">Previsión sin factura: mandan sobre el Excel y la media de su concepto y decena; con vencimientos, cuenta el mayor. Nunca se borran: se anulan con su motivo.</p>
 
       {sugerencias.length > 0 && (
         <div className="ap-bloque" data-ap-sugerencias={sugerencias.length}>
@@ -431,6 +470,8 @@ export function SeccionApuntes({ d, aviso, onCambio }: { d: CashflowDTO; aviso: 
         <p className="tenue" data-ap-anulados={lista.anulados}>
           {plural(lista.anulados, 'apunte o recurrente anulado', 'apuntes o recurrentes anulados')}{lista.sustituidos > 0 ? `, ${plural(lista.sustituidos, 'sustituido', 'sustituidos')} por una factura` : ''} (no se listan; quedan en el historial).
         </p>
+      )}
+      </div>
       )}
 
       {(nuevo || editar) && (

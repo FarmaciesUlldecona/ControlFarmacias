@@ -203,8 +203,8 @@ describe('H7: fixtures (16/11/2026; última decena real 01–10/11)', () => {
     const hef = linea(r, 'RITA', 'RS Proveedores', 'HEFAME').celdas;
     assert.deepEqual([hef['2026-12-01'].fuente, hef['2026-12-01'].importe, hef['2026-12-01'].mes?.gana, hef['2026-12-01'].mes?.media, hef['2026-12-11'], hef['2026-12-21']],
       ['EXCEL', -9800, 'CONOCIDO', -6000, undefined, undefined]);
-    // RITA COFARES en 1–10/12 (HEFAME anotado en esa decena): su propia media.
-    assert.deepEqual([linea(r, 'RITA', 'RS Proveedores', 'COFARES').celdas['2026-12-01'].fuente, linea(r, 'RITA', 'RS Proveedores', 'COFARES').celdas['2026-12-01'].importe], ['MEDIA', -3000]);
+    // RITA COFARES en 1–10/12 (HEFAME anotado en esa decena): su propia media. H7-REAL-12: en «RS Pago mayorista».
+    assert.deepEqual([linea(r, 'RITA', 'RS Pago mayorista', 'COFARES').celdas['2026-12-01'].fuente, linea(r, 'RITA', 'RS Pago mayorista', 'COFARES').celdas['2026-12-01'].importe], ['MEDIA', -3000]);
     // Paga extra (esporádica: 2 meses en 12): el año anterior, no 1/12 cada mes. Diciembre: Excel 12.000 frente al año
     // anterior 12.000 → el Excel; enero (sin paga el año anterior): nada.
     const paga = linea(r, 'PIO', 'RS Personal', 'Paga extra').celdas;
@@ -1069,7 +1069,10 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     const diag = validarDiagnostico(diagnosticoCashflow(d, '2026-11-16'));
     // H7-REAL-7: el diagnóstico de la previsión (prev_*, equivalencias_*, kenvue_*) se prueba aparte.
     // H7-REAL-10: el de las reglas de la previsión (operativo_*, conceptos_*, doble_computo_*, top_*), también.
-    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_)/;
+    // H7-REAL-12: el de reclasificaciones y conceptos siempre visibles (reclasificaciones_*, siempre_visibles_*), también.
+    // H7-VENC-1: el de vencimientos futuros por destino y tipo (vencimientos_futuros*, vencimientos_excluidos_*,
+    // vencimientos_sin_fecha), también (cashflow_venc1.test.ts).
+    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_sin_fecha)/;
     assert.deepEqual(Object.fromEntries(Object.entries(diag).filter(([k]) => !nuevas.test(k))), {
       vigente: true, dias_desde_vigente: 6, ultima_error: true,
       importes_pio: 4, saldos_pio: 2, importes_rita: 1, saldos_rita: 2, importes_sl: 1, saldos_sl: 0, importes_otras: 0, saldos_otras: 0,

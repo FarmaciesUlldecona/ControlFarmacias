@@ -360,10 +360,24 @@ function IndicadorVariacion({ r }: { r: ResultadoCashflow }) {
 interface Abrir {
   titulo: string; col: Columna; celda: CeldaColumna | null; externo?: boolean; incluye?: string[];
   /** H7-AP1: celda de un concepto en la vista de una cuenta: desde ella se anota un apunte manual. */
-  linea?: { cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[]; baja?: Linea['baja'] };
+  linea?: {
+    cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[]; baja?: Linea['baja'];
+    /** H7-REAL-12: reclasificada (el apunte se guarda con la categoría del Excel) y siempre visible (hueco: concepto nuevo). */
+    reclasificada?: Linea['reclasificada']; siempre_visible?: Linea['siempre_visible'];
+  };
 }
 /** H7-REAL-11: «Dado de baja desde dd/mm/aaaa». */
 const textoBaja = (b: NonNullable<Linea['baja']>) => `Dado de baja desde ${fechaCorta(b.desde)}`;
+/** H7-REAL-12: «Reclasificado desde «RS Pago proveedores» (decisión de Pío, 03/12/2026)». */
+const textoReclasificada = (x: NonNullable<Linea['reclasificada']>) => `Reclasificado desde «${x.de}» (${x.cita})`;
+/** H7-REAL-12: «Mostrar conceptos vacíos»: elección guardada solo en este navegador. */
+const CLAVE_VACIOS = 'cf.cashflow.vacios.v1';
+function leerBooleano(clave: string): boolean {
+  try { return localStorage.getItem(clave) === '1'; } catch { return false; }
+}
+function guardarBooleano(clave: string, v: boolean): void {
+  try { localStorage.setItem(clave, v ? '1' : '0'); } catch { /* sin almacenamiento: solo en esta página */ }
+}
 
 /** H7-AP1: popup de la marca «a»: «Apunte manual: nota · Marc · fecha». */
 function textoApuntes(cs: readonly Celda[]): string {
@@ -447,9 +461,9 @@ function FilaTotal({ etiqueta, v, cols, valor, clase = '', datos }: { etiqueta: 
   );
 }
 
-function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef }: {
+function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
   r: ResultadoCashflow; v: ResultadoVista; cols: Columna[]; onAbrir: (a: Abrir) => void; onAbrirSaldo: (c: Columna) => void;
-  marcoRef: RefObject<HTMLDivElement | null>;
+  marcoRef: RefObject<HTMLDivElement | null>; mostrarVacios: boolean;
 }) {
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const grupos = porCategoria(v.lineas);
@@ -457,8 +471,10 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef }: {
   const consolidado = v.vista === 'CONSOLIDADO';
 
   // H7-REAL-11: los conceptos sin ninguna cifra en las columnas visibles no se muestran (el total no cambia); un concepto
-  // dado de baja con Excel que ya no cuenta en ellas, sí (para verlo).
-  const visible = (l: Linea) => cols.some((c) => celdaColumna(l, c, v) !== null || (l.baja !== null && c.decenas.some((d) => d in (l.baja as NonNullable<Linea['baja']>).excel_ignorado)));
+  // dado de baja con Excel que ya no cuenta en ellas, sí (para verlo). H7-REAL-12: los conceptos siempre visibles, y todos
+  // con «Mostrar conceptos vacíos».
+  const visible = (l: Linea) => mostrarVacios || l.siempre_visible !== null
+    || cols.some((c) => celdaColumna(l, c, v) !== null || (l.baja !== null && c.decenas.some((d) => d in (l.baja as NonNullable<Linea['baja']>).excel_ignorado)));
   const bloque = (gs0: typeof grupos) => gs0.map((g0) => ({ ...g0, lineas: g0.lineas.filter(visible) })).filter((g) => g.lineas.length > 0).map((g) => {
     // H7-REAL-4: una categoría de traspasos puede salir dos veces (internos y externos): clave propia.
     const externo = g.clase === 'TRASPASO_EXTERNO';
@@ -481,15 +497,17 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef }: {
         {cols.map((c) => <CeldaTabla key={c.clave} c={totalCategoria(g.lineas, c, v)} col={c} titulo={g.categoria} onAbrir={abrir} clave={`${k}|*|${c.clave}`} />)}
       </tr>,
       ...(abierta ? g.lineas.map((l) => (
-        <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}`} data-cf-concepto={l.concepto} data-cf-cuenta-linea={l.cuenta}>
+        <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}${l.siempre_visible?.hueco ? ' hueco' : ''}`} data-cf-concepto={l.concepto} data-cf-cuenta-linea={l.cuenta}
+          data-cf-siempre-visible={l.siempre_visible ? (l.siempre_visible.hueco ? 'hueco' : 'excel') : undefined} data-cf-reclasificado={l.reclasificada ? l.reclasificada.de : undefined}>
           <th scope="row">
-            <span className="cf-concepto-nombre" title={`${nombre(l)}${l.incluye.length ? ` (incluye: ${l.incluye.join(', ')})` : ''}${l.baja ? ` · ${textoBaja(l.baja)}` : ''}`}>
+            <span className="cf-concepto-nombre" title={`${nombre(l)}${l.incluye.length ? ` (incluye: ${l.incluye.join(', ')})` : ''}${l.baja ? ` · ${textoBaja(l.baja)}` : ''}${l.reclasificada ? ` · ${textoReclasificada(l.reclasificada)}` : ''}${l.siempre_visible?.hueco ? ' · no está en el Excel: el apunte lo crea como concepto nuevo' : ''}`}>
               {l.concepto}{consolidado && <span className="cf-concepto-cuenta" data-cf-cuenta-etiqueta> · {l.cuenta}</span>}
               {l.baja && <span className="cf-concepto-baja" data-cf-baja-etiqueta> (baja)</span>}
+              {l.siempre_visible?.hueco && <span className="cf-concepto-baja" data-cf-hueco-etiqueta> (sin datos en el Excel)</span>}
             </span>
           </th>
           {cols.map((c) => <CeldaTabla key={c.clave} c={celdaColumna(l, c, v)} col={c} titulo={`${nombre(l)} (${g.categoria})`} onAbrir={(a) => abrir({ ...a, incluye: l.incluye })} clave={`${k}|${nombre(l)}|${c.clave}`}
-            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja }} previsto={tipoColumna(v, c) !== 'real'} />)}
+            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja, reclasificada: l.reclasificada, siempre_visible: l.siempre_visible }} previsto={tipoColumna(v, c) !== 'real'} />)}
         </tr>
       )) : []),
     ];
@@ -745,11 +763,14 @@ function PanelApunte({ abrir, d, onCambio }: { abrir: Abrir; d: CashflowDTO; onC
   const desde = limite === null ? null : [primerDiaFuturo(limite), abrir.col.desde].sort()[1];
   if (desde === null || desde > abrir.col.hasta) return null; // columna ya real: lo real es el Excel
   const pl = plantillaCuenta(d, d.previsiones, l.cuenta);
-  const concepto = [l.concepto, ...l.incluye].map((x) => conceptoEnPlantilla(pl, l.categoria, x)).find((x) => x !== null) ?? null;
-  const fija: CeldaFija | null = concepto === null ? null : {
-    cuenta: l.cuenta, categoria: l.categoria, concepto, desde, hasta: abrir.col.hasta,
-    texto: abrir.col.escala === 'decenas' ? `la decena ${textoDecenaLargo(abrir.col.clave)}` : `el mes ${textoColumnaLargo(abrir.col)}`,
-  };
+  // H7-REAL-12: una línea reclasificada guarda el apunte con la categoría del Excel (la de la plantilla).
+  const categoria = l.reclasificada?.de ?? l.categoria;
+  const concepto = [l.concepto, ...l.incluye].map((x) => conceptoEnPlantilla(pl, categoria, x)).find((x) => x !== null) ?? null;
+  // H7-REAL-12: hueco de un concepto siempre visible que no está en el Excel: el apunte lo crea como concepto nuevo.
+  const hueco = concepto === null && l.siempre_visible?.hueco === true && pl.some((c) => c.categoria === categoria);
+  const texto = abrir.col.escala === 'decenas' ? `la decena ${textoDecenaLargo(abrir.col.clave)}` : `el mes ${textoColumnaLargo(abrir.col)}`;
+  const fija: CeldaFija | null = concepto !== null ? { cuenta: l.cuenta, categoria, concepto, desde, hasta: abrir.col.hasta, texto }
+    : hueco ? { cuenta: l.cuenta, categoria, concepto: l.concepto, desde, hasta: abrir.col.hasta, texto, nuevo: true } : null;
   return (
     <section className="cf-desglose-celda ap-panel" data-ap-panel>
       <h3>Apunte manual <span className="tenue">· manda sobre el Excel y la media de este concepto</span></h3>
@@ -779,6 +800,17 @@ function Desglose({ abrir, d, onCerrar, onCambio }: { abrir: Abrir; d: CashflowD
       {abrir.incluye && abrir.incluye.length > 0 && (
         <p className="cf-nota" data-cf-incluye={abrir.incluye.join('|')}>
           Incluye: {abrir.incluye.join(', ')} (mismo proveedor en el Excel con otro nombre).
+        </p>
+      )}
+      {/* H7-REAL-12: concepto reclasificado (RECLASIFICACION_CONCEPTOS) y hueco de un concepto siempre visible. */}
+      {abrir.linea?.reclasificada && (
+        <p className="cf-nota" data-cf-reclasificado-nota>
+          <strong>{textoReclasificada(abrir.linea.reclasificada)}</strong>: real, Excel, media, apuntes y vencimientos van en esta categoría; el saldo no cambia.
+        </p>
+      )}
+      {abrir.linea?.siempre_visible?.hueco && (
+        <p className="cf-nota" data-cf-hueco-nota>
+          <strong>{abrir.linea.concepto}</strong> no está en el Excel importado: se muestra siempre ({abrir.linea.siempre_visible.cita}) para anotar apuntes; el primer apunte lo crea como concepto nuevo.
         </p>
       )}
       {/* H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA). */}
@@ -911,7 +943,11 @@ export function PaginaCashflow() {
   const cambio = useCallback((texto: string) => { setAbrir(null); setAviso(texto); recargar(); }, [recargar]);
   const d = carga.estado === 'ok' ? carga.datos : null;
   // H7-AP1: los apuntes manuales (sueltos y ocurrencias) entran en el motor: mandan sobre el Excel y la media.
-  const r = useMemo(() => (d ? calcularCashflow({ ...d, apuntes_manuales: apuntesMotor(d.previsiones) }) : null), [d]);
+  // H7-REAL-12: con los conceptos nuevos (un concepto siempre visible creado desde su hueco sigue visible sin cifras).
+  const r = useMemo(() => (d ? calcularCashflow({ ...d, apuntes_manuales: apuntesMotor(d.previsiones), conceptos_nuevos: d.previsiones.conceptos }) : null), [d]);
+  // H7-REAL-12: «Mostrar conceptos vacíos» (desmarcada por defecto; recordada en este navegador).
+  const [mostrarVacios, setMostrarVacios] = useState<boolean>(() => leerBooleano(CLAVE_VACIOS));
+  const cambiarVacios = (v: boolean) => { setMostrarVacios(v); guardarBooleano(CLAVE_VACIOS, v); };
   // H7-REAL-11: todo el horizonte de previsión (12 meses tras la última decena real), en Decenas y en Mes.
   const ultimaReal = r?.vistas.CONSOLIDADO?.ultima_real ?? null;
   const cols = useMemo(() => (d ? columnasVista(d.hoy, escala, d.config, ultimaReal) : []), [d, escala, ultimaReal]);
@@ -1011,6 +1047,10 @@ export function PaginaCashflow() {
               <span className="cf-fuente-m f-excel" /> Excel
               <span className="cf-leyenda-dif" title={AYUDA_DIFERENCIA} data-cf-leyenda-dif><span className="cf-dif estatico">!</span> {TEXTO_POSIBLE_DUPLICADO}</span>
             </span>
+            <label className="cf-casilla" title="Muestra también los conceptos sin ninguna cifra en las columnas visibles">
+              <input type="checkbox" checked={mostrarVacios} onChange={(e) => cambiarVacios(e.target.checked)} data-cf-mostrar-vacios />
+              Mostrar conceptos vacíos
+            </label>
           </div>
 
           <section className="tarjeta cf-bloque" aria-labelledby="t-cf-grafico">
@@ -1031,7 +1071,7 @@ export function PaginaCashflow() {
               </div>
             </div>
             <p className="tenue cf-ayuda">Pulsa una cifra para ver de dónde sale. Cada categoría se despliega por concepto; en PIO o RITA, la celda futura de un concepto permite anotar un apunte manual.</p>
-            <Tabla v={v} cols={cols} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} marcoRef={marco} />
+            <Tabla v={v} cols={cols} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} marcoRef={marco} mostrarVacios={mostrarVacios} />
           </section>
 
           <SeccionApuntes d={d} aviso={aviso} onCambio={cambio} />
@@ -1039,12 +1079,17 @@ export function PaginaCashflow() {
           {abrir && <Desglose abrir={abrir} d={d} onCerrar={cerrar} onCambio={cambio} />}
           {abrirSaldo && <DesgloseSaldo r={r} vista={vista} col={abrirSaldo} onCerrar={cerrarSaldo} />}
           {/* H7-REAL-11: «Sigue activo»: recurrente con los datos del concepto y su media mensual (editable). */}
-          {recurrente && (
-            <Dialogo titulo="Añadir apunte recurrente" subtitulo={`${recurrente.cuenta} · ${recurrente.categoria} · ${recurrente.concepto}`} onCerrar={() => setRecurrente(null)} datos="recurrente">
-              <FormularioApunte d={d} preset={{ ...recurrente, concepto: conceptoEnPlantilla(plantillaCuenta(d, d.previsiones, recurrente.cuenta), recurrente.categoria, recurrente.concepto) ?? recurrente.concepto }}
-                onHecho={(t) => { setRecurrente(null); cambio(t); }} onCancelar={() => setRecurrente(null)} />
-            </Dialogo>
-          )}
+          {recurrente && (() => {
+            // H7-REAL-12: en una línea reclasificada, el recurrente se guarda con la categoría del Excel.
+            const lr = r.vistas[recurrente.cuenta]?.lineas.find((l) => l.categoria === recurrente.categoria && l.concepto === recurrente.concepto);
+            const categoria = lr?.reclasificada?.de ?? recurrente.categoria;
+            return (
+              <Dialogo titulo="Añadir apunte recurrente" subtitulo={`${recurrente.cuenta} · ${recurrente.categoria} · ${recurrente.concepto}`} onCerrar={() => setRecurrente(null)} datos="recurrente">
+                <FormularioApunte d={d} preset={{ ...recurrente, categoria, concepto: conceptoEnPlantilla(plantillaCuenta(d, d.previsiones, recurrente.cuenta), categoria, recurrente.concepto) ?? recurrente.concepto }}
+                  onHecho={(t) => { setRecurrente(null); cambio(t); }} onCancelar={() => setRecurrente(null)} />
+              </Dialogo>
+            );
+          })()}
         </div>
       )}
     </>

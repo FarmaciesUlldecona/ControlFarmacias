@@ -57,6 +57,8 @@ export function vencimientoCashflow(f: FilaVencimientoPago): VencimientoCashflow
     proveedor_comercial: f.proveedor_comercial,
     proveedor_nombre: f.proveedor_comercial ?? f.proveedor_razon_social ?? f.proveedor ?? 'Proveedor sin identificar',
     fecha_vencimiento: f.fecha_vencimiento, importe: f.importe, sentido: f.sentido, estado_pago: f.estado_pago,
+    // H7-VENC-1: tipos de la columna y del documento, solo para el diagnóstico de check:real (el sentido no cambia).
+    tipo_documento: f.tipo_documento, tipo_documento_documental: f.tipo_documento_documental,
     // H6-REAL: una marca «a revisar» (ya no coincide con el vencimiento) no cuenta como pagada.
     fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago : null, cargo_negativo: f.cargo_negativo,
   };

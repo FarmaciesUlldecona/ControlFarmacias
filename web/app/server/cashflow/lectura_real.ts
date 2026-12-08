@@ -13,9 +13,10 @@
  * Falla cerrado: cualquier valor con forma inesperada, más de una vigente, una vigente que no es OK, una fila de otra
  * importación, una farmacia que no es la de su cuenta o un saldo repetido lanzan error (nunca se inventa un 0).
  */
-import type { Fila, ValorDiagnostico } from '../contrato.ts';
+import { CATEGORIAS_TIPO_DOCUMENTAL, categoriaTipoDocumental, type Fila, type ValorDiagnostico } from '../contrato.ts';
 import {
-  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, esDecenaInicio, esFecha, fechaMadrid, moverDecena, variacionMensual, variacionOperativa,
+  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, fechaMadrid, finDecena,
+  moverDecena, variacionMensual, variacionOperativa,
   type Celda, type CuentaCashflow, type ResultadoCashflow, type VencimientoCashflow,
   type CuentaCashflowFila, type DatosCashflow, type ImportacionCashflow, type ImporteCashflow, type OtraCuentaCashflow, type SaldoCashflow,
 } from './cashflow.ts';
@@ -359,7 +360,9 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
   const frente = new Map<string, number>();
   for (const c of CUENTAS_CASHFLOW) {
     for (const l of r.vistas[c]?.lineas ?? []) {
-      const comercial = comercialDeConcepto(l.concepto);
+      // H7-REAL-12: una línea reclasificada a mayorista (COFARES de RITA) entra con su mayorista aunque el texto del Excel
+      // no sea exactamente el nombre de CORRESPONDENCIAS_PROVEEDOR.
+      const comercial = comercialDeConcepto(l.concepto) ?? l.reclasificada?.mayorista ?? null;
       if (comercial === null || !MAYORISTAS.includes(comercial)) continue;
       const k = `${claveCategoria(comercial)}_${c.toLowerCase()}`;
       for (const q of ['excel_gana_media', 'media_gana_excel']) if (!frente.has(`${q}_${k}`)) frente.set(`${q}_${k}`, 0);
@@ -384,6 +387,7 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
   }
   Object.assign(out, diagnosticoPrevision(r, vencimientos));
   Object.assign(out, diagnosticoReglasPrevision(r));
+  Object.assign(out, diagnosticoVencimientosCashflow(r, vencimientos));
   // H7-REAL-8: media de 3 meses (la anterior) frente a la de 12 (decisión de Pío, 25/11/2026): indicador consolidado y
   // variación prevista por cuenta, mismo formato (entero sin signo + _negativa).
   const r3 = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos], config: { ...CONFIG_CASHFLOW, meses_media: 3 } });
@@ -417,6 +421,8 @@ export const TOP_MES_PREVISTO = 5;
  *     signo + _negativa + _disponible);
  *   H7-REAL-11: conceptos_baja_aplicados_<cuenta>, conceptos_baja_sin_coincidencia, conceptos_baja_ambiguos y
  *     equivalencias_cuenta_distinta (recuentos);
+ *   H7-REAL-12: reclasificaciones_aplicadas, _sin_coincidencia, _ambiguas, reclasificaciones_filas_<cuenta> y
+ *     siempre_visibles_<cuenta>_existen|_hueco|_sin_categoria|_ambiguos (recuentos);
  *   top_<cuenta>_<aaaa_mm>_categorias|_fuentes|_eur|_sentido: por cada mes previsto (12 tras la última decena real), las 5
  *     mayores cifras previstas por concepto y mes (Σ de lo que entra en el saldo), de mayor a menor en valor absoluto,
  *     con la etiqueta de su categoría, su fuente dominante y entrada/salida. Nunca el concepto.
@@ -429,6 +435,21 @@ export function diagnosticoReglasPrevision(r: ResultadoCashflow): Record<string,
   out.conceptos_baja_ambiguos = r.bajas.ambiguos;
   for (const c of CUENTAS_CASHFLOW) out[`conceptos_baja_aplicados_${c.toLowerCase()}`] = r.bajas.aplicados[c] ?? 0;
   out.equivalencias_cuenta_distinta = r.equivalencias.cuenta_distinta;
+  // H7-REAL-12: RECLASIFICACION_CONCEPTOS (aplicadas; sin coincidencia o ambiguas: no se aplican) y
+  // CONCEPTOS_SIEMPRE_VISIBLES por cuenta: en el Excel (o concepto nuevo), hueco (solo su categoría), sin categoría y
+  // ambiguos. Solo recuentos (nunca el nombre del concepto).
+  out.reclasificaciones_aplicadas = CUENTAS_CASHFLOW.reduce((a, c) => a + (r.reclasificaciones.aplicadas[c] ?? 0), 0);
+  out.reclasificaciones_sin_coincidencia = r.reclasificaciones.sin_coincidencia;
+  out.reclasificaciones_ambiguas = r.reclasificaciones.ambiguas;
+  for (const c of CUENTAS_CASHFLOW) {
+    const k = c.toLowerCase();
+    out[`reclasificaciones_filas_${k}`] = r.reclasificaciones.filas[c] ?? 0;
+    const sv = r.siempre_visibles[c] ?? [];
+    out[`siempre_visibles_${k}_existen`] = sv.filter((x) => x.estado === 'EXISTE').length;
+    out[`siempre_visibles_${k}_hueco`] = sv.filter((x) => x.estado === 'HUECO').length;
+    out[`siempre_visibles_${k}_sin_categoria`] = sv.filter((x) => x.estado === 'SIN_CATEGORIA').length;
+    out[`siempre_visibles_${k}_ambiguos`] = sv.filter((x) => x.estado === 'AMBIGUO').length;
+  }
   for (const cuenta of CUENTAS_CASHFLOW) {
     const k = cuenta.toLowerCase();
     const v = r.vistas[cuenta];
@@ -482,6 +503,103 @@ function eurMes(out: Record<string, ValorDiagnostico>, k: string, centimosMes: n
   out[`${k}_eur_mes`] = Math.round(Math.abs(centimosMes) / 100);
   out[`${k}_negativa`] = centimosMes < 0;
 }
+/** Importe en euros enteros sin signo + sí/no «negativa» (la barrera de check:real solo admite enteros ≥ 0). */
+function eurEntero(out: Record<string, ValorDiagnostico>, k: string, centimos: number): void {
+  out[`${k}_eur`] = Math.round(Math.abs(centimos) / 100);
+  out[`${k}_negativa`] = centimos < 0;
+}
+
+/** H7-VENC-1: destino de un vencimiento futuro en Cashflow (exhaustivos y excluyentes; no_localizados = control, 0). */
+export const DESTINOS_VENCIMIENTO_FUTURO = ['incluidos', 'excluidos_por_tipo', 'excluidos_cargo_negativo', 'excluidos_ya_en_banco',
+  'excluidos_sin_concepto', 'no_localizados'] as const;
+export type DestinoVencimientoFuturo = (typeof DESTINOS_VENCIMIENTO_FUTURO)[number];
+/** Etiqueta del tipo para el diagnóstico: la de categoriaTipoDocumental; «no_leido» si la lectura no trajo el campo. */
+const etiquetaTipo = (t: string | null | undefined): string => (t === undefined ? 'no_leido' : categoriaTipoDocumental(t));
+
+/**
+ * H7-VENC-1 (circuito, 08/12/2026; decisión de Pío: diagnóstico antes de cambiar el origen del tipo). Solo informa: el
+ * sentido sigue saliendo de datos_extraidos (regla H4c-2). Vencimientos del sistema (PIO) con fecha en una decena
+ * futura de Cashflow (posterior a la última real de PIO), por destino en el cálculo:
+ *   vencimientos_futuros (total), vencimientos_futuros_disponible (hay decena real), vencimientos_sin_fecha;
+ *   vencimientos_futuros_incluidos: entran en la previsión de su concepto y decena (comparados con la previsión base:
+ *     gane quien gane); _eur + _negativa: neto (cargos − abonos) de los de importe conocido; _importe_null;
+ *     _col_<tipo>: por la columna facturas.tipo_documento (etiqueta fija), con su _eur + _negativa;
+ *   vencimientos_excluidos_por_tipo: sentido NO_DOCUMENTADO (no suman); _col_<tipo> y _ext_<tipo> (datos_extraidos);
+ *     _eur + _negativa (suma literal de los importes conocidos);
+ *   vencimientos_futuros_excluidos_cargo_negativo | _ya_en_banco | _sin_concepto (sin nombre comercial con concepto) |
+ *     _no_localizados (control: debería ser 0);
+ *   por mayorista (MAYORISTAS, por su nombre comercial): vencimientos_futuros_<mayorista>_incluidos (+ _eur, _negativa),
+ *     _excluidos_por_tipo y _excluidos_otros.
+ * Etiquetas de tipo: CATEGORIAS_TIPO_DOCUMENTAL (nunca el valor libre) y «no_leido». Nunca un proveedor fuera de
+ * MAYORISTAS, una factura ni un concepto.
+ */
+export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimientos: readonly VencimientoCashflow[]): Record<string, ValorDiagnostico> {
+  const out: Record<string, ValorDiagnostico> = {};
+  const L = r.vistas[CUENTA_VENCIMIENTOS]?.ultima_real ?? null;
+  const finReal = L === null ? null : finDecena(L);
+  out.vencimientos_futuros_disponible = L !== null;
+  out.vencimientos_sin_fecha = vencimientos.filter((v) => v.fecha_vencimiento === null).length;
+  const futuros = L === null ? [] : vencimientos.filter((v) => v.fecha_vencimiento !== null && decenaDe(v.fecha_vencimiento.slice(0, 10)) > L);
+  out.vencimientos_futuros = futuros.length;
+
+  // Destino de cada uno, con la precedencia del motor (desgloseVencimientos): ya en el banco > sentido no documentado
+  // (con importe) > cargo negativo > incluido. Un incluido de sentido no documentado (importe null) tampoco suma: por tipo.
+  const destino = new Map<string, DestinoVencimientoFuturo>();
+  const marcar = (vs: readonly VencimientoCashflow[], d: DestinoVencimientoFuturo) => { for (const v of vs) if (!destino.has(v.vencimiento_id)) destino.set(v.vencimiento_id, d); };
+  for (const l of r.vistas[CUENTA_VENCIMIENTOS]?.lineas ?? []) {
+    for (const c of Object.values(l.celdas)) {
+      if (c.real || c.vencimientos === null) continue;
+      const dv = c.vencimientos;
+      marcar(dv.ya_en_banco, 'excluidos_ya_en_banco');
+      marcar(dv.no_documentado, 'excluidos_por_tipo');
+      marcar(dv.cargo_negativo, 'excluidos_cargo_negativo');
+      marcar(dv.incluidos.filter((v) => v.sentido === 'NO_DOCUMENTADO'), 'excluidos_por_tipo');
+      marcar(dv.incluidos, 'incluidos');
+    }
+  }
+  for (const v of r.fuera.venc_no_suman) {
+    const ya = v.fecha_pago !== null && finReal !== null && v.fecha_pago <= finReal;
+    marcar([v], ya ? 'excluidos_ya_en_banco' : v.importe !== null && v.sentido === 'NO_DOCUMENTADO' ? 'excluidos_por_tipo'
+      : v.cargo_negativo ? 'excluidos_cargo_negativo' : 'no_localizados');
+  }
+  marcar(r.fuera.venc_sin_concepto, 'excluidos_sin_concepto');
+  const de = (d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
+
+  const cent = (v: VencimientoCashflow) => Math.round((v.importe as number) * 100);
+  const neto = (vs: readonly VencimientoCashflow[]) => vs.reduce((a, v) => a + (v.importe === null ? 0 : v.sentido === 'ABONO' ? -Math.abs(cent(v)) : v.sentido === 'CARGO' ? cent(v) : 0), 0);
+  const literal = (vs: readonly VencimientoCashflow[]) => vs.reduce((a, v) => a + (v.importe === null ? 0 : cent(v)), 0);
+  const tipos = [...CATEGORIAS_TIPO_DOCUMENTAL, 'no_leido'];
+
+  const incluidos = de('incluidos');
+  out.vencimientos_futuros_incluidos = incluidos.length;
+  eurEntero(out, 'vencimientos_futuros_incluidos', neto(incluidos));
+  out.vencimientos_futuros_incluidos_importe_null = incluidos.filter((v) => v.importe === null).length;
+  for (const t of tipos) {
+    const vs = incluidos.filter((v) => etiquetaTipo(v.tipo_documento) === t);
+    out[`vencimientos_futuros_incluidos_col_${t}`] = vs.length;
+    eurEntero(out, `vencimientos_futuros_incluidos_col_${t}`, neto(vs));
+  }
+  const porTipo = de('excluidos_por_tipo');
+  out.vencimientos_excluidos_por_tipo = porTipo.length;
+  eurEntero(out, 'vencimientos_excluidos_por_tipo', literal(porTipo));
+  for (const t of tipos) {
+    out[`vencimientos_excluidos_por_tipo_col_${t}`] = porTipo.filter((v) => etiquetaTipo(v.tipo_documento) === t).length;
+    out[`vencimientos_excluidos_por_tipo_ext_${t}`] = porTipo.filter((v) => etiquetaTipo(v.tipo_documento_documental) === t).length;
+  }
+  for (const d of DESTINOS_VENCIMIENTO_FUTURO) if (d !== 'incluidos' && d !== 'excluidos_por_tipo') out[`vencimientos_futuros_${d}`] = de(d).length;
+
+  for (const m of MAYORISTAS) {
+    const k = `vencimientos_futuros_${claveCategoria(m)}`;
+    const vs = futuros.filter((v) => v.proveedor_comercial === m);
+    const inc = vs.filter((v) => destino.get(v.vencimiento_id) === 'incluidos');
+    out[`${k}_incluidos`] = inc.length;
+    eurEntero(out, `${k}_incluidos`, neto(inc));
+    out[`${k}_excluidos_por_tipo`] = vs.filter((v) => destino.get(v.vencimiento_id) === 'excluidos_por_tipo').length;
+    out[`${k}_excluidos_otros`] = vs.length - inc.length - (out[`${k}_excluidos_por_tipo`] as number);
+  }
+  return out;
+}
+
 /** H7-REAL-9: mayoristas (nombre comercial de CORRESPONDENCIAS_PROVEEDOR) del diagnóstico «Excel frente a media». */
 export const MAYORISTAS: readonly string[] = ['ALLIANCE', 'HEFAME', 'COFARES', 'FEDEFARMA', 'LOGISTA PHARMA'];
 /** Hasta 10 categorías por cuenta en «mayor diferencia». */

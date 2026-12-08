@@ -182,9 +182,115 @@ export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string; mi
  * ninguno o con varios, no se aplica (falla cerrado) y se cuenta. Desde la decena de `desde` el concepto no se prevé por
  * ninguna fuente automática (media, Excel ni año anterior); el apunte manual y los vencimientos del sistema sí cuentan.
  */
-export const CONCEPTOS_DE_BAJA: readonly { concepto: string; cuentas: readonly CuentaCashflow[]; desde: string; cita: string }[] = [
+export interface ConceptoDeBaja {
+  /** Prefijo del concepto (exactamente un concepto de la cuenta). */
+  concepto?: string;
+  /** H7-REAL-12: o una categoría entera (sin «RE »/«RS »; exactamente una categoría de la cuenta): todos sus conceptos. */
+  categoria?: string;
+  cuentas: readonly CuentaCashflow[];
+  desde: string;
+  cita: string;
+}
+export const CONCEPTOS_DE_BAJA: readonly ConceptoDeBaja[] = [
   { concepto: 'INTELIA', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 27/11/2026' },
+  // H7-REAL-12: DERMOFARMACIA por prefijo (la grafía PARFUMS/PERFUMS de cada cuenta y la equivalencia DERMOPHARMACIE, ya
+  // fusionada en «DERMOFARMACIA PERFUM…»); si una cuenta tiene dos nombres distintos con ese prefijo, no se aplica.
+  { concepto: 'DERMOFARMACIA', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 03/12/2026' },
+  { categoria: 'Sueldo titular', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 03/12/2026' },
 ];
+/** Nombre de una categoría sin el prefijo RE/RS (sin mayúsculas, acentos ni espacios dobles). */
+const nombreCategoria = (categoria: string) => normal(categoria).replace(/^R[ES]\s+/, '');
+/** H7-REAL-12: ¿la categoría del Excel es la que se nombra (con o sin «RE »/«RS »)? */
+export function esCategoria(categoria: string, nombre: string): boolean {
+  return nombreCategoria(categoria) === nombreCategoria(nombre);
+}
+/**
+ * H7-REAL-12 (decisión de Pío, 03/12/2026): conceptos que se muestran siempre en la tabla, aunque no tengan cifras en el
+ * horizonte, para poder anotar apuntes. Único punto. `concepto` es un prefijo (sin mayúsculas, acentos ni espacios dobles)
+ * que tiene que coincidir con exactamente un concepto de la cuenta (y de la categoría, si se da). Si no existe en el
+ * Excel (ni como concepto nuevo) no se inventa: con la categoría en el Excel queda un HUECO visible con ese nombre (el
+ * apunte lo crea como concepto nuevo al guardarse); sin categoría, o con varias coincidencias, no se muestra y se cuenta.
+ */
+export interface ConceptoSiempreVisible { cuenta: CuentaCashflow; concepto: string; categoria?: string; cita: string }
+export const CONCEPTOS_SIEMPRE_VISIBLES: readonly ConceptoSiempreVisible[] = [
+  { cuenta: 'RITA', categoria: 'Bizum (cobro)', concepto: 'Bizum', cita: 'decisión de Pío, 03/12/2026' },
+  // Nombre real en el Excel (hoja PIO), según check:real del 08/12/2026: «LIQUIDACIÓ COLEGI PIO» en «RE Cobro SOE».
+  { cuenta: 'PIO', categoria: 'Cobro SOE', concepto: 'LIQUIDACIÓ COLEGI PIO', cita: 'decisión de Pío, 03/12/2026' },
+];
+export type EstadoSiempreVisible = 'EXISTE' | 'HUECO' | 'SIN_CATEGORIA' | 'AMBIGUO';
+export interface SiempreVisibleResuelto { entrada: ConceptoSiempreVisible; estado: EstadoSiempreVisible; categoria: string | null; concepto: string | null }
+/**
+ * Resuelve CONCEPTOS_SIEMPRE_VISIBLES de una cuenta contra sus pares categoría + concepto (Excel tras equivalencias y
+ * reclasificaciones, apuntes y conceptos nuevos) y las categorías de su plantilla (las del Excel vigente).
+ */
+export function resolverSiempreVisibles(cuenta: string, pares: Iterable<{ categoria: string; concepto: string }>, categorias: Iterable<string>,
+  tabla: readonly ConceptoSiempreVisible[] = CONCEPTOS_SIEMPRE_VISIBLES): SiempreVisibleResuelto[] {
+  // Como las demás tablas: sin mayúsculas, acentos ni espacios dobles; nada más (sin coincidencias aproximadas).
+  const n = normal;
+  const unicos = new Map<string, { categoria: string; concepto: string }>();
+  for (const p of pares) unicos.set(`${p.categoria}\u0000${n(p.concepto)}`, p);
+  const cats = [...new Set(categorias)];
+  return tabla.filter((e) => e.cuenta === cuenta).map((e): SiempreVisibleResuelto => {
+    const pre = n(e.concepto);
+    const xs = [...unicos.values()].filter((p) => n(p.concepto).startsWith(pre) && (e.categoria === undefined || esCategoria(p.categoria, e.categoria)));
+    if (xs.length === 1) return { entrada: e, estado: 'EXISTE', categoria: xs[0].categoria, concepto: xs[0].concepto };
+    if (xs.length > 1) return { entrada: e, estado: 'AMBIGUO', categoria: null, concepto: null };
+    const cs = e.categoria === undefined ? [] : cats.filter((c) => esCategoria(c, e.categoria as string));
+    if (cs.length === 1) return { entrada: e, estado: 'HUECO', categoria: cs[0], concepto: e.concepto };
+    return { entrada: e, estado: cs.length > 1 ? 'AMBIGUO' : 'SIN_CATEGORIA', categoria: null, concepto: null };
+  });
+}
+/**
+ * H7-REAL-12 (decisión de Pío, 03/12/2026): reclasificación de un concepto a otra categoría. Único punto. Se aplica al
+ * leer (real, Excel y, por tanto, media), a los apuntes manuales y, por la línea, a los vencimientos. Solo cambia la
+ * categoría en que se muestra: el sentido y la clase tienen que ser los mismos (el saldo no cambia); si no, o si la
+ * categoría de origen o el prefijo del concepto coinciden con ninguno o con varios, no se aplica (falla cerrado) y se
+ * cuenta. Si la categoría de destino no está en el Excel, se crea con el prefijo de la de origen. Los apuntes se guardan
+ * con la categoría del Excel (la de origen: la de la plantilla). `mayorista`: nombre comercial del diagnóstico de
+ * check:real (lista de mayoristas).
+ */
+export interface Reclasificacion { cuenta: CuentaCashflow; concepto: string; de: string; a: string; mayorista: string | null; cita: string }
+export const RECLASIFICACION_CONCEPTOS: readonly Reclasificacion[] = [
+  { cuenta: 'RITA', concepto: 'COFARES', de: 'Pago proveedores', a: 'Pago mayorista', mayorista: 'COFARES', cita: 'decisión de Pío, 03/12/2026' },
+];
+/** Reclasificación aplicada a una línea: categoría del Excel (la de la plantilla), cita y mayorista. */
+export interface ReclasificacionLinea { de: string; cita: string; mayorista: string | null }
+export interface ReclasificacionesResueltas {
+  /** categoría del Excel + concepto (tras equivalencias) → categoría en que se muestra. */
+  mapa: Map<string, { categoria: string } & ReclasificacionLinea>;
+  aplicadas: number;
+  sin_coincidencia: number;
+  ambiguas: number;
+}
+export function resolverReclasificaciones(cuenta: string, pares: Iterable<{ categoria: string; concepto: string }>,
+  tabla: readonly Reclasificacion[] = RECLASIFICACION_CONCEPTOS): ReclasificacionesResueltas {
+  const ps = [...pares];
+  const cats = [...new Set(ps.map((p) => p.categoria))];
+  const mapa: ReclasificacionesResueltas['mapa'] = new Map();
+  let aplicadas = 0;
+  let sin = 0;
+  let amb = 0;
+  for (const e of tabla) {
+    if (e.cuenta !== cuenta) continue;
+    const origen = cats.filter((c) => esCategoria(c, e.de));
+    if (origen.length !== 1) { if (origen.length === 0) sin += 1; else amb += 1; continue; }
+    const de = origen[0];
+    const pre = normal(e.concepto);
+    const nombres = [...new Set(ps.filter((p) => p.categoria === de && normal(p.concepto).startsWith(pre)).map((p) => normal(p.concepto)))];
+    if (nombres.length !== 1) { if (nombres.length === 0) sin += 1; else amb += 1; continue; }
+    const destinos = cats.filter((c) => esCategoria(c, e.a));
+    if (destinos.length > 1) { amb += 1; continue; }
+    const a = destinos[0] ?? `${/^\s*(R[ES])\s/i.exec(de)?.[1]?.toUpperCase() ?? 'RS'} ${e.a}`;
+    const cd = clasificarCategoria(de);
+    const ca = clasificarCategoria(a);
+    if (cd === null || ca === null || cd.sentido !== ca.sentido || cd.clase !== ca.clase) { sin += 1; continue; }
+    for (const p of ps) {
+      if (p.categoria === de && normal(p.concepto) === nombres[0]) mapa.set(`${de}\u0000${p.concepto}`, { categoria: a, de, cita: e.cita, mayorista: e.mayorista });
+    }
+    aplicadas += 1;
+  }
+  return { mapa, aplicadas, sin_coincidencia: sin, ambiguas: amb };
+}
 /** Baja aplicada a una línea: desde cuándo, por qué y lo anotado en el Excel que ya no cuenta (por decena, con signo). */
 export interface BajaLinea { desde: string; cita: string; excel_ignorado: Record<string, number> }
 /** Equivalencias resueltas contra los conceptos del Excel: texto del Excel → nombre que queda, y pares no fusionados. */
@@ -240,22 +346,36 @@ export function resolverEquivalencias(conceptos: Iterable<string>, tabla: typeof
  * H7-REAL-11: CONCEPTOS_DE_BAJA resueltos contra los conceptos de una cuenta: concepto (texto de la línea) → baja; y los
  * prefijos que no se aplican (ninguno o varios conceptos distintos).
  */
-export function resolverBajas(cuenta: string, conceptos: Iterable<string>, tabla: typeof CONCEPTOS_DE_BAJA = CONCEPTOS_DE_BAJA):
-  { mapa: Map<string, { desde: string; cita: string }>; sin_coincidencia: number; ambiguos: number } {
+export function resolverBajas(cuenta: string, conceptos: Iterable<string>, tabla: readonly ConceptoDeBaja[] = CONCEPTOS_DE_BAJA, categorias: Iterable<string> = []):
+  { mapa: Map<string, { desde: string; cita: string }>; categorias: Map<string, { desde: string; cita: string }>; aplicadas: number; sin_coincidencia: number; ambiguos: number } {
   const porNormal = new Map<string, string[]>();
   for (const c of new Set(conceptos)) porNormal.set(normal(c), [...(porNormal.get(normal(c)) ?? []), c]);
+  const cats = [...new Set(categorias)];
   const mapa = new Map<string, { desde: string; cita: string }>();
+  const porCategoria = new Map<string, { desde: string; cita: string }>();
+  let aplicadas = 0;
   let sin = 0;
   let amb = 0;
   for (const b of tabla) {
     if (!(b.cuentas as readonly string[]).includes(cuenta)) continue;
+    // H7-REAL-12: baja de una categoría entera (exactamente una categoría de la cuenta).
+    if (b.categoria !== undefined) {
+      const cs = cats.filter((c) => esCategoria(c, b.categoria as string));
+      if (cs.length === 0) { sin += 1; continue; }
+      if (cs.length > 1) { amb += 1; continue; }
+      porCategoria.set(cs[0], { desde: b.desde, cita: b.cita });
+      aplicadas += 1;
+      continue;
+    }
+    if (b.concepto === undefined || normal(b.concepto) === '') { sin += 1; continue; }
     const p = normal(b.concepto);
     const nombres = [...porNormal.keys()].filter((n) => n.startsWith(p));
     if (nombres.length === 0) { sin += 1; continue; }
     if (nombres.length > 1) { amb += 1; continue; }
     for (const original of porNormal.get(nombres[0]) ?? []) mapa.set(original, { desde: b.desde, cita: b.cita });
+    aplicadas += 1;
   }
-  return { mapa, sin_coincidencia: sin, ambiguos: amb };
+  return { mapa, categorias: porCategoria, aplicadas, sin_coincidencia: sin, ambiguos: amb };
 }
 /** Nombre que queda para un concepto del Excel (el mismo si no tiene equivalencia), dentro de `universo` (sus conceptos). */
 export function conceptoEquivalente(concepto: string, universo: Iterable<string> = [concepto]): string {
@@ -501,7 +621,14 @@ export interface VencimientoCashflow {
   proveedor_nombre: string;
   fecha_vencimiento: string | null;
   importe: Importe;
+  /** Regla H4c-2 (contrato.ts, sentidoDocumental): solo desde datos_extraidos.tipo_documento.valor. */
   sentido: SentidoVencimiento;
+  /**
+   * H7-VENC-1: solo diagnóstico (check:real), nunca deciden el sentido: columna facturas.tipo_documento y
+   * datos_extraidos #>> '{tipo_documento,valor}', literales. Ausentes = no leídos.
+   */
+  tipo_documento?: string | null;
+  tipo_documento_documental?: string | null;
   estado_pago: EstadoPagoVencimiento;
   /** Fecha de la marca de pago vigente (null = sin marca). */
   fecha_pago: string | null;
@@ -644,6 +771,10 @@ export interface Linea {
   cuenta: CuentaCashflow;
   /** H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA); null = no. */
   baja: BajaLinea | null;
+  /** H7-REAL-12: concepto de CONCEPTOS_SIEMPRE_VISIBLES (hueco = no está en el Excel: se crea al guardar un apunte). */
+  siempre_visible: { cita: string; hueco: boolean } | null;
+  /** H7-REAL-12: línea reclasificada (RECLASIFICACION_CONCEPTOS): categoría del Excel, cita y mayorista. */
+  reclasificada: ReclasificacionLinea | null;
   celdas: Record<string, Celda>;
 }
 export interface ResumenDecena {
@@ -751,6 +882,10 @@ export interface ResultadoCashflow {
   equivalencias: { filas: Record<string, number>; ambiguas: number; sin_coincidencia: number; cuenta_distinta: number };
   /** H7-REAL-11: CONCEPTOS_DE_BAJA: aplicados por cuenta y prefijos sin aplicar (ninguno o varios conceptos). */
   bajas: { aplicados: Record<string, number>; sin_coincidencia: number; ambiguos: number };
+  /** H7-REAL-12: RECLASIFICACION_CONCEPTOS: aplicadas y filas del Excel reclasificadas por cuenta; sin aplicar (ninguno o varios). */
+  reclasificaciones: { aplicadas: Record<string, number>; filas: Record<string, number>; sin_coincidencia: number; ambiguas: number };
+  /** H7-REAL-12: CONCEPTOS_SIEMPRE_VISIBLES resueltos, por cuenta (estado, categoría y concepto exactos). */
+  siempre_visibles: Record<string, SiempreVisibleResuelto[]>;
   /** H7-REAL-10: por cuenta, conceptos esporádicos y terminados, y doble cómputo evitado por la regla 4. */
   prevision: Record<string, ResumenPrevision>;
 }
@@ -897,8 +1032,17 @@ function ordenarLineas(ls: Linea[]): Linea[] {
 /** Calcula las vistas, los avisos y lo que queda fuera. `decenas`: horizonte (por defecto, el de los datos y las vistas). */
 export function calcularCashflow(
   dto: Pick<CashflowDTO, 'hoy' | 'importaciones' | 'cuentas' | 'importes' | 'saldos' | 'vencimientos'> & Partial<Pick<CashflowDTO, 'otras_cuentas'>>
-    & { config?: ConfigCashflow; apuntes_manuales?: readonly ApunteManualCashflow[] }): ResultadoCashflow {
+    & {
+      config?: ConfigCashflow; apuntes_manuales?: readonly ApunteManualCashflow[];
+      /** H7-REAL-12: conceptos nuevos de la web (migración 40) para CONCEPTOS_SIEMPRE_VISIBLES (los anulados no cuentan). */
+      conceptos_nuevos?: readonly { cuenta: string; categoria: string; nombre: string; anulado?: boolean }[];
+      /** H7-REAL-12: tablas de decisiones (por defecto, las constantes; las pruebas comparan con otras, p. ej. vacías). */
+      tablas?: { reclasificaciones?: readonly Reclasificacion[]; bajas?: readonly ConceptoDeBaja[]; siempre_visibles?: readonly ConceptoSiempreVisible[] };
+    }): ResultadoCashflow {
   const config = dto.config ?? CONFIG_CASHFLOW;
+  const tablaReclas = dto.tablas?.reclasificaciones ?? RECLASIFICACION_CONCEPTOS;
+  const tablaBajas = dto.tablas?.bajas ?? CONCEPTOS_DE_BAJA;
+  const tablaVisibles = dto.tablas?.siempre_visibles ?? CONCEPTOS_SIEMPRE_VISIBLES;
   const hoy = dto.hoy;
   // Cuentas: solo PIO y RITA, y solo si figuran en cf_cashflow_cuentas (falla cerrado).
   const declaradas = new Set(dto.cuentas.map((c) => c.codigo));
@@ -931,6 +1075,17 @@ export function calcularCashflow(
     equivalenciasDe.set(c, resolverEquivalencias(conceptosDe((x) => x === c), CONCEPTOS_EQUIVALENTES, conceptosDe((x) => x !== c && esCuenta(x))));
   }
   const mapaDe = (cuenta: string) => equivalenciasDe.get(cuenta)?.mapa ?? new Map<string, string>();
+  // H7-REAL-12: reclasificaciones de concepto por cuenta, contra los pares categoría + concepto (tras equivalencias) y las
+  // categorías del Excel de esa cuenta.
+  const categoriasExcel = (cuenta: string) => importesVigente.filter((f) => f.cuenta === cuenta && clasificarCategoria(f.categoria) !== null).map((f) => f.categoria);
+  const reclasDe = new Map<string, ReclasificacionesResueltas>();
+  for (const c of CUENTAS_CASHFLOW) {
+    const pares = importesVigente.filter((f) => f.cuenta === c && clasificarCategoria(f.categoria) !== null)
+      .map((f) => { const k = f.concepto ?? CONCEPTO_VACIO; return { categoria: f.categoria, concepto: mapaDe(c).get(k) ?? k }; });
+    reclasDe.set(c, resolverReclasificaciones(c, pares, tablaReclas));
+  }
+  const reclasificar = (cuenta: string, categoria: string, concepto: string) => reclasDe.get(cuenta)?.mapa.get(`${categoria}\u0000${concepto}`) ?? null;
+  const filasReclasificadas: Record<string, number> = {};
   for (const f0 of importesVigente) {
     const f = { ...f0, concepto: f0.concepto ?? CONCEPTO_VACIO };
     if (!esCuenta(f.cuenta)) { fuera.filas_otras_cuentas += 1; continue; }
@@ -939,7 +1094,10 @@ export function calcularCashflow(
     if (c === null) { fuera.filas_no_reconocidas += 1; noReconocidas.add(f.categoria); continue; }
     // H7-REAL-7: equivalencias de concepto al leer (la clase ya se ha decidido con el concepto del Excel).
     const queda = mapaDe(f.cuenta).get(f.concepto) ?? f.concepto;
-    validas.push({ ...f, cuenta: f.cuenta, ...c, concepto: queda, alias: queda === f.concepto ? null : f.concepto });
+    // H7-REAL-12: reclasificación (mismo sentido y clase: solo cambia la categoría en que se muestra).
+    const rc = reclasificar(f.cuenta, f.categoria, queda);
+    if (rc !== null) filasReclasificadas[f.cuenta] = (filasReclasificadas[f.cuenta] ?? 0) + 1;
+    validas.push({ ...f, cuenta: f.cuenta, ...c, categoria: rc?.categoria ?? f.categoria, concepto: queda, alias: queda === f.concepto ? null : f.concepto });
   }
   fuera.categorias_no_reconocidas = [...noReconocidas].sort();
   const saldosVigente = deVigente(dto.saldos);
@@ -973,6 +1131,7 @@ export function calcularCashflow(
   let bajasSinCoincidencia = 0;
   let bajasAmbiguas = 0;
   const bajasAplicadas: Record<string, number> = {};
+  const siempreVisibles: Record<string, SiempreVisibleResuelto[]> = {};
 
   for (const cuenta of cuentas) {
     const filas = validas.filter((f) => f.cuenta === cuenta);
@@ -991,14 +1150,23 @@ export function calcularCashflow(
     const linea = (categoria: string, concepto: string, sentido: SentidoMovimiento, clase: ClaseMovimiento, media = false): Linea => {
       const k = claveLinea(categoria, concepto);
       let l = lineas.get(k);
-      if (!l) { l = { clave: k, categoria, concepto, sentido, clase, media, incluye: [], cuenta, baja: null, celdas: {} }; lineas.set(k, l); }
+      if (!l) {
+        const rc = reclasLinea.get(k) ?? null;
+        l = { clave: k, categoria, concepto, sentido, clase, media, incluye: [], cuenta, baja: null, siempre_visible: null, reclasificada: rc, celdas: {} };
+        lineas.set(k, l);
+      }
       return l;
     };
-    // H7-REAL-11: conceptos dados de baja en esta cuenta (por el texto de la línea, tras las equivalencias).
-    const bajas = resolverBajas(cuenta, filas.map((f) => f.concepto));
+    // H7-REAL-12: líneas reclasificadas (categoría en que se muestran + concepto → de dónde vienen).
+    const reclasLinea = new Map<string, ReclasificacionLinea>();
+    for (const [k, x] of reclasDe.get(cuenta)?.mapa ?? []) reclasLinea.set(claveLinea(x.categoria, k.split('\u0000')[1]), { de: x.de, cita: x.cita, mayorista: x.mayorista });
+    // H7-REAL-11: conceptos dados de baja en esta cuenta (por el texto de la línea, tras las equivalencias). H7-REAL-12:
+    // también categorías enteras.
+    const bajas = resolverBajas(cuenta, filas.map((f) => f.concepto), tablaBajas, filas.map((f) => f.categoria));
     bajasSinCoincidencia += bajas.sin_coincidencia;
     bajasAmbiguas += bajas.ambiguos;
-    bajasAplicadas[cuenta] = bajas.mapa.size;
+    bajasAplicadas[cuenta] = bajas.aplicadas;
+    const bajaDe = (l: Linea) => bajas.mapa.get(l.concepto) ?? bajas.categorias.get(l.categoria) ?? null;
     const grupos = new Map<string, Valida[]>();
     for (const f of filas) {
       const k = `${claveLinea(f.categoria, f.concepto)}\u0000${f.decena_inicio}`;
@@ -1027,7 +1195,9 @@ export function calcularCashflow(
       if (a.cuenta !== cuenta || !esDecenaInicio(a.decena_inicio) || esReal(a.decena_inicio) || ultimaReal === null) continue;
       const c = claseMovimiento(cuenta, a.categoria, a.concepto);
       if (c === null) { fuera.filas_no_reconocidas += 1; noReconocidas.add(a.categoria); continue; }
-      const l = linea(a.categoria, a.concepto === null ? CONCEPTO_VACIO : mapaDe(cuenta).get(a.concepto) ?? a.concepto, c.sentido, c.clase);
+      const ca = a.concepto === null ? CONCEPTO_VACIO : mapaDe(cuenta).get(a.concepto) ?? a.concepto;
+      // H7-REAL-12: el apunte se guarda con la categoría del Excel; se muestra en la reclasificada, como el Excel.
+      const l = linea(reclasificar(cuenta, a.categoria, ca)?.categoria ?? a.categoria, ca, c.sentido, c.clase);
       const previa = l.celdas[a.decena_inicio];
       const s = sumar([...(previa?.fuente === 'MANUAL' ? [previa.importe] : []), a.importe === null ? null : eur(cent(signo(c) * a.importe))]);
       l.celdas[a.decena_inicio] = {
@@ -1101,7 +1271,7 @@ export function calcularCashflow(
         const meses = new Set(conMovimiento.filter((d) => d > desde12).map((d) => d.slice(0, 7))).size;
         const ultimo = conMovimiento[conMovimiento.length - 1] ?? null;
         // H7-REAL-11: concepto dado de baja: desde su decena, ni media, ni Excel, ni año anterior (apuntes y vencimientos sí).
-        const bj = bajas.mapa.get(l.concepto) ?? null;
+        const bj = bajaDe(l);
         const desdeBaja = bj === null ? null : decenaDe(bj.desde);
         const deBaja = (d: string) => desdeBaja !== null && d >= desdeBaja;
         if (bj !== null) {
@@ -1229,6 +1399,20 @@ export function calcularCashflow(
       }
     }
     resumenPrevision[cuenta] = resumenCuenta;
+
+    // H7-REAL-12: conceptos siempre visibles (sin cifras no cambian nada: solo se muestran). Contra las líneas (Excel,
+    // apuntes, vencimientos) y los conceptos nuevos de la web; el hueco, solo en una categoría del Excel de la cuenta.
+    const nuevos = (dto.conceptos_nuevos ?? []).filter((x) => x.cuenta === cuenta && !x.anulado && clasificarCategoria(x.categoria) !== null)
+      .map((x) => ({ categoria: reclasificar(cuenta, x.categoria, x.nombre)?.categoria ?? x.categoria, concepto: x.nombre }));
+    const visibles = resolverSiempreVisibles(cuenta, [...[...lineas.values()].filter((l) => !l.media), ...nuevos], categoriasExcel(cuenta), tablaVisibles);
+    siempreVisibles[cuenta] = visibles;
+    for (const sv of visibles) {
+      if ((sv.estado !== 'EXISTE' && sv.estado !== 'HUECO') || sv.categoria === null || sv.concepto === null) continue;
+      const c = claseMovimiento(cuenta, sv.categoria, sv.concepto);
+      if (c === null) continue;
+      const l = linea(sv.categoria, sv.concepto, c.sentido, c.clase);
+      l.siempre_visible = { cita: sv.entrada.cita, hueco: sv.estado === 'HUECO' };
+    }
 
     // Cuadre de control (H7-REAL): saldo_inicial + ΣRE − ΣRS = saldo_formulas, con los valores de la importación tal
     // cual (también traspasos y «no relacionadas»; sin medias ni vencimientos). Solo se comprueba, nunca se corrige.
@@ -1363,6 +1547,13 @@ export function calcularCashflow(
       cuenta_distinta: cuentas.reduce((a, c) => a + (equivalenciasDe.get(c)?.cuenta_distinta ?? 0), 0),
     },
     bajas: { aplicados: bajasAplicadas, sin_coincidencia: bajasSinCoincidencia, ambiguos: bajasAmbiguas },
+    reclasificaciones: {
+      aplicadas: Object.fromEntries(cuentas.map((c) => [c, reclasDe.get(c)?.aplicadas ?? 0])),
+      filas: Object.fromEntries(cuentas.map((c) => [c, filasReclasificadas[c] ?? 0])),
+      sin_coincidencia: cuentas.reduce((a, c) => a + (reclasDe.get(c)?.sin_coincidencia ?? 0), 0),
+      ambiguas: cuentas.reduce((a, c) => a + (reclasDe.get(c)?.ambiguas ?? 0), 0),
+    },
+    siempre_visibles: siempreVisibles,
     prevision: resumenPrevision,
   };
 }

@@ -46,6 +46,12 @@ async function anadir(page: Page, o: { cuenta: 'PIO' | 'RITA'; categoria: string
   return f;
 }
 
+// H7-REAL-12: «Apuntes manuales» está plegada por defecto (h7_real12.spec.ts); estas pruebas trabajan con la sección
+// desplegada, como si ya se hubiera abierto antes en este navegador (preferencia guardada).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cf.cashflow.apuntes_abierta.v1', '1'));
+});
+
 test.describe('PC 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 

@@ -232,10 +232,13 @@ test.describe('PC 1440', () => {
     await expect(hef).toHaveAttribute('data-cf-fuente', 'excel');
     await expect(hef.locator('.cf-num')).toHaveText('−9.800');
     await expect(celda(page, 'RS Proveedores|HEFAME|2026-12-11')).toHaveAttribute('data-cf-tipo', 'vacia');
-    const cof = celda(page, 'RS Proveedores|COFARES|2026-12-01');
+    // H7-REAL-12: COFARES de RITA, reclasificado a «RS Pago mayorista» (su media en la misma decena).
+    await page.locator('[data-cf-plegar="RS Pago mayorista"]').click();
+    const cof = celda(page, 'RS Pago mayorista|COFARES|2026-12-01');
     await expect(cof).toHaveAttribute('data-cf-fuente', 'media');
     await expect(cof).toContainText('−3.000');
-    await expect(celda(page, 'RS Proveedores|*|2026-12-01')).toContainText('−12.800');
+    await expect(celda(page, 'RS Proveedores|*|2026-12-01')).toContainText('−9.800');
+    await expect(celda(page, 'RS Pago mayorista|*|2026-12-01')).toContainText('−3.000');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_rita_excel_y_media.png') });
   });

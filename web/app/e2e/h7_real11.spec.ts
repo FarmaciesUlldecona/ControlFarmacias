@@ -43,6 +43,11 @@ async function anularSuelto(page: Page, nota: string) {
   await expect(page.locator('[data-ap-aviso-ok]')).toHaveText('Apunte anulado.');
 }
 
+// H7-REAL-12: «Apuntes manuales» está plegada por defecto (h7_real12.spec.ts); aquí, desplegada (preferencia guardada).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cf.cashflow.apuntes_abierta.v1', '1'));
+});
+
 test.describe('PC 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 

@@ -139,7 +139,11 @@ const COLUMNAS_VENCIMIENTOS = ['vencimientos', 'vencimientos_importe_null', 'ven
   'vencimientos_sentido_no_documentado',
   // H6-3: solo recuentos.
   'vencimientos_cargo_importe_negativo', 'vencimientos_abono', 'vencimientos_abono_vencidos', 'vencimientos_abono_no_vencidos',
-  'vencimientos_abono_sin_fecha'];
+  'vencimientos_abono_sin_fecha',
+  // H7-VENC-1: futuros por tipo de la columna y del documento (etiquetas fijas), sentido no documentado y columna de
+  // cargo con documento que no lo es. Solo recuentos.
+  'vencimientos_futuros', ...CATEGORIAS_TIPO_DOCUMENTAL.flatMap((t) => [`vencimientos_futuros_col_${t}`, `vencimientos_futuros_ext_${t}`]),
+  'vencimientos_futuros_sentido_no_documentado', 'vencimientos_futuros_col_cargo_doc_no_cargo'];
 /** H5-4: diagnósticos de la comprobación REAL, en orden de impresión; cada uno en su propia transacción. */
 export const NOMBRES_DIAGNOSTICO = ['vencimientos', 'documentos', 'tipo_documento', 'sentido', 'casado', 'estado_linea', 'duplicados',
   'par_08C66676', 'noche', 'sin_factura'] as const;
@@ -179,6 +183,19 @@ export function resumenSinFactura(fila: Record<string, unknown>): Record<string,
   const grupoBloque = d[COLUMNA_DIAGNOSTICO_GRUPO.DEVOLUCION_BLOQUE];
   if (sumaBloque !== grupoBloque) {
     throw new ErrorRecuentosIncoherentes('sin_factura', { ...d, suma_tipos_bloque: sumaBloque, diferencia: Math.abs(grupoBloque - sumaBloque) });
+  }
+  return d;
+}
+/**
+ * H7-VENC-1: los vencimientos futuros por tipo de la columna y por tipo del documento reparten exactamente el total
+ * (etiquetas exhaustivas y excluyentes). Si no, falla cerrado con los recuentos para que check:real los imprima.
+ */
+export function comprobarVencimientosFuturos(d: Record<string, number>): Record<string, number> {
+  for (const origen of ['col', 'ext'] as const) {
+    const suma = CATEGORIAS_TIPO_DOCUMENTAL.reduce((a, t) => a + d[`vencimientos_futuros_${origen}_${t}`], 0);
+    if (suma !== d.vencimientos_futuros) {
+      throw new ErrorRecuentosIncoherentes('vencimientos', { ...d, [`suma_futuros_${origen}`]: suma, diferencia: Math.abs(d.vencimientos_futuros - suma) });
+    }
   }
   return d;
 }
@@ -332,7 +349,8 @@ export function crearAdaptadorReal(): AdaptadorReal {
       switch (nombre) {
         case 'vencimientos': {
           const f = await una(CONSULTAS_CHECK.diagnostico_vencimientos.sql);
-          const venc = recuentos(f, COLUMNAS_VENCIMIENTOS);
+          const venc: Record<string, ValorDiagnostico> = { ...comprobarVencimientosFuturos(
+            Object.fromEntries(COLUMNAS_VENCIMIENTOS.map((col) => [col, recuento(f[col], col)]))) };
           const grupos = f.nulls_por_grupo_cif;
           if (!Array.isArray(grupos)) throw new Error('DIAGNOSTICO_NO_ES_RECUENTO: nulls_por_grupo_cif');
           venc.nulls_por_grupo_cif = grupos.map((n) => recuento(n, 'nulls_por_grupo_cif'));

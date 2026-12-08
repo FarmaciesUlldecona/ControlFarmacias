@@ -155,7 +155,9 @@ const CONCEPTOS = {
     ['RE Cobro efectivo', 'COBRO EFECTIU', (d) => 1200 + variacion(d) / 10, nada],
     ['RE Cobro SOE', 'CatSalut receptes', (d) => (ord(d) === 3 ? SOE_REAL.RITA[ym(d)] : null), nada],
     ['RE Traspasos', 'DEPÓSITO CONECTADO', (d) => TRASPASOS[d] ?? null, (d) => TRASPASOS[d] ?? null],
-    ['RS Proveedores', 'COFARES', () => 3000, nada],
+    // H7-REAL-12: COFARES de RITA en «RS Pago proveedores» (como su hoja del Excel): RECLASIFICACION_CONCEPTOS lo muestra
+    // en «RS Pago mayorista» (categoría que el Excel de RITA no tiene: se crea); el saldo no cambia.
+    ['RS Pago proveedores', 'COFARES', () => 3000, nada],
     ['RS Proveedores', 'HEFAME', () => 2000, (d) => (d === '2026-12-01' ? 9800 : null)],
     ['RS Personal', 'Nóminas', (d) => (ord(d) === 1 ? 6000 : null), (d) => (ord(d) === 1 ? 6000 : null)],
     ['RS Personal', 'Seguridad Social', (d) => (ord(d) === 3 ? 2200 : null), (d) => (ord(d) === 3 ? 2200 : null)],
@@ -213,6 +215,21 @@ export const FILAS_PREFIJO = [
  * previstos (hasta 01–10/11/2027): el consolidado queda en negativo, pero no sale ningún aviso (como el indicador).
  */
 export const FUERA_HORIZONTE = { cuenta: 'PIO', decena_inicio: '2027-12-11', categoria: 'RS Inversiones', concepto: 'Reforma local', importe: 400000 };
+/**
+ * H7-REAL-12 (decisiones de Pío, 03/12/2026), sin cambiar ningún saldo a la vista:
+ *  - CONCEPTOS_SIEMPRE_VISIBLES: PIO «LIQUIDACIÓ COLEGI PIO» en «RE Cobro SOE» (nombre real del Excel, check:real del
+ *    08/12/2026; existe: un solo cobro real en 11–20/10/2025, fuera
+ *    de toda media y del año anterior: sin cifras en el horizonte) y RITA «RE Bizum (cobro)» con otro concepto («Cobros
+ *    app mòbil», mismo mes): la categoría existe, el concepto «Bizum» no (hueco). Meses que la retirada deja a 0.
+ *  - CONCEPTOS_DE_BAJA por categoría: PIO «RS Sueldo titular» solo anotado a futuro (21–31/12/2026 y 21–31/01/2027): de
+ *    baja desde 01/12/2026, no cuenta (los saldos, como sin esas filas). RITA no tiene esa categoría: sin coincidencia.
+ */
+export const FILAS_H7_REAL_12 = [
+  { cuenta: 'PIO', decena_inicio: '2025-10-11', categoria: 'RE Cobro SOE', concepto: 'LIQUIDACIÓ COLEGI PIO', importe: 150 },
+  { cuenta: 'RITA', decena_inicio: '2025-10-11', categoria: 'RE Bizum (cobro)', concepto: 'Cobros app mòbil', importe: 80 },
+  { cuenta: 'PIO', decena_inicio: '2026-12-21', categoria: 'RS Sueldo titular', concepto: 'Sueldo titular', importe: 3000 },
+  { cuenta: 'PIO', decena_inicio: '2027-01-21', categoria: 'RS Sueldo titular', concepto: 'Sueldo titular', importe: 3000 },
+];
 
 const signo = (categoria) => (categoria.startsWith('RE ') ? 1 : -1);
 
@@ -242,7 +259,7 @@ export function generarCashflow() {
         if (v === null || v === undefined) continue;
         fila(d, categoria, concepto, r2(v));
       }
-      for (const f of [...FILAS_NEGATIVAS, ...FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, ...FILAS_PREFIJO].filter((x) => x.cuenta === cuenta && x.decena_inicio === d)) fila(d, f.categoria, f.concepto, f.importe);
+      for (const f of [...FILAS_NEGATIVAS, ...FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, ...FILAS_PREFIJO, ...FILAS_H7_REAL_12].filter((x) => x.cuenta === cuenta && x.decena_inicio === d)) fila(d, f.categoria, f.concepto, f.importe);
       // Retirada del titular (real, 3.ª decena). H7-REAL-8 (media de 12 meses): en todos los meses reales, el ciclo de
       // agosto–octubre de 2026 (suma lo mismo en 3 y en 12 meses, como los cobros); antes de H7-REAL-8, la que dejaba
       // el mes a 0 hasta julio de 2026.

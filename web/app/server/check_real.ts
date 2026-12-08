@@ -41,6 +41,11 @@
  * del mes (casos e importe: entero + _negativa) y, por mes previsto, las 5 mayores cifras con categoría, fuente y sentido.
  * H7-REAL-11: conceptos_baja_aplicados_<cuenta>, conceptos_baja_sin_coincidencia, conceptos_baja_ambiguos y
  * equivalencias_cuenta_distinta (recuentos).
+ * H7-VENC-1 (el sentido sigue saliendo de datos_extraidos, regla H4c-2): en DIAGNOSTICO vencimientos, los futuros
+ * (fecha >= hoy) por tipo de la columna facturas.tipo_documento (_col_<tipo>) y del documento (_ext_<tipo>), que tienen
+ * que sumar el total, y los de columna de cargo con documento que no lo es; en DIAGNOSTICO cashflow
+ * (diagnosticoVencimientosCashflow), los de decenas futuras por destino (incluidos con su neto: entero + _negativa, por
+ * tipo de la columna; excluidos por tipo, por cargo negativo, ya en el banco o sin concepto) y por mayorista.
  * Solo recuentos, sí/no o nombres de columna; nunca valores.
  * Código de salida: 0 si todas OK; 1 si alguna falla (también sin conexión); 2 si falta .env.web o está incompleto.
  */

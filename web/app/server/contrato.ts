@@ -1085,7 +1085,10 @@ function SQL_TIPO_DOCUMENTAL(f: string): string {
 /** Sentido en SQL, igual que sentidoDocumental (H4c-2; solo datos_extraidos, nunca la columna tipo_documento). */
 /** Etiqueta fija del tipo documental en SQL, igual que categoriaTipoDocumental (solo para el diagnóstico). */
 function SQL_CATEGORIA_TIPO_DOCUMENTAL(f: string): string {
-  const t = SQL_TIPO_DOCUMENTAL(f);
+  return SQL_CATEGORIA_TIPO(SQL_TIPO_DOCUMENTAL(f));
+}
+/** H7-VENC-1: la misma etiqueta fija sobre cualquier expresión de tipo ya comparable (p. ej. la columna tipo_documento). */
+function SQL_CATEGORIA_TIPO(t: string): string {
   return `case
         when coalesce(${t}, '') = '' then 'vacio_o_null'
         when ${t} = 'FACTURA' then 'factura'
@@ -1595,6 +1598,12 @@ export type NombreConsulta = keyof typeof CONSULTAS;
 export type Filas = Partial<Record<NombreConsulta, Fila[]>>;
 
 /**
+ * H7-VENC-1: etiquetas fijas de tipo para el SQL del diagnóstico de vencimientos. Copia de CATEGORIAS_TIPO_DOCUMENTAL
+ * (declarada más abajo: aquí no se puede usar al cargar el módulo); un test comprueba que son iguales.
+ */
+export const ETIQUETAS_TIPO_SQL = ['factura', 'factura_duplicado', 'abono', 'factura_rectificativa', 'otro', 'vacio_o_null', 'otros_valores'] as const;
+
+/**
  * Consultas exclusivas de check:real (no forman parte de ningún bloque). Solo devuelven recuentos o,
  * en `factura_reciente`, el id que el adaptador usa internamente para probar las consultas por factura
  * (nunca se imprime).
@@ -1715,6 +1724,8 @@ v as (
     select v.importe, v.fecha_vencimiento, f.id as factura_id, ${SQL_CIF_FACTURA('f')} as cif,
            f.tipo_documento, nullif(btrim(f.datos_extraidos #>> '{tipo_documento,valor}'), '') as tipo_documental,
            ${SQL_SENTIDO('f')} as sentido,
+           ${SQL_CATEGORIA_TIPO('upper(btrim(f.tipo_documento))')} as cat_columna,
+           ${SQL_CATEGORIA_TIPO_DOCUMENTAL('f')} as cat_documental,
            exists (select 1 from public.facturas_incidencias fi
                     where fi.factura_id = f.id and fi.codigo = 'IMPORTE_VENCIMIENTO_NO_DOCUMENTADO') as con_incidencia
       from public.facturas_vencimientos v
@@ -1741,6 +1752,14 @@ select count(*) as vencimientos,
        count(*) filter (where v.sentido = 'ABONO' and v.fecha_vencimiento < current_date) as vencimientos_abono_vencidos,
        count(*) filter (where v.sentido = 'ABONO' and v.fecha_vencimiento >= current_date) as vencimientos_abono_no_vencidos,
        count(*) filter (where v.sentido = 'ABONO' and v.fecha_vencimiento is null) as vencimientos_abono_sin_fecha,
+       -- H7-VENC-1: vencimientos futuros (fecha >= hoy) por tipo de la columna y del documento (etiquetas fijas), su
+       -- sentido no documentado y los que la columna da como factura de cargo pero el documento no (solo recuentos).
+       count(*) filter (where v.fecha_vencimiento >= current_date) as vencimientos_futuros,
+       ${ETIQUETAS_TIPO_SQL.map((t) => `count(*) filter (where v.fecha_vencimiento >= current_date and v.cat_columna = '${t}') as vencimientos_futuros_col_${t},
+       count(*) filter (where v.fecha_vencimiento >= current_date and v.cat_documental = '${t}') as vencimientos_futuros_ext_${t},`).join('\n       ')}
+       count(*) filter (where v.fecha_vencimiento >= current_date and v.sentido = 'NO_DOCUMENTADO') as vencimientos_futuros_sentido_no_documentado,
+       count(*) filter (where v.fecha_vencimiento >= current_date and v.cat_columna in ('factura', 'factura_duplicado')
+                          and v.sentido <> 'CARGO') as vencimientos_futuros_col_cargo_doc_no_cargo,
        (select coalesce(json_agg(g.n order by g.n desc), '[]'::json)
           from (select count(*) as n from v v2 where v2.importe is null and v2.cif is not null group by v2.cif) g) as nulls_por_grupo_cif
 from v`,
