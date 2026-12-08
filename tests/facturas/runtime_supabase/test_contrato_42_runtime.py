@@ -141,6 +141,46 @@ def test_bloqueante_no_llama_a_la_rpc_y_el_fallo_va_a_revision(normalizado):
     assert cf.clasificar_fallo("ValueError", error) == cf.DEFECTO_DOCUMENTO
 
 
+# --------------------------------------------------------------------------- D-A: Cofares siempre BLOQUEANTE (Pio, 2026-12-08)
+
+def _como_si_lo_leyera(documento, lector):
+    documento = copy.deepcopy(documento)
+    documento["metadata_tecnica"]["documento"]["layout"] = lector
+    return documento
+
+
+@pytest.mark.parametrize("modo", [None, "APAGADO", "SOMBRA", "BLOQUEANTE"])
+def test_d_a_un_documento_de_cofares_se_evalua_bloqueante_en_cualquier_modo(normalizado, modo):
+    """El PDF Alliance del 2AP con el lector cambiado a ``cofares-local``: su CIF no es el de Cofares en el maestro y el
+    contrato falla. Con Cofares, siempre BLOQUEANTE: sin RPC, aunque la ruta manual no detecte modo (``None``)."""
+    llamadas, contrato, error = _persistir(modo, _como_si_lo_leyera(normalizado, "cofares-local"))
+    assert llamadas == [] and contrato["modo"] == "BLOQUEANTE" and contrato["cumple"] is False
+    assert error.startswith("CIF_EMISOR_NO_CERTIFICADO: factura ")
+    assert cf.clasificar_fallo("ValueError", error) == cf.DEFECTO_DOCUMENTO
+
+
+def test_d_a_cofares_no_consulta_el_modo_de_la_bd(normalizado):
+    """Aun con BLOQUEANTE configurado y la deteccion rota (que para Alliance para la noche), Cofares se evalua
+    BLOQUEANTE sin consultarla."""
+    cliente = _Cliente()
+    repositorio = RepositorioRuntimeSupabase(cliente, contrato_minimo=_rota, contrato_configurado="BLOQUEANTE")
+    resultado = ResultadoExtraccionProductiva(valores={}, campos_pendientes=(), pasos=(), uso_luna=None, incidencias=(),
+                                              documento_normalizado=_como_si_lo_leyera(normalizado, "cofares-local"))
+    with pytest.raises(ValueError, match="^CIF_EMISOR_NO_CERTIFICADO"):
+        repositorio.persistir_documento_automatico(DOC, resultado, "h", "w#1", "MANUAL_ONE_SHOT", "k")
+    assert repositorio.contrato_no_determinable is False and cliente.llamadas == []
+
+
+@pytest.mark.parametrize("lector", ["alliance-local", "hefame-local", None])
+def test_d_a_los_demas_lectores_siguen_con_el_modo_de_la_bd(lector):
+    from src.facturas.certificacion import contrato as c
+
+    assert c.LECTORES_CONTRATO_BLOQUEANTE == frozenset({"cofares-local"})
+    for modo in ("APAGADO", "SOMBRA", "BLOQUEANTE"):
+        assert c.modo_por_lector(lector, lambda: modo) == modo
+    assert c.modo_por_lector("cofares-local", lambda: pytest.fail("no se consulta")) == "BLOQUEANTE"
+
+
 # --------------------------------------------------------------------------- worker: emisor en los no soportados
 
 class _Repositorio:

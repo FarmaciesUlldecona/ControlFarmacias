@@ -390,11 +390,14 @@ def test_identidad_economica_no_demostrada_falla_cerrado(normalizado_alliance):
     assert cliente.rpcs == []
 
 
-def test_autoridad_manual_solo_alliance_y_registro_global_intacto():
-    assert dict(AUTORIDAD_COMPOSITOR_MANUAL) == {ProveedorLocal.ALLIANCE: "alliance-local"}
+def test_autoridad_manual_alliance_y_cofares_y_registro_global_intacto():
+    # Cofares desde el 2026-12-08 (DECISION DE PIO: D-B, primero solo la ruta manual).
+    assert dict(AUTORIDAD_COMPOSITOR_MANUAL) == {ProveedorLocal.ALLIANCE: "alliance-local",
+                                                 ProveedorLocal.COFARES: "cofares-local"}
     assert set(AUTORIDAD_COMPOSITOR_MANUAL.values()) <= LAYOUTS_CON_PUENTE_CERTIFICADO
     assert autoridad_manual_habilitada("alliance-local") is True
-    for layout in ("hefame-local", "cofares-local", "fedefarma-local", None, "desconocido"):
+    assert autoridad_manual_habilitada("cofares-local") is True
+    for layout in ("hefame-local", "fedefarma-local", "suavinex-local", None, "desconocido"):
         assert autoridad_manual_habilitada(layout) is False
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     with pytest.raises(TypeError):
@@ -414,14 +417,19 @@ def test_autoridad_sin_puente_certificado_no_se_concede(monkeypatch):
     (HEFAME, "PROVEEDOR_NO_SOPORTADO_MANUAL"),
     (NO_RECONOCIDO, "PROVEEDOR_NO_RECONOCIDO"),
     (PENDIENTE_OCR, "REQUIERE_OCR_O_LUNA_NO_AUTORIZADO"),
-    # cofares-local 2.2.0 (Pio, 2026-11-29): este Cofares sin TOTAL DEVOLUCIONES ya no hace caer al lector
-    # (StopIteration en la 2.1.0); se lee y, sin autoridad, falla cerrado como no soportado.
-    (ERROR_MOTOR, "PROVEEDOR_NO_SOPORTADO_MANUAL"),
 ])
 def test_proveedor_no_habilitado_falla_cerrado(pdf, motivo):
     resultado = ExtractorDocumentalAutorizado().extraer(_pdf(pdf), CAMPOS_REQUERIDOS_MANUAL)
     assert dict(resultado.valores) == {}
     assert resultado.provenance["motivo"] == motivo
+
+
+def test_el_cofares_que_hacia_caer_al_lector_ahora_se_autoriza():
+    # cofares-local 2.2.0 (Pio, 2026-11-29): este Cofares sin TOTAL DEVOLUCIONES ya no hace caer al lector
+    # (StopIteration en la 2.1.0). Con la autoridad manual de Cofares (Pio, 2026-12-08), se autoriza.
+    resultado = ExtractorDocumentalAutorizado().extraer(_pdf(ERROR_MOTOR), CAMPOS_REQUERIDOS_MANUAL)
+    assert resultado.provenance["motivo"] == "AUTORIZADO"
+    assert resultado.valores[cm.CAMPO_LAYOUT] == "cofares-local"
 
 
 def test_error_del_motor_local_falla_cerrado():

@@ -44,13 +44,17 @@ CAMPOS_REQUERIDOS_MANUAL = frozenset({CAMPO_LAYOUT, CAMPO_DOCUMENTO})
 # Autoridad productiva exclusiva del compositor manual, distinta del registro
 # global AUTORIDADES_EXTRACTORES_LOCALES (que permanece todo False). Cada entrada
 # exige un puente multifactura certificado para su layout.
+# Cofares (DECISION DE PIO, 2026-12-08: D-B, primero solo la ruta manual): ``cofares-local`` 2.2.1 (la unica del
+# registro) con autoridad SOLO en este compositor, con su contrato siempre BLOQUEANTE (D-A,
+# ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). La ruta automatica sigue solo con Alliance
+# (``compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO``).
 AUTORIDAD_COMPOSITOR_MANUAL: Mapping[ProveedorLocal, str] = MappingProxyType({
     ProveedorLocal.ALLIANCE: "alliance-local",
+    ProveedorLocal.COFARES: "cofares-local",
 })
-LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local"})
+LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local", "cofares-local"})
 # Puente por layout (DISENO_PUENTE_COFARES P1; DECISIONES DE PIO, 2026-12-02): Cofares por el normalizador generico.
-# EN SOMBRA Y SIN AUTORIDAD: ``adaptar_por_layout`` solo se llama para un layout con autoridad
-# (``autoridad_manual_habilitada``: AUTORIDAD_COMPOSITOR_MANUAL y LAYOUTS_CON_PUENTE_CERTIFICADO), y Cofares no la tiene.
+# ``adaptar_por_layout`` solo se llama para un layout con autoridad (``autoridad_manual_habilitada``).
 LAYOUTS_CON_PUENTE_GENERICO = frozenset({"cofares-local"})
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -65,8 +69,8 @@ class DocumentoNoAptoManual(ValueError):
 def lectores_autorizados_manual() -> dict[str, dict]:
     """Migracion 37 (D2), por layout: cada lector con autoridad manual (adaptador y su version del registro local).
 
-    Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): admite varios proveedores con autoridad a la vez. Hoy
-    la tabla de autoridad sigue con solo Alliance, asi que el resultado es el mismo de siempre."""
+    Pieza 1 de Cofares (orden de Pio del 2026-12-07): admite varios proveedores con autoridad a la vez. Desde el
+    2026-12-08, Alliance y Cofares."""
     lectores = {}
     for proveedor, layout in AUTORIDAD_COMPOSITOR_MANUAL.items():
         [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]

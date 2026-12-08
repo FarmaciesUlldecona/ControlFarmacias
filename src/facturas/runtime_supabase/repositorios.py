@@ -24,6 +24,7 @@ from .conciliacion import (
     AjusteDocumentalTrabajo,
     AlbaranDocumentalTrabajo,
     CandidatoAlbaranSupabase,
+    FORMATO_COFARES_HABILITADO,
     MovimientoDocumentalTrabajo,
     VENTANA_FECHA_DIAS,
     aplicar_r22,
@@ -379,13 +380,14 @@ class RepositorioRuntimeSupabase:
 
         APAGADO: no se evalua. SOMBRA: se evalua y se guarda en ``ultimo_contrato`` (informe de la noche), sin bloquear
         ni cambiar el payload. BLOQUEANTE: ademas, con un fallo no se llama a la RPC y el documento pasa a REVISION
-        (``<CODIGO>: ...``, clase DEFECTO_DOCUMENTO de la 37, sin reintentos).
+        (``<CODIGO>: ...``, clase DEFECTO_DOCUMENTO de la 37, sin reintentos). D-A (DECISION DE PIO, 2026-12-08): un
+        documento de Cofares (``LECTORES_CONTRATO_BLOQUEANTE``) siempre en BLOQUEANTE, tambien en la ruta manual.
         """
         from src.facturas.certificacion.contrato import (
-            APAGADO, BLOQUEANTE, VERSION, evaluar_documento, motivo_bloqueo)
+            APAGADO, BLOQUEANTE, VERSION, evaluar_documento, lector_del_documento, modo_por_lector, motivo_bloqueo)
 
         self.ultimo_contrato = None
-        modo = self.modo_contrato()
+        modo = modo_por_lector(lector_del_documento(inventario), self.modo_contrato)
         if modo == APAGADO:
             return
         informes = evaluar_documento(inventario, set(segmentos))
@@ -592,6 +594,9 @@ class RepositorioRuntimeSupabase:
             numeros_otras_facturas=numeros_otras_facturas,
             r20_habilitada=self.r20_habilitada(),
             r21_habilitada=self.r21_habilitada(),
+            # DECISION DE PIO (2026-12-08): FORMATO_COFARES encendida con la autoridad manual de Cofares; solo actua
+            # si el proveedor canonico es COFARES.
+            formato_cofares_habilitado=FORMATO_COFARES_HABILITADO,
         )
         # R17 (2BE, migracion 24) y R20 (migracion 36): una linea puede dar dos detalles UNO_A_VARIOS; R21 (39), de
         # dos a cuatro.

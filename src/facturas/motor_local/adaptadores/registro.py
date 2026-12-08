@@ -51,7 +51,8 @@ class EntradaAdaptadorLocal:
 
 REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
     # cofares-local 2.2.1 SUSTITUYE a la 2.2.0 (DECISION DE PIO, 2026-12-02): nunca las dos a la vez (LAYOUT_AMBIGUO).
-    # Solo cambia la fila de la evidencia de los movimientos; ningun valor. En sombra, sin autoridad.
+    # Solo cambia la fila de la evidencia de los movimientos; ningun valor. Autoridad SOLO en la ruta manual desde el
+    # 2026-12-08 (DECISION DE PIO); sin autoridad en la automatica.
     EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares221),
     EntradaAdaptadorLocal(ProveedorLocal.HEFAME, AdaptadorHefame),
     EntradaAdaptadorLocal(ProveedorLocal.HPLUS_CONSUMO, AdaptadorHplusConsumo),

@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-08 (lector IA 0.4.0 en sombra: B17733601 solo abonos a favor de PIO a 15–30 días desde la
+Actualizado: 2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
+`BLOQUEANTE` para Cofares (D-A) y `FORMATO_COFARES` encendida; la noche sigue solo con Alliance; primera tanda de 5
+aprobada por Pio, sin lanzar; lector IA 0.4.1); 2026-12-08 (lector IA 0.4.0 en sombra: B17733601 solo abonos a favor de PIO a 15–30 días desde la
 factura, cargos a REVISION, y relectura de las 9 lecturas que quedaron solo por «sin vencimientos»; validadores
 2.3.0); 2026-12-08 (46-D: migración 46 desplegada en producción el 2026-12-07, APLICADA, postcheck OK y flags
 encendidos por Pio; noche 7→8/12 NOCHE_OK: 08014334, 08014335 y 08014332 CONCILIADAS; ensayos de la 45 y la 46 en la
@@ -472,6 +474,44 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Tests:** los de B17733601 en `test_validadores_ia_plazo.py` (abonos sin separación por tipo, cargo a REVISION,
   literal no claro) y los de la relectura en `test_orquestador_staging.py` (solo las de «sin vencimientos», la anterior
   conservada, sin bucles con el prompt vigente, relectura fallida que conserva la anterior y falla cerrado).
+- **Pasada de las 10:30 del 2026-12-08:** las 9 releídas; 8 pasan a AUTO_OK y 8293bdb9849d (Guimerà 1091) sigue en
+  REVISION porque la relectura dejó vacío el total de la factura (`CAMPOS:FALLO`); no se relee más, lo mira Pio.
+- **Orquestador 0.4.1 (Pio, 2026-12-08, `ec2ed37`):** en la relectura se escribe primero la lectura nueva entera
+  (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
+  cualquiera de los dos pasos deja la anterior en su sitio.
+
+### Cofares: autoridad solo en la ruta manual (2026-12-08)
+
+- **Orden de Pio del 2026-12-08:** commit de autoridad de Cofares 2.2.1 SOLO para la ruta manual, con D-A (contrato
+  bloqueante para Cofares) y `FORMATO_COFARES` encendida; después, simulación nueva con los albaranes de hoy y ventana
+  antes de las 20:00 (flags los lanza Pio). Primera tanda aprobada: 5450052733, 5450052921, 5450053095, 5450053608 y
+  5450054269 (plan READ_ONLY en `C:\ControlFarmacias\estrategia_facturas\cofares_tanda_0812\`). Las 6 rectificativas,
+  en la segunda tanda si la primera sale bien.
+- **Código:**
+  - `compositor_manual.AUTORIDAD_COMPOSITOR_MANUAL` y `LAYOUTS_CON_PUENTE_CERTIFICADO` con `cofares-local` (la 2.2.1
+    del registro; el normalizador genérico fija los pares certificados). `lector_autorizado_manual` falla cerrado con
+    dos lectores; el worker usa `lectores_autorizados_manual` (pieza 1);
+  - `compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO` sin cambios (solo Alliance 1.3.5): en la noche un Cofares
+    sigue `PROVEEDOR_NO_SOPORTADO_AUTOMATICO`;
+  - D-A: `contrato.LECTORES_CONTRATO_BLOQUEANTE = {"cofares-local"}` y `modo_por_lector`, usados en
+    `RepositorioRuntimeSupabase._aplicar_contrato`: Cofares en `BLOQUEANTE` sin consultar el modo de la BD; Alliance y
+    los demás, como estaban (hoy `SOMBRA` en la noche y sin detección en la manual);
+  - `conciliacion.FORMATO_COFARES_HABILITADO = True`, pasada por `repositorios` a `buscar_albaranes_factura`; solo
+    actúa con el proveedor canónico COFARES;
+  - maestro de emisores sin cambios (Cofares `SOMBRA`: `CERTIFICADO` es la autoridad automática).
+- **Tests:** `test_puente_cofares.py` (autoridad real solo manual; el banco de 23 autorizado, contrato `BLOQUEANTE` y
+  cumplido, y hasta la RPC por la persistencia de la ruta manual; sin Cofares en la tabla, no soportado),
+  `test_contrato_42_runtime.py` (D-A en todos los modos, sin consultar la detección, los demás lectores igual),
+  `test_formato_cofares.py` (producción la enciende), `test_compositor_manual_2ap.py`, `test_cofares_piezas_sombra.py`,
+  `test_defectos_37.py`, `test_integracion_pg17_37.py` (un PDF ilegible en la manual ya no se atribuye a Alliance: sin
+  adaptador y con los dos autorizados, pieza 1) y `test_integracion_pg17_puente_cofares.py` (ya sin simular la
+  autoridad; en PostgreSQL 17, 5450054110 pasa de `DIFERENCIA` 142,8781 a `CONCILIADA` −0,0419, tolerancia 0,39).
+- **Pendiente:** simulación READ_ONLY de los 5 con los albaranes de hoy; plan 2BJ READ_ONLY de los 5 documentos
+  (`PROVEEDOR_NO_SOPORTADO` → reprocesado) y 2BJ + 2BP el mismo día antes de las 20:00 (D-C), con el OK de Pio.
+- **Los 8 PDF de Cofares en `REVISION` (sin tocar):** los 8 por `EXTRACCION_LOCAL_ERROR` (`DocumentoNoAptoManual`,
+  `DEFECTO_DOCUMENTO`) en ejecuciones `MANUAL_ONE_SHOT` del 02/11 al 23/11 (de 1 a 4 intentos cada uno), cuando el lector
+  de Cofares de entonces fallaba; hoy `cofares-local` 2.2.1 los lee completos. Detalle en
+  `cofares_tanda_0812\causas_revision_0812.json`.
 
 ### Cofares: piezas en sombra y migración 46 preparada (2026-12-07)
 

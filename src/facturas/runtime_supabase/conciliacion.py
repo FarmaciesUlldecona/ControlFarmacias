@@ -27,8 +27,11 @@ VENTANA_SIN_NUMERO_DIAS = 3
 COINCIDENCIAS_NUMERO = frozenset({"EXACTA", "LETRA_FINAL", "FINAL_DOCUMENTAL", "FORMATO_COFARES"})
 # Coincidencias de numero que el numero exacto desplaza y que, si el importe no las separa, no casan.
 _COINCIDENCIAS_NO_EXACTAS = ("LETRA_FINAL", "FINAL_DOCUMENTAL", "FORMATO_COFARES")
-# DECISION DE PIO (2026-12-02), EN SOMBRA Y SIN AUTORIDAD: el albaran de Cofares en Farmatic es "1" + los 10 digitos
-# del numero del PDF + 1 digito. Solo con ``formato_cofares_habilitado`` (por defecto apagado; produccion no lo enciende).
+# DECISION DE PIO (2026-12-02): el albaran de Cofares en Farmatic es "1" + los 10 digitos del numero del PDF + 1 digito.
+# Solo con ``formato_cofares_habilitado`` (por defecto apagado en estas funciones puras). DECISION DE PIO (2026-12-08),
+# con la autoridad manual de Cofares: encendida en produccion por ``FORMATO_COFARES_HABILITADO``, que pasa
+# ``repositorios``; solo actua si el proveedor canonico es COFARES (Alliance y los demas, sin cambios).
+FORMATO_COFARES_HABILITADO = True
 _COFARES_FORMATO_FARMATIC = re.compile(r"^1(\d{10})\d$")
 _COFARES_NUMERO_PDF = re.compile(r"^\d{10}$")
 PROVEEDOR_CANONICO_COFARES = "COFARES"

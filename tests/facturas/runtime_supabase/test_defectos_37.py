@@ -19,7 +19,7 @@ from src.facturas.motor_local.adaptadores.alliance import AdaptadorAlliance
 from src.facturas.runtime_supabase import clasificacion_fallos as cf
 from src.facturas.runtime_supabase.compositor_automatico import (
     AUTORIDAD_COMPOSITOR_AUTOMATICO, lector_autorizado_automatico)
-from src.facturas.runtime_supabase.compositor_manual import lector_autorizado_manual
+from src.facturas.runtime_supabase.compositor_manual import lectores_autorizados_manual
 from src.facturas.runtime_supabase.lectura_readonly import FIRMA_FALLO_37, SQL_MIGRACION_37, defectos_37_en_bd
 from src.facturas.runtime_supabase.modelos import DocumentoTrabajo, PasoExtraccion, ResultadoExtraccionProductiva
 from src.facturas.runtime_supabase.repositorios import RepositorioRuntimeSupabase
@@ -220,7 +220,9 @@ def test_lectores_autorizados_de_los_compositores():
     assert lector_autorizado_automatico() == {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
     assert tuple(lector_autorizado_automatico().values()) in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
     # La ruta manual toma la version del registro: tambien la 1.3.5 (sustituye a la 1.3.4; Pio, 2026-12-07).
-    assert lector_autorizado_manual() == {"adaptador": AdaptadorAlliance.id, "version_adaptador": "1.3.5"}
+    # Por layout: desde el 2026-12-08 la ruta manual tiene dos lectores (Alliance y Cofares).
+    assert lectores_autorizados_manual()[AdaptadorAlliance.id] == {"adaptador": AdaptadorAlliance.id,
+                                                                    "version_adaptador": "1.3.5"}
 
 
 # --------------------------------------------------------------------------- deteccion READ_ONLY

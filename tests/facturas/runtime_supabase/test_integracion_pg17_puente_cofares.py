@@ -1,6 +1,6 @@
-"""Puente de Cofares EN SOMBRA (DECISIONES DE PIO, 2026-12-02; DISENO_PUENTE_COFARES §3, prueba 3): los 23 PDF de
-Cofares de PIO pasan por el extractor manual con la autoridad SIMULADA solo en este test (Cofares sigue sin autoridad
-en el codigo) y se persisten con la RPC productiva ``cf_persistir_documento_multifactura`` sobre la plantilla "45"
+"""Puente de Cofares (DECISIONES DE PIO, 2026-12-02; DISENO_PUENTE_COFARES §3, prueba 3): los 23 PDF de Cofares de PIO
+pasan por el extractor manual con la autoridad manual de Cofares (DECISION DE PIO, 2026-12-08; antes, simulada solo en
+este test) y se persisten con la RPC productiva ``cf_persistir_documento_multifactura`` sobre la plantilla "45"
 (estado productivo), en PostgreSQL 17 local.
 
 Sin produccion, sin Farmatic y sin red. Espejo local (se salta solo si falta el espejo entero; si falta un PDF,
@@ -13,7 +13,6 @@ import hashlib
 import json
 import uuid
 from decimal import Decimal
-from types import MappingProxyType
 
 import pytest
 
@@ -31,25 +30,20 @@ MULTI = "cf_persistir_documento_multifactura"
 
 @pytest.fixture(scope="module")
 def payloads():
-    """Documento normalizado de cada PDF por la ruta del extractor (autoridad simulada), en el orden de la lista."""
+    """Documento normalizado de cada PDF por la ruta del extractor (autoridad manual real), en el orden de la lista."""
     from espejo_local import exigir_espejo, pdf_por_sha
 
-    from src.facturas.motor_local.catalogo import ProveedorLocal
     from src.facturas.runtime_supabase import compositor_manual as cm
 
     exigir_espejo()
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cm, "AUTORIDAD_COMPOSITOR_MANUAL", MappingProxyType({
-            ProveedorLocal.ALLIANCE: "alliance-local", ProveedorLocal.COFARES: "cofares-local"}))
-        mp.setattr(cm, "LAYOUTS_CON_PUENTE_CERTIFICADO", frozenset({"alliance-local", "cofares-local"}))
-        salida = []
-        for sha in COFARES:
-            pdf = pdf_por_sha(sha)
-            r = cm.ExtractorDocumentalAutorizado().extraer(pdf, cm.CAMPOS_REQUERIDOS_MANUAL)
-            assert r.provenance["motivo"] == "AUTORIZADO", (sha, r.provenance)
-            n = r.valores[cm.CAMPO_DOCUMENTO]
-            salida.append((hashlib.sha256(pdf.read_bytes()).hexdigest(),
-                           json.loads(json.dumps(n, ensure_ascii=False, default=str))))
+    salida = []
+    for sha in COFARES:
+        pdf = pdf_por_sha(sha)
+        r = cm.ExtractorDocumentalAutorizado().extraer(pdf, cm.CAMPOS_REQUERIDOS_MANUAL)
+        assert r.provenance["motivo"] == "AUTORIZADO", (sha, r.provenance)
+        n = r.valores[cm.CAMPO_DOCUMENTO]
+        salida.append((hashlib.sha256(pdf.read_bytes()).hexdigest(),
+                       json.loads(json.dumps(n, ensure_ascii=False, default=str))))
     return salida
 
 
@@ -116,8 +110,9 @@ def test_derivado_iva_deja_aptas_las_15_de_mercancia(pg17_nueva_base, payloads):
     los 36 movimientos de esas facturas solo traian base. Con DERIVADO:IVA (importe = base x (1 + IVA de su columna),
     cuadrado con su tramo impreso) los 36 tienen importe y las 15 son aptas, sin migracion. 5450054110 ("GRUPO
     COFARES", sin proveedor_id) con albaranes de Farmatic sinteticos de "7.- COFARES" (id "0185 ") para todas sus
-    lineas (las dos de 71,46 con el formato de Farmatic) ya se reclama; queda en DIFERENCIA solo por esas dos lineas
-    (FORMATO_COFARES apagada en la conciliacion productiva)."""
+    lineas (las dos de 71,46 con el formato de Farmatic) ya se reclama. Hasta el 2026-12-07 quedaba en DIFERENCIA solo
+    por esas dos lineas (FORMATO_COFARES apagada); desde el 2026-12-08 (DECISION DE PIO, autoridad manual de Cofares)
+    la conciliacion productiva la enciende y CONCILIA."""
     from src.facturas.runtime_supabase.repositorios import RepositorioRuntimeSupabase
     from src.facturas.runtime_supabase.worker_conciliacion import construir_worker_conciliacion
 
@@ -180,14 +175,15 @@ def test_derivado_iva_deja_aptas_las_15_de_mercancia(pg17_nueva_base, payloads):
                             {"naturaleza": "SERVICIOS", "r": "APTA:APTA_GASTO_SERVICIO", "n": 7}]
     assert vueltas == 22
     assert estados == [{"naturaleza": "MERCANCIA", "e": "PENDIENTE_CONCILIAR", "n": 1},
-                       {"naturaleza": "MIXTA", "e": "PENDIENTE_CONCILIAR", "n": 14},
+                       {"naturaleza": "MIXTA", "e": "CONCILIADA", "n": 1},
+                       {"naturaleza": "MIXTA", "e": "PENDIENTE_CONCILIAR", "n": 13},
                        {"naturaleza": "SERVICIOS", "e": "CONCILIADA", "n": 7}]
-    # 5450054110: 37 lineas casan 1:1 y los dos servicios derivados (99,8250 y 3,4969) entran como movimientos; las dos
-    # de 71,46 no casan porque su albaran de Farmatic tiene el formato de Cofares y FORMATO_COFARES esta apagada en
-    # la conciliacion productiva. Sin esas dos, la diferencia es -0,0419 (dentro de la tolerancia de 0,37).
-    assert conciliacion == [{"resultado": "DIFERENCIA", "factura": "1444.5400", "explicado": "1301.6619",
-                             "diferencia": "142.8781", "tolerancia": "0.3700"}]
+    # 5450054110: las 39 lineas casan 1:1 (las dos de 71,46 por FORMATO_COFARES, encendida desde el 2026-12-08) y los
+    # dos servicios derivados (99,8250 y 3,4969) entran como movimientos. Antes, sin esas dos, DIFERENCIA de 142,8781;
+    # ahora la diferencia es -0,0419 (142,8781 - 2 x 71,46), dentro de la tolerancia, que sube de 0,37 a 0,39 por los dos
+    # albaranes casados de mas (R11: 0,01 por albaran).
+    assert conciliacion == [{"resultado": "CONCILIADA", "factura": "1444.5400", "explicado": "1444.5819",
+                             "diferencia": "-0.0419", "tolerancia": "0.3900"}]
     assert detalles == [{"relacion": "MOVIMIENTO_NO_FARMATIC", "e": "NO_EVALUABLE", "importe": "3.4969", "n": 1},
-                        {"relacion": "MOVIMIENTO_NO_FARMATIC", "e": "NO_EVALUABLE", "importe": "99.8250", "n": 1},
-                        {"relacion": "SIN_COINCIDENCIA", "e": "DIFERENCIA", "importe": "71.4600", "n": 2}]
+                        {"relacion": "MOVIMIENTO_NO_FARMATIC", "e": "NO_EVALUABLE", "importe": "99.8250", "n": 1}]
     assert Decimal("142.8781") - 2 * Decimal("71.46") == Decimal("-0.0419")

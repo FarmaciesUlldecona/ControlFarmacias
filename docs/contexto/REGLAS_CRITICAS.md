@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-08 (lector IA en sombra: B17733601 solo para abonos a favor de PIO, COBRO a 15–30 días desde
+Actualizado: 2026-12-08 (Cofares con autoridad SOLO en la ruta manual, `cofares-local` 2.2.1, con su contrato siempre
+`BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en la conciliación productiva; la ruta automática sigue solo con
+Alliance; decisión de Pio); 2026-12-08 (lector IA en sombra: B17733601 solo para abonos a favor de PIO, COBRO a 15–30 días desde
 la factura, y cargos a PIO a REVISION sin regla; relectura de lo que quedó solo por «sin vencimientos»; decisiones de
 Pio; validadores 2.3.0 y orquestador 0.4.0); 2026-12-08 (migración 46 desplegada en producción el 2026-12-07 con confirmación explícita de Pio: claim
 que salta las apartadas, pieza 2 sigue apagada, y opción C de 08014334, conciliada esa noche); 2026-12-07 (lector IA en sombra: vencimiento `DERIVADO:PLAZO` y condiciones de pago `DECLARADO:PIO`
@@ -809,10 +811,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     - `PROVEEDOR` (solo Alliance): otro número; nunca casa por importe;
     - `SIN_PATRON` (resto de proveedores): casa por PUC a ±3 días;
     - HEFAME conserva su ruta propia (número exacto e importe operativo).
-    - `FORMATO_COFARES` (DECISIÓN DE PIO, 2026-12-02; **en sombra y sin autoridad**):
-      el albarán de Cofares en Farmatic es «1» + los 10 dígitos del número del PDF +
-      1 dígito. Implementada como `formato_cofares_habilitado`, apagada por defecto; la
-      conciliación productiva no la enciende hasta que Pio lo decida.
+    - `FORMATO_COFARES` (DECISIÓN DE PIO, 2026-12-02): el albarán de Cofares en Farmatic
+      es «1» + los 10 dígitos del número del PDF + 1 dígito. Implementada como
+      `formato_cofares_habilitado`, apagada por defecto en las funciones puras. **Encendida
+      en la conciliación productiva desde el 2026-12-08** (DECISIÓN DE PIO, con la
+      autoridad manual de Cofares): `repositorios` pasa `FORMATO_COFARES_HABILITADO`
+      (`True`). Solo actúa si el proveedor canónico es COFARES; los demás, sin cambios.
   - **Lectura paginada:** las lecturas de albaranes, reservas y líneas extraídas usan
     `leer_paginado` (`range` hasta página vacía), porque PostgREST corta cada respuesta
     (1.000 filas por defecto).
@@ -1008,11 +1012,15 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 - **Identidad de Cofares (DECISIÓN DE PIO, 2026-12-02):** equivalencia declarada en el código, como Alliance y
   HEFAME: «GRUPO COFARES», «7.- COFARES» y «COFARES» son el proveedor 185 de Farmatic. El catálogo de proveedores
   en la base de datos se hará más adelante, con los laboratorios.
-- **Puente de Cofares (DECISIONES DE PIO, 2026-12-02), en sombra y sin autoridad hasta que Pio la dé:** ruta
-  automática como Alliance (y la manual por el registro); contrato y literalidad en el modo general; la regla
-  `FORMATO_COFARES` como constante en el código, que se enciende en el mismo commit que la autoridad de Cofares (sin
-  migración); antes de construir, la comprobación R18 de la identidad de Cofares en solo lectura (hecha el
-  2026-12-02).
+- **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
+  registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
+  enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de
+  la identidad de Cofares en solo lectura (hecha el 2026-12-02). **Autoridad de Cofares (DECISIÓN DE PIO,
+  2026-12-08): SOLO en la ruta manual** (`compositor_manual.AUTORIDAD_COMPOSITOR_MANUAL`: `cofares-local`, la 2.2.1
+  del registro), con su contrato siempre `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en el mismo commit. La ruta
+  automática (`AUTORIDAD_COMPOSITOR_AUTOMATICO`) sigue solo con Alliance: en la noche un Cofares sigue siendo
+  `PROVEEDOR_NO_SOPORTADO_AUTOMATICO`. El maestro de emisores sigue con Cofares en `SOMBRA` (su `CERTIFICADO` es la
+  autoridad automática).
 - **`DERIVADO:IVA`, opción (i) de Cofares (DECISIÓN DE PIO, 2026-12-03), en sombra y sin autoridad:** el importe
   de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna impresa), con procedencia
   `DERIVADO:IVA`. Si la suma de los derivados no cuadra con los totales impresos, falla cerrado. Solo se deriva si,
@@ -1020,9 +1028,13 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   2026-12-03). Implementación en `normalizador_generico.derivado_iva` y literalidad 0.7.0; detalle medido en
   ESTADO_ACTUAL («`DERIVADO:IVA`, opción (i) de Cofares»).
 - **Arranque de Cofares: decisiones D-A a D-F (DECISIONES DE PIO, 2026-12-07; aprobadas tal como se recomendaron).**
-  Cofares sigue **sin autoridad** hasta que Pio la dé; estas reglas valen desde ese momento:
+  Cofares tiene autoridad **solo en la ruta manual desde el 2026-12-08** (decisión de Pio); estas reglas valen desde
+  ese momento:
   - **D-A:** el contrato mínimo es `BLOQUEANTE` solo para Cofares desde el primer día; Alliance sigue como está. Un PDF
-    de Cofares que no cuadra no entra;
+    de Cofares que no cuadra no entra. Implementado en `contrato.LECTORES_CONTRATO_BLOQUEANTE` y `modo_por_lector`:
+    un documento leído por `cofares-local` se evalúa en `BLOQUEANTE` sin consultar `cf_configuracion.contrato_minimo`
+    (también en la ruta manual, que no detecta el modo); con un fallo no se llama a la RPC y va a `REVISION`
+    (`DEFECTO_DOCUMENTO`);
   - **D-B:** Cofares entra primero solo a mano (2BJ y 2BP, con el OK de Pio y su revisión); la noche, cuando las
     primeras salgan bien;
   - **D-C:** hasta que la migración 46 esté desplegada, Cofares se concilia solo con la 2BP, y la 2BJ y la 2BP se hacen
@@ -1039,7 +1051,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   - **pieza 1, varios proveedores con autoridad a la vez:** los compositores dan los lectores por layout
     (`lectores_autorizados_automatico` / `_manual`) y el fallo guarda el lector del layout que lo leyó; con varios y
     sin layout de ninguno, sin adaptador y con la lista de autorizados (nunca se atribuye a un lector que no lo
-    leyó). Las tablas de autoridad siguen con solo Alliance;
+    leyó). Desde el 2026-12-08, la tabla manual tiene Alliance y Cofares (`lector_autorizado_manual`, el de un solo
+    lector, falla cerrado con `VARIOS_LECTORES_AUTORIZADOS`); la automática sigue con solo Alliance;
   - **pieza 2, la noche aparta sin cortar:** con `APARTAR_EN_CONCILIACION` (hoy `False`) y la función de la
     **migración 46** presente (detección de solo lectura), la n.º 1 que no concilia (proveedor sin conciliación
     nocturna, R18 pendiente o `DIFERENCIA` simulada) se anota para revisar **sin reclamarla ni gastar intentos** y la

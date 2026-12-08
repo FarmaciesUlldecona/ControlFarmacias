@@ -29,14 +29,15 @@ COFARES = {"adaptador": "cofares-local", "version_adaptador": "2.2.1"}
 # --------------------------------------------------------------------------- pieza 1
 
 
-def test_hoy_un_solo_lector_y_el_mismo_resultado_de_siempre():
+def test_hoy_automatica_solo_alliance_y_manual_alliance_y_cofares():
     assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE}
     assert ca.lector_autorizado_automatico() == ALLIANCE
-    assert list(cm.lectores_autorizados_manual()) == ["alliance-local"]
-    assert cm.lector_autorizado_manual() == cm.lectores_autorizados_manual()["alliance-local"]
-    # Cofares sigue sin autoridad en ninguna de las dos rutas.
+    # DECISION DE PIO (2026-12-08): Cofares con autoridad solo en la ruta manual.
+    assert cm.lectores_autorizados_manual() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
+    with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
+        cm.lector_autorizado_manual()
     assert ProveedorLocal.COFARES not in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
-    assert ProveedorLocal.COFARES not in cm.AUTORIDAD_COMPOSITOR_MANUAL
+    assert ProveedorLocal.COFARES in cm.AUTORIDAD_COMPOSITOR_MANUAL
 
 
 def test_con_dos_proveedores_los_compositores_devuelven_los_dos(monkeypatch):

@@ -1,10 +1,10 @@
-"""Puente de Cofares (DECISIONES DE PIO, 2026-12-02), EN SOMBRA Y SIN AUTORIDAD.
+"""Puente de Cofares (DECISIONES DE PIO, 2026-12-02) y su autoridad SOLO en la ruta manual (DECISION DE PIO,
+2026-12-08: D-A contrato BLOQUEANTE para Cofares, D-B primero solo la manual).
 
 - Identidad declarada en el codigo, como Alliance y HEFAME: "GRUPO COFARES", "7.- COFARES" y "COFARES" son el
   proveedor 185 de Farmatic; una factura sin ``proveedor_id`` en la BD elige los albaranes por ese id (R9).
 - Puente por layout en el extractor (P1): ``cofares-local`` por el normalizador generico con la capa de texto del PDF.
-  Sin autoridad, el extractor sigue dejando Cofares en ``PROVEEDOR_NO_SOPORTADO_MANUAL``; la autoridad solo se simula
-  dentro de los tests.
+  Con la autoridad manual, el extractor manual lo autoriza; la ruta automatica sigue sin autoridad para Cofares.
 Banco: los 23 PDF de Cofares de PIO del espejo local (mismos sha que test_normalizador_generico_bancos). Sin
 produccion ni Farmatic. Sin datos de personas.
 """
@@ -100,12 +100,17 @@ def test_adaptar_por_layout(monkeypatch):
     assert llamadas == ["alliance", ("generico", "TEXTO")]
 
 
-def test_cofares_sigue_sin_autoridad():
-    assert ProveedorLocal.COFARES not in cm.AUTORIDAD_COMPOSITOR_MANUAL
-    assert cm.LAYOUTS_CON_PUENTE_CERTIFICADO == frozenset({"alliance-local"})
-    assert cm.autoridad_manual_habilitada("cofares-local") is False
+def test_cofares_con_autoridad_solo_en_la_ruta_manual():
+    assert dict(cm.AUTORIDAD_COMPOSITOR_MANUAL) == {ProveedorLocal.ALLIANCE: "alliance-local",
+                                                    ProveedorLocal.COFARES: "cofares-local"}
+    assert cm.LAYOUTS_CON_PUENTE_CERTIFICADO == frozenset({"alliance-local", "cofares-local"})
+    assert cm.autoridad_manual_habilitada("cofares-local") is True
+    assert cm.lectores_autorizados_manual()["cofares-local"] == {"adaptador": "cofares-local",
+                                                                  "version_adaptador": "2.2.1"}
+    for otro in ("hefame-local", "suavinex-local", "fedefarma-local", None):
+        assert cm.autoridad_manual_habilitada(otro) is False
     from src.facturas.runtime_supabase import compositor_automatico as ca
-    assert ProveedorLocal.COFARES not in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
+    assert dict(ca.AUTORIDAD_COMPOSITOR_AUTOMATICO) == {ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5")}
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is False
 
 
@@ -119,23 +124,23 @@ def banco_cofares():
     return [pdf_por_sha(sha) for sha in BANCO_COFARES]
 
 
-def test_banco_cofares_por_el_extractor_sin_autoridad_no_se_soporta(banco_cofares):
+def test_banco_cofares_sin_la_autoridad_manual_no_se_soporta(banco_cofares, monkeypatch):
+    """Quitando Cofares de la tabla (como antes del 2026-12-08), el extractor vuelve a no soportarlo."""
+    monkeypatch.setattr(cm, "AUTORIDAD_COMPOSITOR_MANUAL", MappingProxyType({
+        ProveedorLocal.ALLIANCE: "alliance-local"}))
     for pdf in banco_cofares:
         r = cm.ExtractorDocumentalAutorizado().extraer(pdf, cm.CAMPOS_REQUERIDOS_MANUAL)
         assert (r.provenance["motivo"], r.valores) == ("PROVEEDOR_NO_SOPORTADO_MANUAL", {}), pdf.name
 
 
-def test_banco_cofares_por_el_extractor_con_autoridad_simulada(banco_cofares, monkeypatch, tmp_path):
-    """Solo en el test: con autoridad, los 23 se adaptan por el puente y salen igual que el normalizador generico
-    directo (con la ruta sustituida por el sha); el contrato los acepta todos."""
+def test_banco_cofares_por_el_extractor_con_la_autoridad_manual(banco_cofares):
+    """Con la autoridad manual, los 23 se adaptan por el puente y salen igual que el normalizador generico directo
+    (con la ruta sustituida por el sha); el contrato, que para Cofares es BLOQUEANTE (D-A), los acepta todos."""
     from src.facturas.certificacion import contrato as c
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
     from src.facturas.motor_local.servicio import MotorDocumentoLocal
     from src.facturas.runtime_supabase.normalizador_generico import adaptar_resultado_generico
 
-    monkeypatch.setattr(cm, "AUTORIDAD_COMPOSITOR_MANUAL", MappingProxyType({
-        ProveedorLocal.ALLIANCE: "alliance-local", ProveedorLocal.COFARES: "cofares-local"}))
-    monkeypatch.setattr(cm, "LAYOUTS_CON_PUENTE_CERTIFICADO", frozenset({"alliance-local", "cofares-local"}))
     motor = MotorDocumentoLocal(BackendPdfium())
     facturas = 0
     for pdf in banco_cofares:
@@ -146,7 +151,42 @@ def test_banco_cofares_por_el_extractor_con_autoridad_simulada(banco_cofares, mo
                                       str(local.documento.get("source")), f"sha256:{local.documento['sha256']}")
         assert r.valores[cm.CAMPO_DOCUMENTO] == esperado, pdf.name
         assert r.valores[cm.CAMPO_LAYOUT] == "cofares-local"
+        assert c.modo_por_lector(c.lector_del_documento(r.valores[cm.CAMPO_DOCUMENTO]),
+                                 lambda: pytest.fail("Cofares no consulta el modo de la BD")) == c.BLOQUEANTE
         informes = c.evaluar_documento(r.valores[cm.CAMPO_DOCUMENTO])
         assert all(i.cumple for i in informes), (pdf.name, [i.fallos for i in informes if not i.cumple])
         facturas += len(informes)
     assert facturas == 23
+
+
+def test_banco_cofares_persiste_con_el_contrato_bloqueante_en_la_ruta_manual(banco_cofares):
+    """D-A: el repositorio de la ruta manual (sin deteccion del modo) evalua el contrato de Cofares en BLOQUEANTE; los
+    23 cumplen y llegan a la RPC de persistencia."""
+    import copy
+    import json
+
+    from src.facturas.runtime_supabase.modelos import DocumentoTrabajo, ResultadoExtraccionProductiva
+    from src.facturas.runtime_supabase.repositorios import RepositorioRuntimeSupabase
+
+    class Cliente:
+        def __init__(self):
+            self.llamadas = []
+
+        def rpc(self, nombre, payload):
+            self.llamadas.append((nombre, copy.deepcopy(payload)))
+            return self
+
+        def execute(self):
+            return None
+
+    for pdf in banco_cofares:
+        r = cm.ExtractorDocumentalAutorizado().extraer(pdf, cm.CAMPOS_REQUERIDOS_MANUAL)
+        documento = json.loads(json.dumps(r.valores[cm.CAMPO_DOCUMENTO], ensure_ascii=False, default=str))
+        cliente = Cliente()
+        repositorio = RepositorioRuntimeSupabase(cliente)
+        resultado = ResultadoExtraccionProductiva(valores={}, campos_pendientes=(), pasos=(), uso_luna=None,
+                                                  incidencias=(), documento_normalizado=documento)
+        repositorio.persistir_documento_automatico(DocumentoTrabajo("d", "PIO/x.pdf", "x.pdf", "PIO"), resultado,
+                                                   "h", "w#1", "MANUAL_ONE_SHOT", "k")
+        assert repositorio.ultimo_contrato["modo"] == "BLOQUEANTE" and repositorio.ultimo_contrato["cumple"], pdf.name
+        assert [n for n, _ in cliente.llamadas] == ["cf_persistir_documento_multifactura"], pdf.name

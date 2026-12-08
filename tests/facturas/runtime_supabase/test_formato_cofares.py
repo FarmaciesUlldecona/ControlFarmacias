@@ -1,8 +1,9 @@
-"""Regla de formato de numero de Cofares en la conciliacion (DECISION DE PIO, 2026-12-02), en sombra.
+"""Regla de formato de numero de Cofares en la conciliacion (DECISION DE PIO, 2026-12-02).
 
 Pio: el albaran de Cofares en Farmatic es «1» + los 10 digitos del numero del PDF + 1 digito. La regla solo existe
-con ``formato_cofares_habilitado=True`` y solo para Cofares; por defecto esta apagada y produccion
-(``repositorios.py``) no la enciende: sin autoridad.
+con ``formato_cofares_habilitado=True`` y solo para Cofares; en las funciones puras esta apagada por defecto. Desde el
+2026-12-08 (DECISION DE PIO, con la autoridad manual de Cofares), produccion (``repositorios.py``) la enciende con
+``FORMATO_COFARES_HABILITADO``.
 
 Casos del banco de Cofares de PIO (simulacion READ_ONLY del 2026-12-02 y busqueda en Farmatic de la sesion RO):
 7038640610 -> 170386406106; 1013866531 -> 110138665313 y 1013866580 -> 110138665801, estos dos de 71,46 el mismo dia
@@ -85,6 +86,19 @@ def test_por_defecto_la_regla_esta_apagada():
     candidatos = [cand(1, "110138665313", "71.46"), cand(2, "110138665801", "71.46")]
     r = buscar(doc("1013866531", "71.46"), candidatos)
     assert (r.estado, r.candidato) == ("AMBIGUO", None)
+
+
+def test_produccion_la_enciende():
+    """DECISION DE PIO (2026-12-08): ``repositorios`` pasa ``FORMATO_COFARES_HABILITADO`` (True) a la busqueda."""
+    import inspect
+
+    from src.facturas.runtime_supabase import conciliacion, repositorios
+
+    assert conciliacion.FORMATO_COFARES_HABILITADO is True
+    assert repositorios.FORMATO_COFARES_HABILITADO is True
+    fuente = inspect.getsource(repositorios.RepositorioRuntimeSupabase)
+    assert fuente.count("buscar_albaranes_factura(") == 1
+    assert "formato_cofares_habilitado=FORMATO_COFARES_HABILITADO" in fuente
 
 
 def test_con_la_regla_la_ventana_es_la_del_numero_y_admite_el_pvp():

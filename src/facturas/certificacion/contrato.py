@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Callable
 
 from src.facturas.barrera_farmacia import resolver_farmacia_documental
 
@@ -67,6 +67,15 @@ APAGADO = "APAGADO"
 SOMBRA = "SOMBRA"
 BLOQUEANTE = "BLOQUEANTE"
 MODOS = frozenset({APAGADO, SOMBRA, BLOQUEANTE})
+# D-A (DECISION DE PIO, 2026-12-08), con la autoridad manual de Cofares: su contrato es BLOQUEANTE siempre, sea cual sea
+# ``cf_configuracion.contrato_minimo`` y aunque no se pueda detectar. Los demas lectores siguen con el modo de la BD.
+LECTORES_CONTRATO_BLOQUEANTE = frozenset({"cofares-local"})
+
+
+def modo_por_lector(lector: str | None, modo_configurado: Callable[[], str]) -> str:
+    """Modo del contrato para un documento leido por ``lector``: BLOQUEANTE para los de
+    ``LECTORES_CONTRATO_BLOQUEANTE`` (sin consultar el modo configurado) y, para el resto, ``modo_configurado()``."""
+    return BLOQUEANTE if lector in LECTORES_CONTRATO_BLOQUEANTE else modo_configurado()
 
 TIPOS_ADMITIDOS = frozenset({"FACTURA", "FACTURA_DUPLICADO", "ABONO", "FACTURA_RECTIFICATIVA"})
 REGLA_R14 = "R14_TOTAL_MISMA_HOJA_VENCIMIENTO_UNICO"
