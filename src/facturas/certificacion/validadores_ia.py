@@ -45,6 +45,11 @@ como OK). Si no, REVISION con sus causas.
   condiciones de pago que declara Pio, en una tabla cerrada por CIF del emisor, ampliable solo con su OK
   (``CONDICIONES_PAGO_PIO``). En un PAGO, la fecha mas temprana del rango; en un COBRO, la mas tardia. El rango es el
   margen del aviso.
+
+2.3.0 (DECISION DE PIO, 2026-12-08): en la tabla, B17733601 (Ecoceutics e Hygie31, la misma empresa) solo para las
+devoluciones o abonos a favor de PIO: COBRO entre 15 y 30 dias desde la fecha de factura, aunque el total salga en
+positivo. Un cargo a PIO de ese CIF va a REVISION (``CARGO_SIN_REGLA_DE_PIO``) hasta que Pio los revise. Se quita la
+separacion por tipo de documento de la 2.2.0 (devolucion de Ecoceutics / puntos de Hygie31). Guimera sin cambios.
 """
 from __future__ import annotations
 
@@ -59,7 +64,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -285,11 +290,13 @@ CUENTA_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]{4}){2,7}\b|\d(?:[\s-]?
 # Tabla cerrada de Pio (ORDEN DE PIO, 2026-12-07), por CIF del emisor; ampliable solo con su OK:
 # - GUIMERA (Farmacia Guimera C.B.; formulas magistrales, compra y no traspaso): PAGO entre el 25 y el 30 del mes
 #   siguiente;
-# - B17733601 es a la vez Ecoceutics y Hygie31 (maestro de emisores): una «Devolucio» es una devolucion de Ecoceutics,
-#   COBRO a favor de PIO aunque el total salga en positivo, que llega a los 10-15 dias; cualquier otro documento de
-#   ese CIF son puntos de Hygie31 canjeados en euros, abono o cargo segun el documento (si no esta claro, REVISION),
-#   entre el 15 y el 30 del mes siguiente.
-CONDICIONES_PAGO_PIO = {"E12943437": "GUIMERA", "B17733601": "HYGIE31_ECOCEUTICS"}
+# - B17733601, Ecoceutics e Hygie31, la misma empresa (DECISION DE PIO, 2026-12-08; sustituye a la del 07/12, sin
+#   separacion por tipo de documento): SOLO las devoluciones o abonos a favor de PIO, COBRO entre 15 y 30 dias desde
+#   la fecha de factura, aunque el total salga en positivo (cobro: la mas tardia, +30). Cualquier documento a favor de
+#   Hygie31 (cargo a PIO): REVISION, sin regla, hasta que Pio los revise. Sin un literal claro: REVISION.
+CONDICIONES_PAGO_PIO = {"E12943437": "GUIMERA", "B17733601": "ABONO_A_PIO_B17733601"}
+ABONO_LITERAL_RE = re.compile(r"abon|devoluci|credit")
+CARGO_LITERAL_RE = re.compile(r"factura|carrec|cargo")
 PROCEDENCIA_PLAZO = "DERIVADO:PLAZO"
 PROCEDENCIA_PIO = "DECLARADO:PIO"
 
@@ -360,18 +367,20 @@ def _vencimiento(fecha_v: dt.date, total: Decimal, sentido: str, procedencia: st
 
 def _condicion_declarada(regla: str, f: dict, fecha_f: dt.date, total: Decimal) -> tuple[str, dict | None]:
     """La condicion de la tabla de Pio. PAGO: la fecha mas temprana del rango; COBRO: la mas tardia."""
-    if regla == "HYGIE31_ECOCEUTICS" and _normalizado(f.get("tipo_documento_literal")).startswith("devoluci"):
-        regla, sentido = "ECOCEUTICS_DEVOLUCION", "COBRO"  # COBRO aunque el total salga en positivo
-        desde, hasta = fecha_f + dt.timedelta(days=10), fecha_f + dt.timedelta(days=15)
-    else:
-        sentido = sentido_por_documento(f)
-        if sentido is None or (regla == "GUIMERA" and sentido != "PAGO"):
+    if regla == "ABONO_A_PIO_B17733601":
+        lit = _normalizado(f.get("tipo_documento_literal"))
+        abono, cargo = ABONO_LITERAL_RE.search(lit) is not None, CARGO_LITERAL_RE.search(lit) is not None
+        if "rectific" in lit or abono == cargo:  # una rectificativa puede ir en los dos sentidos
             return "SENTIDO_NO_CLARO", None
-        if regla == "GUIMERA":
-            desde, hasta = _dia_del_mes_siguiente(fecha_f, 25), _dia_del_mes_siguiente(fecha_f, 30)
-        else:
-            regla = "HYGIE31_PUNTOS"
-            desde, hasta = _dia_del_mes_siguiente(fecha_f, 15), _dia_del_mes_siguiente(fecha_f, 30)
+        if cargo:
+            return "CARGO_SIN_REGLA_DE_PIO", None  # a favor de Hygie31: sin regla hasta que Pio los revise
+        sentido = "COBRO"  # devolucion o abono a favor de PIO, aunque el total salga en positivo
+        desde, hasta = fecha_f + dt.timedelta(days=15), fecha_f + dt.timedelta(days=30)
+    else:
+        if sentido_por_documento(f) != "PAGO":  # GUIMERA: solo un cargo a PIO
+            return "SENTIDO_NO_CLARO", None
+        sentido = "PAGO"
+        desde, hasta = _dia_del_mes_siguiente(fecha_f, 25), _dia_del_mes_siguiente(fecha_f, 30)
     fecha_v = desde if sentido == "PAGO" else hasta
     return "OK_DECLARADO_PIO", _vencimiento(fecha_v, total, sentido, PROCEDENCIA_PIO, f"TABLA_PIO:{regla}", desde, hasta)
 

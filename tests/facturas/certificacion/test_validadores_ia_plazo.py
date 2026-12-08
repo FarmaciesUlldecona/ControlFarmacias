@@ -1,4 +1,5 @@
-"""Validadores 2.2.0: vencimiento DERIVADO:PLAZO y condiciones DECLARADO:PIO (ORDEN DE PIO, 2026-12-07).
+"""Validadores 2.2.0 y 2.3.0: vencimiento DERIVADO:PLAZO y condiciones DECLARADO:PIO (ORDEN DE PIO, 2026-12-07;
+B17733601 solo abonos a favor de PIO, DECISION DE PIO, 2026-12-08).
 
 Funciones puras y en sombra. Lecturas sinteticas; el NIF de PIO sale de ``barrera_farmacia`` y nunca se escribe aqui.
 Los CIF de la tabla de Pio son de sociedades (Farmacia Guimera C.B. y Hygie31 Espana SLU, la de Ecoceutics)."""
@@ -116,7 +117,7 @@ def test_sin_fecha_de_factura_legible_no_se_calcula():
 
 def test_tabla_de_pio_cerrada():
     """Ampliable solo con el OK de Pio: cambiar la tabla obliga a cambiar este test."""
-    assert v.CONDICIONES_PAGO_PIO == {GUIMERA: "GUIMERA", HYGIE31: "HYGIE31_ECOCEUTICS"}
+    assert v.CONDICIONES_PAGO_PIO == {GUIMERA: "GUIMERA", HYGIE31: "ABONO_A_PIO_B17733601"}
 
 
 def test_guimera_pago_el_25_del_mes_siguiente_con_aviso_hasta_el_30():
@@ -154,31 +155,42 @@ def test_guimera_que_no_es_un_cargo_va_a_revision():
         "SENTIDO_NO_CLARO", None)
 
 
-def test_ecoceutics_devolucion_es_cobro_aunque_el_total_sea_positivo():
+def test_b17733601_devolucion_es_cobro_entre_15_y_30_dias_aunque_el_total_sea_positivo():
+    """DECISION DE PIO (2026-12-08): desde la fecha de factura, no «del 15 al 30 del mes siguiente»."""
     r = v.validar_factura(lectura(emisor_cif=HYGIE31, fecha="19/10/2026", tipo_documento_literal="Devolució/",
                                   condiciones_pago="Domiciliació"))
     d = r["vencimiento_derivado"]
     assert r["validadores"]["VENCIMIENTOS"] == "OK_DECLARADO_PIO" and r["procedencia"] == ["DECLARADO:PIO"]
-    # COBRO: la fecha mas tardia del rango de 10 a 15 dias.
-    assert d == {"fecha": "2026-11-03", "importe": "126.20", "sentido": "COBRO", "procedencia": "DECLARADO:PIO",
-                 "evidencia": "TABLA_PIO:ECOCEUTICS_DEVOLUCION", "margen": {"desde": "2026-10-29", "hasta": "2026-11-03"}}
+    # COBRO: la fecha mas tardia del rango (+30); el rango (+15 a +30) es el margen del aviso.
+    assert d == {"fecha": "2026-11-18", "importe": "126.20", "sentido": "COBRO", "procedencia": "DECLARADO:PIO",
+                 "evidencia": "TABLA_PIO:ABONO_A_PIO_B17733601",
+                 "margen": {"desde": "2026-11-03", "hasta": "2026-11-18"}}
 
 
-@pytest.mark.parametrize("literal,total,sentido,fecha_v", [
-    ("Factura", "126,20", "PAGO", "2026-07-15"),  # PAGO: la mas temprana (dia 15 del mes siguiente)
-    ("Abonament", "126,20", "COBRO", "2026-07-30"),  # COBRO: la mas tardia (dia 30)
-    ("Abono", "-126,20", "COBRO", "2026-07-30"),
-])
-def test_hygie31_puntos_segun_el_documento(literal, total, sentido, fecha_v):
+@pytest.mark.parametrize("literal,total", [("Devolució", "126,20"), ("Abonament", "126,20"), ("Abono", "-126,20"),
+                                           ("Nota de crèdit", "-126,20"), ("DEVOLUCION", "-126,20")])
+def test_b17733601_abonos_a_favor_de_pio_sin_separacion_por_tipo(literal, total):
+    estado, d = v.derivar_vencimiento(lectura(emisor_cif=HYGIE31, tipo_documento_literal=literal, total_factura=total))
+    assert estado == "OK_DECLARADO_PIO" and d["sentido"] == "COBRO" and d["importe"] == "126.20"
+    assert d["fecha"] == "2026-07-10" and d["margen"] == {"desde": "2026-06-25", "hasta": "2026-07-10"}
+    assert d["evidencia"] == "TABLA_PIO:ABONO_A_PIO_B17733601"
+
+
+@pytest.mark.parametrize("literal,total", [("Factura", "126,20"), ("Factura", "-126,20"), ("Càrrec", "126,20"),
+                                           ("Cargo puntos", "126,20")])
+def test_b17733601_cargo_a_pio_va_a_revision_sin_regla(literal, total):
+    """A favor de Hygie31: REVISION sin regla hasta que Pio los revise."""
     f = lectura(emisor_cif=HYGIE31, tipo_documento_literal=literal, total_factura=total)
-    estado, d = v.derivar_vencimiento(f)
-    assert estado == "OK_DECLARADO_PIO" and d["sentido"] == sentido and d["fecha"] == fecha_v
-    assert d["evidencia"] == "TABLA_PIO:HYGIE31_PUNTOS" and d["margen"] == {"desde": "2026-07-15", "hasta": "2026-07-30"}
+    assert v.derivar_vencimiento(f) == ("CARGO_SIN_REGLA_DE_PIO", None)
+    r = v.validar_factura(f)
+    # (con total negativo el tramo sintetico ademas descuadra: se mira la causa de VENCIMIENTOS)
+    assert r["causas"][-1] == "VENCIMIENTOS:CARGO_SIN_REGLA_DE_PIO" and r["vencimiento_derivado"] is None
+    assert r["resultado"] == "REVISION"
 
 
-@pytest.mark.parametrize("literal,total", [("Nota", "126,20"), ("Factura", "-126,20"), ("Factura rectificativa", "126,20"),
-                                           (None, "126,20")])
-def test_hygie31_sin_sentido_claro_va_a_revision(literal, total):
+@pytest.mark.parametrize("literal,total", [("Nota", "126,20"), ("Factura rectificativa de abono", "-126,20"),
+                                           ("Factura rectificativa", "126,20"), (None, "-126,20"), ("", "126,20")])
+def test_b17733601_sin_literal_claro_va_a_revision(literal, total):
     f = lectura(emisor_cif=HYGIE31, tipo_documento_literal=literal, total_factura=total)
     assert v.derivar_vencimiento(f) == ("SENTIDO_NO_CLARO", None)
 

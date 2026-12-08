@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-08 (migración 46 desplegada en producción el 2026-12-07 con confirmación explícita de Pio: claim
+Actualizado: 2026-12-08 (lector IA en sombra: B17733601 solo para abonos a favor de PIO, COBRO a 15–30 días desde
+la factura, y cargos a PIO a REVISION sin regla; relectura de lo que quedó solo por «sin vencimientos»; decisiones de
+Pio; validadores 2.3.0 y orquestador 0.4.0); 2026-12-08 (migración 46 desplegada en producción el 2026-12-07 con confirmación explícita de Pio: claim
 que salta las apartadas, pieza 2 sigue apagada, y opción C de 08014334, conciliada esa noche); 2026-12-07 (lector IA en sombra: vencimiento `DERIVADO:PLAZO` y condiciones de pago `DECLARADO:PIO`
 en tabla cerrada, «contado» a REVISION, validadores 2.2.0, prompt v3 y orquestador 0.3.0, aprobado por Pio); 2026-12-07 (`alliance-local` 1.3.5 con autoridad: `DIRECTO` en ABONOS = abono sin albarán, decisión
 de Pio del 2026-12-04); 2026-12-04 (orquestador del lector genérico con IA en sombra, solo a mano y sin producción, orden de
@@ -231,14 +233,13 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         (`CONDICIONES_PAGO_PIO`):
         - Farmacia Guimerà C.B. (fórmulas magistrales; compra, no traspaso): PAGO entre el 25 y el 30 del mes
           siguiente;
-        - Hygie31 (puntos canjeados en euros): abono o cargo según el documento, al mes siguiente, entre 15 y 30;
-          si el sentido no está claro, REVISION. **Implementado como del día 15 al 30 del mes siguiente
-          (interpretación de Claude Code, a confirmar por Pio);**
-        - Ecoceutics, devoluciones: COBRO a favor de PIO aunque el total salga en positivo; llega el mismo mes, a
-          los 10–15 días. **Implementado como fecha + 10 a fecha + 15, sin exigir el mismo mes (interpretación a
-          confirmar por Pio);**
-        - Ecoceutics y Hygie31 comparten CIF (maestro de emisores): una «Devolució» es una devolución de Ecoceutics;
-          cualquier otro documento de ese CIF sigue la fila de Hygie31;
+        - **CIF B17733601, Ecoceutics e Hygie31, la misma empresa (DECISIÓN DE PIO, 2026-12-08; sustituye a las
+          dos filas del 2026-12-07 y a sus interpretaciones, sin separación por tipo de documento; validadores
+          2.3.0):** **solo** las devoluciones o abonos a favor de PIO (literal de devolución, abono o crédito): COBRO
+          entre 15 y 30 días **desde la fecha de factura** (no del día 15 al 30 del mes siguiente), aunque el total
+          salga en positivo; COBRO = la fecha más tardía (+30). **Cualquier documento a favor de Hygie31 (cargo a
+          PIO): REVISION, sin regla (`CARGO_SIN_REGLA_DE_PIO`), hasta que Pio los revise.** Un literal que no deja
+          claro el sentido (rectificativa, abono y factura a la vez, ninguno): REVISION;
       - **criterio:** en un PAGO, la fecha más temprana del rango; en un COBRO, la más tardía. El rango es el margen
         del aviso;
     - **orquestador en sombra (ORDEN DE PIO, 2026-12-04; `src/facturas/lector_ia/orquestador_staging.py`, 0.2.0
@@ -251,7 +252,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         subcarpetas excluidas), del mes más reciente al más antiguo. Los que algún lector registrado reconoce (también
         en sombra) quedan `CON_LECTOR` y no van a la IA;
       - **lectura:** `claude -p` con el prompt versionado (`prompt_v3.txt` desde la 0.3.0, que añade
-        `condiciones_pago`; solo transcribe; lo ya leído con el v2 no se relee) y la herramienta
+        `condiciones_pago`; solo transcribe). **Relectura (DECISIÓN DE PIO, 2026-12-08; orquestador 0.4.0):** se
+        releen con el prompt vigente, una sola vez, las lecturas de un prompt anterior que quedaron en REVISION solo
+        por `VENCIMIENTOS:AUSENTES`; la anterior se guarda en `lecturas_anteriores`, y si la relectura falla el
+        documento sigue `LEIDO` con la anterior. Lo demás ya leído no se relee. Usa la herramienta
         `Read` y nada más, en modo `dontAsk` y sin reglas de permiso (solo lee dentro de su directorio), sobre un directorio temporal del sistema (fuera de `C:\ControlFarmacias`) con las páginas en
         PNG, que se borra al terminar cada documento. Un fallo al renderizar o al llamar deja el documento
         `PENDIENTE`. El proceso hijo recibe un entorno mínimo, sin las variables del `.env`;

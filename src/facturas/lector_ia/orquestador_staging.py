@@ -9,13 +9,14 @@ de lunes a viernes a las 10:30 y a las 16:00; orden de Pio del 2026-12-07; la cr
    orquestador a la vez (bloqueo exclusivo);
 2. selector: los PDF de PIO del Drive (mismo recorrido que la importacion: desde 2026-04-01, sin RITA ni las
    subcarpetas excluidas) que aun no estan en el staging y que ningun lector registrado reconoce (tambien los de
-   sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA;
+   sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA. Desde la 0.4.0 tambien vuelven los
+   ``LEIDO`` con un prompt anterior que quedaron en REVISION solo por «sin vencimientos» (decision de Pio, 2026-12-08);
 3. lectura: las paginas se renderizan a PNG en un directorio temporal del documento y ``claude -p`` las lee con la
    herramienta Read y nada mas (prompt versionado, v3 desde la 0.3.0: solo transcribe, tambien lo impreso sobre el
    pago en ``condiciones_pago``). El directorio se borra al terminar el documento;
 4. validacion: ``validadores_ia`` (puros) con la capa de texto del PDF; cada factura sale ``AUTO_OK`` o ``REVISION``
    con sus causas y, sin vencimientos impresos, el vencimiento ``DERIVADO:PLAZO`` o ``DECLARADO:PIO`` que calculan
-   ellos (2.2.0). Ningun resultado tiene autoridad: la promocion automatica NO esta aprobada;
+   ellos (2.2.0; 2.3.0 desde el 2026-12-08). Ningun resultado tiene autoridad: la promocion automatica NO esta aprobada;
 5. salida, solo en la carpeta de staging (fuera del repositorio): una lectura saneada por documento, el indice, el
    informe de la pasada, el Excel para Pio y SHA256SUMS.txt.
 
@@ -51,9 +52,12 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.3.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.4.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
-# o DECLARADO:PIO lo calculan los validadores 2.2.0. Lo ya leido con el v2 no se relee.
+# o DECLARADO:PIO lo calculan los validadores 2.2.0.
+# 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
+# en REVISION SOLO por «sin vencimientos» (``requiere_relectura``). La lectura anterior se guarda en
+# ``lecturas_anteriores``; si la relectura falla, el documento sigue LEIDO con su lectura anterior.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -347,6 +351,23 @@ def leer_indice(salida: Path) -> dict:
     return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
 
 
+CAUSA_SOLO_SIN_VENCIMIENTOS = ["VENCIMIENTOS:AUSENTES"]
+
+
+def requiere_relectura(salida: Path, sha: str) -> bool:
+    """0.4.0: lectura de un prompt anterior al vigente con alguna factura en REVISION y todas las de REVISION solo por
+    ``VENCIMIENTOS:AUSENTES`` (sin ``condiciones_pago`` no se sabia si imprimian un plazo). Una lectura ya hecha con el
+    prompt vigente no se relee nunca (sin bucles). Si no se puede leer el fichero, no se relee (falla cerrado)."""
+    try:
+        d = json.loads((salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))
+        if d.get("prompt") == PROMPT_VERSION:
+            return False
+        revision = [f for f in d["facturas"] if f["validacion"]["resultado"] == "REVISION"]
+        return bool(revision) and all(f["validacion"]["causas"] == CAUSA_SOLO_SIN_VENCIMIENTOS for f in revision)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _sha256(ruta: Path) -> str:
     return hashlib.sha256(ruta.read_bytes()).hexdigest()
 
@@ -413,9 +434,13 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
     informe["resultado"] = "PASADA_OK"
     for ruta in pdfs:
         sha = _sha256(ruta)
-        if indice.get(sha, {}).get("estado") in ESTADOS_FINALES:
+        anterior = indice.get(sha, {})
+        relectura = anterior.get("estado") == "LEIDO" and requiere_relectura(salida, sha)
+        if anterior.get("estado") in ESTADOS_FINALES and not relectura:
             continue
         entrada = {"ruta": _relativa(ruta, raiz), "sha12": sha[:12]}
+        if relectura:
+            entrada["relectura"] = True
         try:
             documento = dep.cargar_documento(ruta)
         except Exception as e:  # noqa: BLE001 - un PDF que no carga no se lee; queda anotado
@@ -456,10 +481,21 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
             facturas = validar_y_sanear(r["lectura"], texto)
             entrada |= {"estado": "LEIDO", "facturas": len(facturas),
                         "resultados": dict(Counter(f["validacion"]["resultado"] for f in facturas))}
+            if relectura:  # la lectura anterior se conserva, fuera de la carpeta que lee el Excel
+                previa = salida / "lecturas" / f"{sha}.json"
+                prompt_previo = json.loads(previa.read_text(encoding="utf-8"))["prompt"]
+                # Nombre corto (16 del sha + prompt) por el limite de 260 de las rutas de Windows; el JSON lleva el
+                # sha256 completo.
+                destino = salida / "lecturas_anteriores" / f"{sha[:16]}_{prompt_previo}.json"
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(previa, destino)
             _escribir_json(salida / "lecturas" / f"{sha}.json", {
                 "sha256": sha, "ruta": entrada["ruta"], "paginas": n_paginas, "leido_at": entrada["leido_at"],
                 "orquestador": VERSION, "prompt": PROMPT_VERSION, "validadores": v.VERSION, "uso": r["uso"],
                 "procedencia": f"IA_STAGING:{PROMPT_VERSION}", "autoridad": False, "facturas": facturas})
+        elif relectura:  # sigue LEIDO con su lectura anterior; la pasada siguiente lo vuelve a intentar
+            entrada |= {"estado": "LEIDO", "motivo": f"RELECTURA_{r['estado']}", "detalle": r["detalle"],
+                        "leido_at": anterior.get("leido_at")}
         else:
             entrada |= {"estado": "LIMITE_PLAN" if r["estado"] == "LIMITE_PLAN" else "PENDIENTE",
                         "motivo": r["estado"], "detalle": r["detalle"]}
@@ -473,7 +509,8 @@ def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
     informe["documentos"].append(entrada)
     if solo_seleccion:
         return
-    indice[sha] = {k: entrada.get(k) for k in ("ruta", "estado", "lector", "paginas", "motivo", "leido_at")}
+    indice[sha] = {k: entrada.get(k) for k in ("ruta", "estado", "lector", "paginas", "motivo", "leido_at",
+                                               "relectura")}
     indice[sha]["actualizado"] = dt.datetime.now().isoformat(timespec="seconds")
     _escribir_json(salida / "indice.json", indice)
 
@@ -557,7 +594,8 @@ def escribir_excel(salida: Path) -> Path:
 
 def escribir_sumas(salida: Path) -> None:
     ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", *sorted((salida / "lecturas").glob(
-        "*.json")), *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
+        "*.json")), *sorted((salida / "lecturas_anteriores").glob("*.json")),
+        *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
     # 0.2.0: con LF (``newline="\\n"``), para que ``sha256sum -c`` lo compruebe tal cual en Windows.
     (salida / "SHA256SUMS.txt").write_text(
         "".join(f"{_sha256(p)} *{p.relative_to(salida).as_posix()}\n" for p in ficheros), encoding="utf-8", newline="\n")

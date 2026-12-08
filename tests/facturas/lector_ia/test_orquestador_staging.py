@@ -512,3 +512,85 @@ def test_excel_con_lecturas_anteriores_sin_vencimiento_derivado(tmp_path):
         "facturas": [{"numero": "1", "validacion": val}]}), encoding="utf-8")
     [fila] = o.filas_excel(tmp_path)
     assert fila[o.COLUMNAS_FACTURAS.index("Vencimiento derivado")] is None
+
+
+# ------------------------------------- 0.4.0: relectura de las que quedaron solo por «sin vencimientos» (Pio, 2026-12-08)
+
+SIN_VENC = {"vencimientos": [], "total_a_pagar": None}
+
+
+def primera_pasada_con_prompt_v2(e: Escenario, monkeypatch) -> None:
+    """Lecturas hechas con el prompt anterior (v2): sin vencimientos y sin condiciones -> VENCIMIENTOS:AUSENTES."""
+    monkeypatch.setattr(o, "PROMPT_VERSION", "v2-2026-12-04")
+    o.pasada(e.salida, e.dep())
+    monkeypatch.undo()
+
+
+def test_relee_solo_las_que_quedaron_solo_por_sin_vencimientos(tmp_path, monkeypatch):
+    e = Escenario(tmp_path)
+    e.pdf("solo_venc.pdf", respuesta=respuesta_ok(factura(**SIN_VENC)))
+    e.pdf("otra_causa.pdf", respuesta=respuesta_ok(factura(destinatario=NIF_OTRA_TITULAR, **SIN_VENC)))
+    e.pdf("auto_ok.pdf", respuesta=respuesta_ok(factura()))
+    primera_pasada_con_prompt_v2(e, monkeypatch)
+    antes = {json.loads(p.read_text(encoding="utf-8"))["ruta"].split("\\")[-1].split("/")[-1]:
+             json.loads(p.read_text(encoding="utf-8")) for p in (e.salida / "lecturas").glob("*.json")}
+    assert antes["solo_venc.pdf"]["facturas"][0]["validacion"]["causas"] == ["VENCIMIENTOS:AUSENTES"]
+    assert len(antes["otra_causa.pdf"]["facturas"][0]["validacion"]["causas"]) > 1
+    sha = antes["solo_venc.pdf"]["sha256"]
+    assert o.requiere_relectura(e.salida, sha)
+    assert not o.requiere_relectura(e.salida, antes["otra_causa.pdf"]["sha256"])
+    assert not o.requiere_relectura(e.salida, antes["auto_ok.pdf"]["sha256"])
+
+    e.llamadas.clear()
+    d = e.dep()
+    d.claude = lambda *a: e.llamadas.append(a) or respuesta_ok(factura(condiciones_pago="30 días", **SIN_VENC))
+    informe = o.pasada(e.salida, d)
+    assert [(x["ruta"].split("\\")[-1].split("/")[-1], x["estado"], x.get("relectura")) for x in informe["documentos"]] == [
+        ("solo_venc.pdf", "LEIDO", True)]
+    assert len(e.llamadas) == 1
+    nueva = json.loads((e.salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))
+    assert nueva["prompt"] == o.PROMPT_VERSION and nueva["facturas"][0]["validacion"]["resultado"] == "AUTO_OK"
+    assert nueva["facturas"][0]["validacion"]["procedencia"] == ["DERIVADO:PLAZO"]
+    # La lectura anterior se conserva fuera de la carpeta del Excel y entra en las sumas.
+    previa = e.salida / "lecturas_anteriores" / f"{sha[:16]}_v2-2026-12-04.json"
+    assert json.loads(previa.read_text(encoding="utf-8")) == antes["solo_venc.pdf"]
+    assert f"lecturas_anteriores/{sha[:16]}_v2-2026-12-04.json" in (e.salida / "SHA256SUMS.txt").read_text(
+        encoding="utf-8")
+    assert len(o.filas_excel(e.salida)) == 3
+    assert o.leer_indice(e.salida)[sha]["relectura"] is True
+    # Con el prompt vigente ya no se relee nunca, aunque siga en REVISION (sin bucles).
+    e.llamadas.clear()
+    d.claude = lambda *a: e.llamadas.append(a) or respuesta_ok(factura(**SIN_VENC))
+    assert o.pasada(e.salida, d)["documentos"] == [] and e.llamadas == []
+
+
+def test_relectura_fallida_deja_la_lectura_anterior_y_se_reintenta(tmp_path, monkeypatch):
+    e = Escenario(tmp_path)
+    e.pdf("solo_venc.pdf", respuesta=respuesta_ok(factura(**SIN_VENC)))
+    primera_pasada_con_prompt_v2(e, monkeypatch)
+    [sha] = o.leer_indice(e.salida)
+    antes = (e.salida / "lecturas" / f"{sha}.json").read_bytes()
+    leido_at = o.leer_indice(e.salida)[sha]["leido_at"]
+    d = e.dep()
+    d.claude = lambda *a: {"estado": "ERROR_CLAUDE", "detalle": "TIEMPO_AGOTADO"}
+    [doc] = o.pasada(e.salida, d)["documentos"]
+    assert doc["estado"] == "LEIDO" and doc["motivo"] == "RELECTURA_ERROR_CLAUDE"
+    assert (e.salida / "lecturas" / f"{sha}.json").read_bytes() == antes
+    assert not (e.salida / "lecturas_anteriores").exists()
+    assert o.leer_indice(e.salida)[sha]["estado"] == "LEIDO" and o.leer_indice(e.salida)[sha]["leido_at"] == leido_at
+    d.claude = lambda *a: respuesta_limite()
+    informe = o.pasada(e.salida, d)
+    assert informe["resultado"] == "LIMITE_PLAN" and informe["documentos"][0]["estado"] == "LEIDO"
+    d.claude = lambda *a: respuesta_ok(factura(condiciones_pago="30 días", **SIN_VENC))
+    assert o.pasada(e.salida, d)["documentos"][0]["relectura"] is True
+    assert json.loads((e.salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))["prompt"] == o.PROMPT_VERSION
+
+
+def test_requiere_relectura_falla_cerrado(tmp_path):
+    assert not o.requiere_relectura(tmp_path, "0" * 64)  # sin fichero
+    (tmp_path / "lecturas").mkdir()
+    (tmp_path / "lecturas" / f"{'1' * 64}.json").write_text("no es json", encoding="utf-8")
+    assert not o.requiere_relectura(tmp_path, "1" * 64)
+    (tmp_path / "lecturas" / f"{'2' * 64}.json").write_text(json.dumps({"prompt": "v2", "facturas": [{}]}),
+                                                            encoding="utf-8")
+    assert not o.requiere_relectura(tmp_path, "2" * 64)

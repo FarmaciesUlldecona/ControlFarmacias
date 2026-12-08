@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-08 (46-D: migración 46 desplegada en producción el 2026-12-07, APLICADA, postcheck OK y flags
+Actualizado: 2026-12-08 (lector IA 0.4.0 en sombra: B17733601 solo abonos a favor de PIO a 15–30 días desde la
+factura, cargos a REVISION, y relectura de las 9 lecturas que quedaron solo por «sin vencimientos»; validadores
+2.3.0); 2026-12-08 (46-D: migración 46 desplegada en producción el 2026-12-07, APLICADA, postcheck OK y flags
 encendidos por Pio; noche 7→8/12 NOCHE_OK: 08014334, 08014335 y 08014332 CONCILIADAS; ensayos de la 45 y la 46 en la
 histórica); 2026-12-07 (Cofares: D-A a D-F aprobadas, piezas 1 y 2 en sombra y migración 46 preparada sin
 desplegar, con la opción C de 08014334; ventana propuesta para el 08/12; pasada IA de las 10:30: 8 AUTO_OK / 12
@@ -447,11 +449,29 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   el Excel: columnas «Condiciones de pago» y «Vencimiento derivado», con el margen del aviso). Sin autoridad.
 - **Lo ya leído no cambia:** las lecturas del prompt v2 no traen `condiciones_pago` y siguen `AUSENTES`; el
   orquestador no relee lo `LEIDO`. Aplica a lo que se lea desde la pasada siguiente al commit.
-- **Interpretaciones a confirmar por Pio:** Hygie31 «al mes siguiente, entre 15 y 30» se toma como del día 15 al 30
+- **Interpretaciones a confirmar por Pio** (*superadas el 2026-12-08: ver «Lector IA 0.4.0»*): Hygie31 «al mes siguiente, entre 15 y 30» se toma como del día 15 al 30
   del mes siguiente (como Guimerà), no como 15–30 días desde la fecha; Ecoceutics «el mismo mes, a los 10–15 días» se
   calcula como fecha + 15 sin exigir el mismo mes (en 4 de las 7 devoluciones leídas, +15 cae en el mes siguiente).
 - **Tests:** `tests/facturas/certificacion/test_validadores_ia_plazo.py` y los de la 0.3.0 en
   `tests/facturas/lector_ia/test_orquestador_staging.py`. El banco saneado da el mismo resultado (268 AUTO_OK).
+
+### Lector IA 0.4.0: B17733601 solo abonos a favor de PIO y relectura de «sin vencimientos» (2026-12-08)
+
+- **Decisiones de Pio del 2026-12-07 por la noche, hechas el 08/12 en sombra (REGLAS, «vencimiento sin fechas
+  impresas»):**
+  - **validadores 2.3.0:** CIF B17733601 (Ecoceutics e Hygie31, la misma empresa) **solo** para devoluciones o abonos
+    a favor de PIO: COBRO entre 15 y 30 días desde la fecha de factura, aunque el total salga en positivo (fecha = +30;
+    el margen del aviso, +15 a +30). Un cargo a PIO de ese CIF va a REVISION (`CARGO_SIN_REGLA_DE_PIO`) hasta que Pio
+    los revise; sin literal claro, REVISION. Se quita la separación por tipo de documento. Guimerà sin cambios;
+  - **orquestador 0.4.0:** relee con el prompt vigente (v3), una sola vez, las lecturas de un prompt anterior que
+    quedaron en REVISION solo por `VENCIMIENTOS:AUSENTES`. La anterior queda en `lecturas_anteriores` (en las sumas,
+    fuera del Excel). Si la relectura falla, el documento sigue `LEIDO` con la anterior y se reintenta en la pasada
+    siguiente. Cuenta en los límites de la pasada.
+- **En el staging hoy:** 61 lecturas, todas del prompt v2. Las que se releerán son 9: 7 «Devolució» de B17733601 y 2
+  facturas de Guimerà. Las demás REVISION tienen otras causas y no se releen.
+- **Tests:** los de B17733601 en `test_validadores_ia_plazo.py` (abonos sin separación por tipo, cargo a REVISION,
+  literal no claro) y los de la relectura en `test_orquestador_staging.py` (solo las de «sin vencimientos», la anterior
+  conservada, sin bucles con el prompt vigente, relectura fallida que conserva la anterior y falla cerrado).
 
 ### Cofares: piezas en sombra y migración 46 preparada (2026-12-07)
 
