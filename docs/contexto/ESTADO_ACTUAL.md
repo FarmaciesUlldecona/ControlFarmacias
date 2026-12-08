@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
+Actualizado: 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
+todas las de PIO; la copia 92a0986c de 5450053787 queda en REVISION; horas de la 46-D en hora local);
+2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
 `BLOQUEANTE` para Cofares (D-A) y `FORMATO_COFARES` encendida; la noche sigue solo con Alliance; primera tanda de 5
 aprobada por Pio, sin lanzar; lector IA 0.4.1); 2026-12-08 (lector IA 0.4.0 en sombra: B17733601 solo abonos a favor de PIO a 15–30 días desde la
 factura, cargos a REVISION, y relectura de las 9 lecturas que quedaron solo por «sin vencimientos»; validadores
@@ -506,8 +508,31 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `test_defectos_37.py`, `test_integracion_pg17_37.py` (un PDF ilegible en la manual ya no se atribuye a Alliance: sin
   adaptador y con los dos autorizados, pieza 1) y `test_integracion_pg17_puente_cofares.py` (ya sin simular la
   autoridad; en PostgreSQL 17, 5450054110 pasa de `DIFERENCIA` 142,8781 a `CONCILIADA` −0,0419, tolerancia 0,39).
-- **Pendiente:** simulación READ_ONLY de los 5 con los albaranes de hoy; plan 2BJ READ_ONLY de los 5 documentos
-  (`PROVEEDOR_NO_SOPORTADO` → reprocesado) y 2BJ + 2BP el mismo día antes de las 20:00 (D-C), con el OK de Pio.
+- **Commit `d50f9ba`** (suite completa 4559, histórica 182, revisor PASS), subido por Pio.
+- **Simulación READ_ONLY con los albaranes del 2026-12-08** (`cofares_tanda_0812\simulacion_0812.json`, con la
+  constante de producción): las 15 de mercancía `CONCILIARIA`, 380/380 líneas (117 por `FORMATO_COFARES`).
+- **Tres tandas en producción el 2026-12-08 (ruta manual, D-C: 2BJ y 2BP el mismo día antes de las 20:00):** en cada
+  una, Pio apagó los flags y devolvió los documentos a la cola con `cf_solicitar_reprocesado`; comprobación previa
+  READ_ONLY; plan 2BJ READ_ONLY (todos persistibles y completos) y una tanda 2BJ de 1 por documento (cada persistencia
+  cierra su tanda); plan 2BP READ_ONLY (todos `CONCILIADA`) y tandas 2BP de hasta 5; todas `TANDA_OK` y
+  `POSTCHECK_OK`; comprobación final READ_ONLY y Pio encendió los flags (`t|t|f|{PIO}`, comprobado).
+  - **Tanda 1 (aprobada por Pio esta mañana):** 5450052733, 5450052921, 5450053095, 5450053608 y 5450054269;
+    diferencias de −0,05 a 0,07.
+  - **Tanda 2 (los 9 que quedaban en `PROVEEDOR_NO_SOPORTADO`):** 5450053282 (con la fecha corregida por Pio, D-D),
+    5450053457 (por `FORMATO_COFARES`), 5450054690 y las 6 rectificativas de condiciones comerciales `5460…` (sin
+    albaranes, por la vía de servicios, diferencia 0,00).
+  - **Tanda 3 (los 8 en `REVISION`; plan READ_ONLY con 2.2.1, `ventana3\plan_tanda3.json`):** los 8 persistibles y
+    completos, pero 5450053787 estaba en dos PDF (`SETEMBRE 26/1A` y `AGOST 26/3A`); con el OK de Pio entraron 7 y la
+    copia de `AGOST 26/3A` (documento 92a0986c) quedó fuera, en `REVISION`. Pio la borró después de Drive; marcarla
+    como copia en la BD, sin borrarla, queda para más adelante. 5450052380, 5450052552, 5450053787, 5450053942,
+    5450054110, 5450054436 y 5450054515, diferencias de −0,03 a 0,00.
+  - **Resultado:** 21 facturas de Cofares `CONCILIADA` en el día; con 5460017198, todas las de PIO. Facturas de PIO:
+    117 `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (las Alliance no aptas de siempre); cola de normalización vacía.
+  - **Evidencias** (fuera del repositorio, con `SHA256SUMS.txt`):
+    `C:\ControlFarmacias\estrategia_facturas\cofares_tanda_0812\` (`ventana`, `ventana2`, `ventana3`, planes,
+    simulación, scripts READ_ONLY).
+- **Pendiente (Pio, para el 2026-12-09):** autoridad automática de Cofares (que la noche lo lea) y comprobar que los
+  vencimientos de las facturas de Cofares entran en el cashflow.
 - **Los 8 PDF de Cofares en `REVISION` (sin tocar):** los 8 por `EXTRACCION_LOCAL_ERROR` (`DocumentoNoAptoManual`,
   `DEFECTO_DOCUMENTO`) en ejecuciones `MANUAL_ONE_SHOT` del 02/11 al 23/11 (de 1 a 4 intentos cada uno), cuando el lector
   de Cofares de entonces fallaba; hoy `cofares-local` 2.2.1 los lee completos. Detalle en
@@ -547,8 +572,10 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
     de Supabase, segundo intento revertido y rechazo de un SQL distinto del commit.
 - **Ventana de la 46 (`PROPUESTA` para el 2026-12-08 por la mañana; Pio la adelantó al 2026-12-07, ver «46-D»):**
   1. requisito: el commit de la 46 subido por Pio (`desplegar_46.py` exige el commit en `origin/main`);
-  2. preflight READ_ONLY: noche 7→8 terminada y revisada, ninguna tarea en ejecución, 0 claims, 08014334 como se
-     midió (incluida la elegibilidad `APTA_MERCANCIA`) y sha256 LF de la migración;
+  2. preflight READ_ONLY: noche 7→8 terminada y revisada (*histórico: al adelantar Pio la ventana al 2026-12-07, antes
+     de esa noche, este requisito quedó sin objeto; la noche 7→8 se revisó después, ver «46-D»*), ninguna tarea en
+     ejecución, 0 claims, 08014334 como se midió (incluida la elegibilidad `APTA_MERCANCIA`) y sha256 LF de la
+     migración;
   3. Pio apaga los flags de normalización y conciliación (precondición 5);
   4. con el OK de Pio: `python pruebas/auditoria_46/desplegar_46.py <commit> <sha256_lf> <salida.json>`, una vez;
      error = rollback y parada, sin reintentos;
@@ -563,10 +590,10 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 
 ### 46-D: migración 46 desplegada en producción y noche 7→8/12 (2026-12-07 y 2026-12-08)
 
-- **Ventana (orden de Pio del 2026-12-07, con flags apagados por Pio, antes de las 20:00):**
+- **Ventana (orden de Pio del 2026-12-07, con flags apagados por Pio, antes de las 20:00; horas locales, UTC+1):**
   - preflight READ_ONLY `PREFLIGHT_46_OK` (18:39; las 8 precondiciones de `desplegar_46.py`, sha256 LF, commit
     `fe84600` en `origin/main`, 0 claims, tareas sin ejecutar, flags `f|f|f|{PIO}`);
-  - `desplegar_46.py` lanzado por Pio **una vez**: **`APLICADA`** (18:12:21–18:12:45 UTC), 8 precondiciones y las
+  - `desplegar_46.py` lanzado por Pio **una vez**: **`APLICADA`** (19:12:21–19:12:45; 18:12:21–18:12:45 UTC), 8 precondiciones y las
     postcondiciones (datos sin cambios, completada, estructura, privilegios, propietario) a verdadero. **No se repite
     nunca**;
   - postcheck READ_ONLY `POSTCHECK_46_OK` (19:14): función nueva del postgres con los mismos beneficiarios de EXECUTE

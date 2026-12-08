@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-08 (Cofares con autoridad SOLO en la ruta manual, `cofares-local` 2.2.1, con su contrato siempre
+Actualizado: 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP con el OK de Pio, 21
+facturas CONCILIADAS; relectura de la IA «una sola vez» = con éxito y orquestador 0.4.1); 2026-12-08 (Cofares con autoridad SOLO en la ruta manual, `cofares-local` 2.2.1, con su contrato siempre
 `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en la conciliación productiva; la ruta automática sigue solo con
 Alliance; decisión de Pio); 2026-12-08 (lector IA en sombra: B17733601 solo para abonos a favor de PIO, COBRO a 15–30 días desde
 la factura, y cargos a PIO a REVISION sin regla; relectura de lo que quedó solo por «sin vencimientos»; decisiones de
@@ -255,9 +256,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         en sombra) quedan `CON_LECTOR` y no van a la IA;
       - **lectura:** `claude -p` con el prompt versionado (`prompt_v3.txt` desde la 0.3.0, que añade
         `condiciones_pago`; solo transcribe). **Relectura (DECISIÓN DE PIO, 2026-12-08; orquestador 0.4.0):** se
-        releen con el prompt vigente, una sola vez, las lecturas de un prompt anterior que quedaron en REVISION solo
-        por `VENCIMIENTOS:AUSENTES`; la anterior se guarda en `lecturas_anteriores`, y si la relectura falla el
-        documento sigue `LEIDO` con la anterior. Lo demás ya leído no se relee. Usa la herramienta
+        releen con el prompt vigente, una sola vez **con éxito** (si falla, se reintenta en la pasada siguiente; una
+        lectura ya hecha con el prompt vigente no se relee nunca), las lecturas de un prompt anterior que quedaron en
+        REVISION solo por `VENCIMIENTOS:AUSENTES`; la anterior se guarda en `lecturas_anteriores`, y si la relectura
+        falla el documento sigue `LEIDO` con la anterior. **Orquestador 0.4.1 (Pio, 2026-12-08):** primero se escribe
+        la lectura nueva entera y después se mueve la anterior; un fallo en cualquiera de los dos pasos deja la anterior
+        en su sitio. Lo demás ya leído no se relee. Usa la herramienta
         `Read` y nada más, en modo `dontAsk` y sin reglas de permiso (solo lee dentro de su directorio), sobre un directorio temporal del sistema (fuera de `C:\ControlFarmacias`) con las páginas en
         PNG, que se borra al terminar cada documento. Un fallo al renderizar o al llamar deja el documento
         `PENDIENTE`. El proceso hijo recibe un entorno mínimo, sin las variables del `.env`;
@@ -1046,7 +1050,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     él en Farmatic. **Hecho (2026-12-07): Pio corrigió la fecha en Farmatic**; la sincronización la trae;
   - **D-E:** los PDF de Cofares ya importados (`PROVEEDOR_NO_SOPORTADO`) vuelven en una sola tanda 2BJ, con un plan
     READ_ONLY previo (lista de documentos) que Pio confirma;
-  - **D-F:** 5 + 5, como Alliance: 2BJ y 2BP de 5, revisión, y las 5 siguientes.
+  - **D-F:** 5 + 5, como Alliance: 2BJ y 2BP de 5, revisión, y las 5 siguientes. **Hecho el 2026-12-08, con lo que
+    Pio decidió ese día:** tanda 1 (5), tanda 2 (los 9 restantes en `PROVEEDOR_NO_SOPORTADO`, 6 de ellos
+    rectificativas) y tanda 3 (7 de los 8 en `REVISION`; la copia de 5450053787, documento 92a0986c, fuera y en
+    `REVISION`), cada una con reprocesado y flags de Pio, 2BJ y 2BP el mismo día y revisión de Pio antes de la
+    siguiente.
 - **Piezas en sombra de Cofares (orden de Pio del 2026-12-07):**
   - **pieza 1, varios proveedores con autoridad a la vez:** los compositores dan los lectores por layout
     (`lectores_autorizados_automatico` / `_manual`) y el fallo guarda el lector del layout que lo leyó; con varios y
