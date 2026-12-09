@@ -32,7 +32,8 @@ def test_sustituye_a_la_134_en_el_registro_y_tiene_la_autoridad():
     assert issubclass(AdaptadorAlliance135, AdaptadorAlliance134)
     alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
     assert [(e.clase, e.version) for e in alliance] == [(AdaptadorAlliance135, "1.3.5")]  # nunca dos
-    assert list(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == [("alliance-local", "1.3.5")]
+    alliance_auto = [v for v in AUTORIDAD_COMPOSITOR_AUTOMATICO.values() if v[0] == "alliance-local"]
+    assert alliance_auto == [("alliance-local", "1.3.5")]
     assert autoridad_automatica_habilitada("alliance-local", "1.3.5") is True
     assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is False
     assert TIPOS_PEDIDO_ABONO_SIN_ALBARAN_135 == alliance_134.TIPOS_PEDIDO_ABONO_SIN_ALBARAN_134 | {"DIRECTO"}

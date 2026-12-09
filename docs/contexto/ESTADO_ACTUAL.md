@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, se llame como se llame; comparación
+Actualizado: 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
+encendida y Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio; la primera noche con Cofares es la
+siguiente al push); 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, se llame como se llame; comparación
 READ_ONLY de vencimientos con el Excel y cruce de las 83 Alliance de Fedicom, todas en la base); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
 todas las de PIO; la copia 92a0986c de 5450053787 queda en REVISION; horas de la 46-D en hora local);
 2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
@@ -503,6 +505,36 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
   cualquiera de los dos pasos deja la anterior en su sitio.
 
+### Cofares: autoridad nocturna (2026-12-09)
+
+- **Decisiones de Pio del 2026-12-09** (plan READ_ONLY en
+  `C:\ControlFarmacias\estrategia_facturas\cofares_autoridad_221\PLAN_AUTORIDAD_NOCTURNA_COFARES_0912.md`):
+  N1, la noche lee **y** concilia Cofares, como Alliance; N2, el motivo de los demás proveedores sigue `NO_ALLIANCE`;
+  N3, pieza 2 encendida en el mismo commit; N4, el informe de la noche sin cambios (`alliance_persistidos` sigue
+  siendo «documentos persistidos»); N5, las 2 Cofares que la noche 8→9 dejó en `PROVEEDOR_NO_SOPORTADO`
+  (5450054862 y 5460017805) las toma la noche, con el reprocesado que lanza Pio después del commit.
+- **Código (sin migración):**
+  - `compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO` con `ProveedorLocal.COFARES: ("cofares-local",
+    "2.2.1")`; `lector_autorizado_automatico` (el de un solo lector) falla cerrado con dos, como el manual; el worker
+    usa `lectores_autorizados_automatico` (pieza 1);
+  - `noche_automatica.concilia_de_noche` (lista cerrada `PROVEEDORES_CONCILIACION_NOCTURNA`: Alliance y Cofares,
+    con `canonicalizar_proveedor`) sustituye a `es_alliance` en `_n1_conciliacion`; R18 y `DIFERENCIA`, igual;
+  - `noche_automatica.APARTAR_EN_CONCILIACION = True`: con la función de la 46 presente, la n.º 1 que no concilia
+    se aparta sin reclamarla y la noche sigue (como mucho 20 apartadas);
+  - maestro de emisores 1.6.0: A80904576 (Cofares) `CERTIFICADO` con `cofares-local` 2.2.1;
+  - D-A sin cambios: el contrato de Cofares es siempre `BLOQUEANTE`, también de noche.
+- **Tests:** `test_cofares_piezas_sombra.py`, `test_puente_cofares.py`, `test_noche_automatica.py`
+  (`concilia_de_noche`), `test_defectos_37.py`, `test_emisor.py`, `test_alliance_133.py` y `test_alliance_135.py`.
+- **La primera noche con Cofares es la siguiente al push de Pio** (puerta git de las 22:15).
+- **PDF de Drive borrado por error (2026-12-08) y repuesto (2026-12-09):** al quitar de Drive la copia de 5450053787
+  en `AGOST 26/3A` se borró «COFARES VTO 30.9.26 PIO.pdf» (sha `5d8df48b23b0…`, la rectificativa 5460017338,
+  conciliada), no la copia (documento 92a0986c, «COFARES VTO 29.9.26 PIO.pdf», sha `8ee47868bf81…`, que sigue en
+  Drive y en `REVISION`). La suite lo detectó (29 errores del espejo, que falla si falta un PDF). Se repuso el
+  original con su sha exacto; una descarga nueva de la misma factura tenía otro sha y se descartó, y la copia del PDF
+  de 5450053787 que había quedado en `AGOST 26/3A` se borró (su original sigue en `SETEMBRE 26/1A`). Pendiente
+  (Pio): que esos tests no dependan de un PDF duplicado que se pueda borrar; hasta entonces la copia 92a0986c no se
+  borra.
+
 ### Cofares: autoridad solo en la ruta manual (2026-12-08)
 
 - **Orden de Pio del 2026-12-08:** commit de autoridad de Cofares 2.2.1 SOLO para la ruta manual, con D-A (contrato
@@ -552,8 +584,9 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   - **Evidencias** (fuera del repositorio, con `SHA256SUMS.txt`):
     `C:\ControlFarmacias\estrategia_facturas\cofares_tanda_0812\` (`ventana`, `ventana2`, `ventana3`, planes,
     simulación, scripts READ_ONLY).
-- **Pendiente (Pio, para el 2026-12-09):** autoridad automática de Cofares (que la noche lo lea) y comprobar que los
-  vencimientos de las facturas de Cofares entran en el cashflow.
+- **Pendiente (Pio, para el 2026-12-09):** autoridad automática de Cofares (que la noche lo lea; hecho el
+  2026-12-09, ver «Cofares: autoridad nocturna») y comprobar que los vencimientos de las facturas de Cofares entran
+  en el cashflow.
 - **Los 8 PDF de Cofares en `REVISION` (sin tocar):** los 8 por `EXTRACCION_LOCAL_ERROR` (`DocumentoNoAptoManual`,
   `DEFECTO_DOCUMENTO`) en ejecuciones `MANUAL_ONE_SHOT` del 02/11 al 23/11 (de 1 a 4 intentos cada uno), cuando el lector
   de Cofares de entonces fallaba; hoy `cofares-local` 2.2.1 los lee completos. Detalle en

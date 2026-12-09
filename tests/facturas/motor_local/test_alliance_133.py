@@ -20,6 +20,7 @@ from espejo_local import pdf_por_sha
 from src.facturas.certificacion import contrato as c
 from src.facturas.certificacion import repeticion as rep
 from src.facturas.motor_local.adaptadores import alliance_133, registro
+from src.facturas.motor_local.catalogo import ProveedorLocal
 from src.facturas.motor_local.adaptadores.alliance import AdaptadorAlliance
 from src.facturas.motor_local.adaptadores.alliance_133 import (
     AdaptadorAlliance133, documentar_sentido_concepto_resumen_133)
@@ -36,7 +37,7 @@ def test_fuera_del_registro_y_sin_autoridad_desde_la_134():
     alliance = [e for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "alliance-local"]
     assert [e.version for e in alliance] == ["1.3.5"]  # nunca dos
     assert all(e.clase not in (AdaptadorAlliance, AdaptadorAlliance133) for e in registro.REGISTRO_ADAPTADORES_LOCALES)
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO).popitem()[1] == ("alliance-local", "1.3.5")
+    assert AUTORIDAD_COMPOSITOR_AUTOMATICO[ProveedorLocal.ALLIANCE] == ("alliance-local", "1.3.5")
 
 
 def test_el_registro_es_una_lista_explicita_sin_descubrimiento():

@@ -12,12 +12,13 @@ Una noche:
 - ``SOMBRA``: flags apagados; solo lectura mas la fila de resumen (unica escritura, decision de Pio). Informa de
   lo que haria: documentos en cola y simulacion del n.o 1 de conciliacion.
 - ``REAL``: ruta AUTOMATICA (claims ``AUTOMATICO``, que exigen los flags en la BD) con el compositor automatico
-  (autoridad solo Alliance certificada, D1). Cada fase solo corre con su flag encendido.
+  (autoridad solo Alliance certificada, D1; Alliance y Cofares desde el 2026-12-09). Cada fase solo corre con su
+  flag encendido.
 
 Paradas (cortan la noche): puerta fallida, excepcion, huerfano (NORMALIZANDO o claim vivo), documento o factura
 reclamados distintos del previsto, resultado real distinto del simulado, fila ajena cambiada. Para revisar (fin de
-la conciliacion de esa noche, sin reclamar): n.o 1 que simula un resultado distinto de CONCILIADA (D2), que no es
-Alliance o con una revision R18 pendiente. Defectos (R3) y no soportados (R2): se anotan. Limites (D5): 5 + 5 hasta
+la conciliacion de esa noche, sin reclamar; con la pieza 2, se aparta y se sigue): n.o 1 que simula un resultado
+distinto de CONCILIADA (D2), que no es Alliance ni Cofares o con una revision R18 pendiente. Defectos (R3) y no soportados (R2): se anotan. Limites (D5): 5 + 5 hasta
 3 noches REAL buenas seguidas, despues 20 + 20; 60 minutos. Nunca se reintenta ni se arregla nada.
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
-from .conciliacion import PROVEEDOR_CANONICO_ALLIANCE, canonicalizar_proveedor
+from .conciliacion import PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES, canonicalizar_proveedor
 from .lectura_readonly import (
     SQL_COLA_NORMALIZACION,
     SQL_SELECTOR_CONCILIACION,
@@ -60,9 +61,10 @@ TAREA_CASHFLOW = "ControlFarmacias - Importar Cashflow"
 RESULTADO_EN_EJECUCION = 267009
 # Pieza 2 de Cofares (orden de Pio del 2026-12-07; D-C aprobada): la noche aparta la n.o 1 que no concilia (proveedor
 # sin conciliacion nocturna, R18 pendiente o DIFERENCIA simulada), la anota para revisar SIN reclamarla y sigue con la
-# siguiente, reclamando con el claim de la migracion 46 que salta las apartadas. EN SOMBRA: apagado. Aunque se
-# encienda, solo actua si la funcion de la 46 existe (deteccion de solo lectura); si no, la noche corta como siempre.
-APARTAR_EN_CONCILIACION = False
+# siguiente, reclamando con el claim de la migracion 46 que salta las apartadas. Solo actua si la funcion de la 46
+# existe (deteccion de solo lectura); si no, la noche corta como siempre.
+# Encendida por DECISION DE PIO del 2026-12-09 (N3), con la autoridad nocturna de Cofares.
+APARTAR_EN_CONCILIACION = True
 FUNCION_CLAIM_APARTANDO = "cf_reclamar_factura_conciliacion_apartando"
 MAX_APARTADAS = 20  # el mismo tope que la funcion de la 46
 # Valores certificados (R11, 2AZ; tolerancia documental 0,05).
@@ -243,6 +245,17 @@ def _factura(lector: LectorReadOnly, factura_id: str) -> dict:
 def es_alliance(simulacion: dict) -> bool:
     """Grupo Alliance/SAFA/Cencora con el mismo criterio que la conciliacion (R19)."""
     return any(canonicalizar_proveedor(simulacion.get(k)) == PROVEEDOR_CANONICO_ALLIANCE
+               for k in ("proveedor_nombre", "proveedor_literal"))
+
+
+# Proveedores que la noche concilia (lista cerrada). Cofares desde el 2026-12-09 (DECISION DE PIO, N1); el motivo de
+# los demas sigue siendo ``NO_ALLIANCE`` (N2, por compatibilidad de los informes).
+PROVEEDORES_CONCILIACION_NOCTURNA = frozenset({PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES})
+
+
+def concilia_de_noche(simulacion: dict) -> bool:
+    """Alliance o Cofares, con el mismo criterio de identidad que la conciliacion."""
+    return any(canonicalizar_proveedor(simulacion.get(k)) in PROVEEDORES_CONCILIACION_NOCTURNA
                for k in ("proveedor_nombre", "proveedor_literal"))
 
 
@@ -563,7 +576,7 @@ def _n1_conciliacion(lector: LectorReadOnly, modo_claim: str,
         return None, None, None
     factura = cola[0]
     simulacion = simular_conciliacion(lector, factura, "AUTOMATICO")
-    if not es_alliance(simulacion):
+    if not concilia_de_noche(simulacion):
         return factura, simulacion, "NO_ALLIANCE"
     r18 = revisiones_r18_que_afectan(lector, factura)
     if r18:

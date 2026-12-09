@@ -1,10 +1,9 @@
 """Piezas en sombra de Cofares (orden de Pio del 2026-12-07; D-A a D-F aprobadas), sin base de datos.
 
 - Pieza 1: varios proveedores con autoridad a la vez. Los compositores devuelven los lectores por layout y el worker
-  guarda con cada fallo el lector del layout que lo leyo; hoy la autoridad sigue con solo Alliance y el resultado es
-  el de siempre.
-- Pieza 2: la noche aparta la n.o 1 que no concilia y sigue con la siguiente con el claim de la migracion 46. Apagada
-  (``APARTAR_EN_CONCILIACION = False``); encendida, solo actua si la funcion de la 46 existe.
+  guarda con cada fallo el lector del layout que lo leyo; desde el 2026-12-09, Alliance y Cofares en las dos rutas.
+- Pieza 2: la noche aparta la n.o 1 que no concilia y sigue con la siguiente con el claim de la migracion 46.
+  Encendida desde el 2026-12-09 (``APARTAR_EN_CONCILIACION = True``); solo actua si la funcion de la 46 existe.
 La 46 en PostgreSQL 17 local esta en ``test_integracion_pg17_46.py``.
 """
 from __future__ import annotations
@@ -29,15 +28,18 @@ COFARES = {"adaptador": "cofares-local", "version_adaptador": "2.2.1"}
 # --------------------------------------------------------------------------- pieza 1
 
 
-def test_hoy_automatica_solo_alliance_y_manual_alliance_y_cofares():
-    assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE}
-    assert ca.lector_autorizado_automatico() == ALLIANCE
-    # DECISION DE PIO (2026-12-08): Cofares con autoridad solo en la ruta manual.
+def test_hoy_alliance_y_cofares_en_las_dos_rutas():
+    # DECISION DE PIO: Cofares en la ruta manual desde el 2026-12-08 y en la automatica desde el 2026-12-09.
+    assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
+    with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
+        ca.lector_autorizado_automatico()
     assert cm.lectores_autorizados_manual() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         cm.lector_autorizado_manual()
-    assert ProveedorLocal.COFARES not in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
+    assert ProveedorLocal.COFARES in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
     assert ProveedorLocal.COFARES in cm.AUTORIDAD_COMPOSITOR_MANUAL
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is True
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.0") is False
 
 
 def test_con_dos_proveedores_los_compositores_devuelven_los_dos(monkeypatch):
@@ -125,8 +127,9 @@ def test_worker_de_conciliacion_usa_el_claim_de_la_46_solo_con_apartadas():
     assert repo.llamadas == [("normal", "w"), ("apartando", "w", ("a", "b"))]
 
 
-def test_apagado_en_sombra():
-    assert na.APARTAR_EN_CONCILIACION is False and na.MAX_APARTADAS == 20
+def test_encendida_desde_el_0912():
+    # DECISION DE PIO del 2026-12-09 (N3): encendida con la autoridad nocturna de Cofares.
+    assert na.APARTAR_EN_CONCILIACION is True and na.MAX_APARTADAS == 20
     assert na.FUNCION_CLAIM_APARTANDO == "cf_reclamar_factura_conciliacion_apartando"
 
 

@@ -272,6 +272,17 @@ def test_es_alliance_con_el_criterio_de_la_conciliacion(nombre, alliance):
     assert na.es_alliance({"proveedor_nombre": nombre, "proveedor_literal": None}) is alliance
 
 
+@pytest.mark.parametrize("nombre, literal, concilia", [
+    ("ALLIANCE HEALTHCARE ESPANA", None, True), ("CENCORA", None, True), ("COFARES", None, True),
+    (None, "GRUPO COFARES", True), ("7.- COFARES", None, True),
+    (None, "COFARES CATALUNA Y ARAGON", False),  # fuera de la lista cerrada de alias: falla cerrado
+    ("3.- HEFAME", None, False), ("FEDEFARMA", None, False),
+    (None, None, False)])
+def test_concilia_de_noche_alliance_o_cofares(nombre, literal, concilia):
+    # DECISION DE PIO del 2026-12-09 (N1): la noche concilia Alliance y Cofares; los demas siguen con NO_ALLIANCE (N2).
+    assert na.concilia_de_noche({"proveedor_nombre": nombre, "proveedor_literal": literal}) is concilia
+
+
 def test_numeros_de_un_cambio_r18():
     assert na._numeros_de_cambio("numero_albaran", "0008D33181") == {"8D33181"}
     assert na._numeros_de_cambio("identidad", '{"numero_albaran": "08D33182", "proveedor": "SAFA"}') == {"8D33182"}
@@ -282,9 +293,9 @@ def test_numeros_de_un_cambio_r18():
 # --------------------------------------------------------------------------- compositor automatico (D1)
 
 
-def test_autoridad_automatica_solo_alliance_certificada():
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO) and all(
-        v == ("alliance-local", "1.3.5") for v in AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
+def test_autoridad_automatica_alliance_y_cofares_certificadas():
+    # Cofares desde el 2026-12-09 (DECISION DE PIO, N1).
+    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.1")}
     assert autoridad_automatica_habilitada("alliance-local", "1.3.5") is True
     # Pio, 2026-12-07: la 1.3.5 sustituye a la 1.3.4, que deja de estar certificada para la ruta automatica.
     assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is False

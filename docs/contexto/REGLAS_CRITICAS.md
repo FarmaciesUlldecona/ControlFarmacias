@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, .xlsm o .xlsx, se llame como se llame, con
+Actualizado: 2026-12-09 (Cofares con autoridad también en la ruta automática: `cofares-local` 2.2.1 en la tabla
+automática, la noche lee y concilia Alliance y Cofares, el motivo de los demás sigue `NO_ALLIANCE`, pieza 2 encendida y
+Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio); 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, .xlsm o .xlsx, se llame como se llame, con
 las hojas PÍO, RITA y SL; con 0 o con 2 o más, ERROR con aviso; decisión de Pio); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP con el OK de Pio, 21
 facturas CONCILIADAS; relectura de la IA «una sola vez» = con éxito y orquestador 0.4.1); 2026-12-08 (Cofares con autoridad SOLO en la ruta manual, `cofares-local` 2.2.1, con su contrato siempre
 `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en la conciliación productiva; la ruta automática sigue solo con
@@ -152,7 +154,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   autoridad de extracción **solo para Alliance** y **solo su versión certificada**
   (`alliance-local` con puente multifactura certificado), mediante un compositor
   automático que reutiliza esa misma autoridad; cualquier otro proveedor, layout o
-  versión falla cerrado (R2). **IMPLEMENTADA SOLO EN LOCAL** (Hito AUTO-A,
+  versión falla cerrado (R2). **Desde el 2026-12-09 (DECISIÓN DE PIO, N1), también
+  Cofares** (`cofares-local` 2.2.1; ver «Arranque de Cofares», D-B). **IMPLEMENTADA SOLO EN LOCAL** (Hito AUTO-A,
   2026-11-12, `CONFIRMADO POR TEST` en PostgreSQL 17 local:
   `runtime_supabase/compositor_automatico.py`, autoridad `alliance-local` 1.3.0, y
   el orquestador `runtime_supabase/noche_automatica.py`). **Versión certificada
@@ -581,7 +584,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     decisiones de Pio, D1, el tipo por el signo del total (desde la 0.3.0);
   - hasta que cada uno se certifique y Pio le dé autoridad, sigue vigente todo lo anterior: ningún lector distinto
     de `alliance-local` 1.3.5 (desde el 2026-12-07; antes, la 1.3.4 desde el 2026-12-02, la 1.3.3 desde el 2026-11-30 y
-    la 1.3.2) tiene autoridad.
+    la 1.3.2) y de `cofares-local` 2.2.1 (ruta manual desde el 2026-12-08 y automática desde el 2026-12-09) tiene
+    autoridad.
 - Shadow conserva siempre la salida oficial; `adaptadores_productivos()` es un alias
   de compatibilidad y su nombre no concede autoridad.
 - Solo Guimerà declara backend con OCR local. El resto usa PDFium nativo salvo que
@@ -1022,10 +1026,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de
   la identidad de Cofares en solo lectura (hecha el 2026-12-02). **Autoridad de Cofares (DECISIÓN DE PIO,
   2026-12-08): SOLO en la ruta manual** (`compositor_manual.AUTORIDAD_COMPOSITOR_MANUAL`: `cofares-local`, la 2.2.1
-  del registro), con su contrato siempre `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en el mismo commit. La ruta
-  automática (`AUTORIDAD_COMPOSITOR_AUTOMATICO`) sigue solo con Alliance: en la noche un Cofares sigue siendo
-  `PROVEEDOR_NO_SOPORTADO_AUTOMATICO`. El maestro de emisores sigue con Cofares en `SOMBRA` (su `CERTIFICADO` es la
-  autoridad automática).
+  del registro), con su contrato siempre `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en el mismo commit.
+  **Desde el 2026-12-09 (DECISIÓN DE PIO, N1), también en la ruta automática** (`AUTORIDAD_COMPOSITOR_AUTOMATICO`
+  con `cofares-local` 2.2.1): la noche lee y concilia Cofares, y el maestro de emisores lo tiene `CERTIFICADO`
+  (1.6.0).
 - **`DERIVADO:IVA`, opción (i) de Cofares (DECISIÓN DE PIO, 2026-12-03), en sombra y sin autoridad:** el importe
   de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna impresa), con procedencia
   `DERIVADO:IVA`. Si la suma de los derivados no cuadra con los totales impresos, falla cerrado. Solo se deriva si,
@@ -1033,20 +1037,24 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   2026-12-03). Implementación en `normalizador_generico.derivado_iva` y literalidad 0.7.0; detalle medido en
   ESTADO_ACTUAL («`DERIVADO:IVA`, opción (i) de Cofares»).
 - **Arranque de Cofares: decisiones D-A a D-F (DECISIONES DE PIO, 2026-12-07; aprobadas tal como se recomendaron).**
-  Cofares tiene autoridad **solo en la ruta manual desde el 2026-12-08** (decisión de Pio); estas reglas valen desde
-  ese momento:
+  Cofares tiene autoridad en la ruta manual desde el 2026-12-08 y **en la automática (la noche) desde el
+  2026-12-09** (decisiones de Pio); estas reglas valen desde el 2026-12-08:
   - **D-A:** el contrato mínimo es `BLOQUEANTE` solo para Cofares desde el primer día; Alliance sigue como está. Un PDF
     de Cofares que no cuadra no entra. Implementado en `contrato.LECTORES_CONTRATO_BLOQUEANTE` y `modo_por_lector`:
     un documento leído por `cofares-local` se evalúa en `BLOQUEANTE` sin consultar `cf_configuracion.contrato_minimo`
     (también en la ruta manual, que no detecta el modo); con un fallo no se llama a la RPC y va a `REVISION`
     (`DEFECTO_DOCUMENTO`);
   - **D-B:** Cofares entra primero solo a mano (2BJ y 2BP, con el OK de Pio y su revisión); la noche, cuando las
-    primeras salgan bien;
+    primeras salgan bien. **Hecho (2026-12-09, DECISIÓN DE PIO, N1):** tras las 21 conciliadas a mano el 2026-12-08,
+    la noche lee y concilia Cofares como Alliance (`AUTORIDAD_COMPOSITOR_AUTOMATICO` con `cofares-local` 2.2.1;
+    `noche_automatica.concilia_de_noche`: Alliance o Cofares). El contrato de Cofares sigue siempre `BLOQUEANTE`
+    (D-A) también de noche: un Cofares que no cumple va a `REVISION` sin parar la noche. Los demás proveedores
+    siguen anotándose con el motivo `NO_ALLIANCE` (N2, compatibilidad de los informes);
   - **D-C:** hasta que la migración 46 esté desplegada, Cofares se concilia solo con la 2BP, y la 2BJ y la 2BP se hacen
     el mismo día antes de las 20:00 (ninguna Cofares persistida pasa una noche en cabeza de la cola). Después, la
     noche concilia los proveedores con autoridad y aparta los demás sin cortar (pieza 2). **La 46 está desplegada
-    (2026-12-07), pero la pieza 2 sigue apagada (`APARTAR_EN_CONCILIACION = False`) hasta que Pio la encienda:
-    mientras tanto vale la primera parte de esta regla;**
+    (2026-12-07) y la pieza 2 está encendida desde el 2026-12-09 (`APARTAR_EN_CONCILIACION = True`, DECISIÓN DE PIO,
+    N3);**
   - **D-D:** 5450053282: Pio revisa el albarán 1010444383 en papel y, si la fecha de Farmatic es un error, la corrige
     él en Farmatic. **Hecho (2026-12-07): Pio corrigió la fecha en Farmatic**; la sincronización la trae;
   - **D-E:** los PDF de Cofares ya importados (`PROVEEDOR_NO_SOPORTADO`) vuelven en una sola tanda 2BJ, con un plan
@@ -1061,13 +1069,14 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     (`lectores_autorizados_automatico` / `_manual`) y el fallo guarda el lector del layout que lo leyó; con varios y
     sin layout de ninguno, sin adaptador y con la lista de autorizados (nunca se atribuye a un lector que no lo
     leyó). Desde el 2026-12-08, la tabla manual tiene Alliance y Cofares (`lector_autorizado_manual`, el de un solo
-    lector, falla cerrado con `VARIOS_LECTORES_AUTORIZADOS`); la automática sigue con solo Alliance;
-  - **pieza 2, la noche aparta sin cortar:** con `APARTAR_EN_CONCILIACION` (hoy `False`) y la función de la
+    lector, falla cerrado con `VARIOS_LECTORES_AUTORIZADOS`); desde el 2026-12-09, también la automática
+    (`lector_autorizado_automatico` falla cerrado igual) y Cofares está `CERTIFICADO` en el maestro de emisores 1.6.0;
+  - **pieza 2, la noche aparta sin cortar:** con `APARTAR_EN_CONCILIACION` (`True` desde el 2026-12-09) y la función de la
     **migración 46** presente (detección de solo lectura), la n.º 1 que no concilia (proveedor sin conciliación
     nocturna, R18 pendiente o `DIFERENCIA` simulada) se anota para revisar **sin reclamarla ni gastar intentos** y la
     noche sigue con la siguiente con `cf_reclamar_factura_conciliacion_apartando` (como mucho 20 apartadas por
     noche; entre las demás, la n.º 1 del orden oficial de la 18). Si el claim no devuelve la simulada, la noche para.
-    Encenderla es decisión de Pio, después de desplegar la 46.
+    Encendida por DECISIÓN DE PIO del 2026-12-09 (N3), con la 46 desplegada.
 - **08014334, opción C (DECISIÓN DE PIO, 2026-12-07), en la misma migración 46 y en una sola ventana:** se completa la
   factura persistida con la 1.3.4 con lo que la 1.3.5 lee del mismo PDF (sha comprobado), sin borrar nada: sus dos
   abonos `DIRECTO` (−67,51 y −38,67) en `facturas_movimientos` y la naturaleza `MIXTA` en `datos_extraidos`, con el
@@ -1373,7 +1382,9 @@ pasa a `REAL` y Pio enciende los dos flags. Primera noche `REAL` con 5 + 5.
 - **Paradas** (cortan la noche): puerta fallida, excepción, huérfano o claim vivo, documento o factura reclamados
   distintos del previsto, resultado real distinto del simulado, fila ajena cambiada (postcheck 2AX por fila).
 - **Para revisar** (fin de la conciliación de esa noche, sin reclamar): n.º 1 que simula un resultado distinto de
-  `CONCILIADA` (D2, revisión tras un mes de uso), que no es Alliance (R19) o con una revisión R18 pendiente.
+  `CONCILIADA` (D2, revisión tras un mes de uso), que no es Alliance (R19) ni, desde el 2026-12-09, Cofares (motivo
+  `NO_ALLIANCE`, N2) o con una revisión R18 pendiente. Con la pieza 2 (encendida desde el 2026-12-09) se aparta sin
+  reclamarla y la noche sigue.
 - **Límites (D5):** 5 + 5 hasta 3 noches `REAL` buenas seguidas; después 20 + 20; una `PARADA` reinicia la cuenta;
   60 minutos; una sola noche por fecha (fila de `cf_noches_automaticas`).
 - **Migración 32** (`cf_noches_automaticas`): lectura para `cf_lectura`; nada para anon, authenticated ni PUBLIC.

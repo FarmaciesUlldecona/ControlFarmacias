@@ -30,7 +30,9 @@ def test_maestro_cif_validos_estados_y_lectores_registrados():
 
 def test_solo_el_lector_con_autoridad_esta_certificado():
     certificados = {(x.lector, x.version) for x in MAESTRO_EMISORES.values() if x.estado == CERTIFICADO}
-    assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5")}
+    # Cofares certificado desde el 2026-12-09 (DECISION DE PIO, autoridad nocturna).
+    assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {
+        ("alliance-local", "1.3.5"), ("cofares-local", "2.2.1")}
 
 
 def test_hefame_y_suavinex_en_sombra_con_su_version():
@@ -184,6 +186,8 @@ def test_el_nombre_del_fichero_no_cuenta(tmp_path, monkeypatch):
 def test_maestro_cofares_y_hefame_con_digito_de_control_valido():
     from src.facturas.certificacion.maestro_emisores import emisor
 
-    for cif, proveedor, lector in (("A80904576", "COFARES", "cofares-local"), ("F30004444", "HEFAME", "hefame-local")):
+    # Cofares CERTIFICADO desde el 2026-12-09 (DECISION DE PIO); Hefame sigue en SOMBRA.
+    for cif, proveedor, lector, estado in (("A80904576", "COFARES", "cofares-local", "CERTIFICADO"),
+                                           ("F30004444", "HEFAME", "hefame-local", "SOMBRA")):
         entrada = emisor(cif)
-        assert e.cif_valido(cif) and (entrada.proveedor, entrada.lector, entrada.estado) == (proveedor, lector, "SOMBRA")
+        assert e.cif_valido(cif) and (entrada.proveedor, entrada.lector, entrada.estado) == (proveedor, lector, estado)

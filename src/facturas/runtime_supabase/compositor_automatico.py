@@ -1,6 +1,7 @@
 """Compositor productivo de la ruta AUTOMATICA (Hito AUTO-A, decision D1 de Pio, 2026-11-12).
 
-Autoridad de extraccion SOLO para Alliance y SOLO en su version certificada (``alliance-local`` 1.3.5 desde el
+Autoridad de extraccion SOLO para Alliance y Cofares, y SOLO en su version certificada: Cofares ``cofares-local`` 2.2.1
+desde el 2026-12-09 (DECISION DE PIO); Alliance (``alliance-local`` 1.3.5 desde el
 2026-12-07, DECISION DE PIO del 2026-12-04: DIRECTO en ABONOS = abono sin albaran, banco de 183 con 183 en el contrato y
 183 en literalidad, solo cambia 08014334; antes 1.3.4 desde el 2026-12-02, DECISION DE PIO: tipos de pedido no certificados de la 1.3.3, banco de 179 con 179 en el contrato y 179 en
 literalidad el 2026-11-30, y de 183 con 182 en el contrato y 183 en literalidad el 2026-12-02; antes 1.3.3 desde el 2026-11-30, DECISION DE PIO: PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal,
@@ -43,16 +44,19 @@ from .worker_normalizacion import WorkerNormalizacion
 # D1 (Pio, 2026-11-12): solo Alliance, solo su version certificada (1.3.1 desde el 2026-11-14; 1.3.2 desde el 2026-11-24;
 # 1.3.3 desde el 2026-11-30, que sustituye a la 1.3.2 en el registro; 1.3.4 desde el 2026-12-02, que sustituye a la 1.3.3;
 # 1.3.5 desde el 2026-12-07, que sustituye a la 1.3.4).
+# Cofares nocturno (DECISION DE PIO del 2026-12-09, N1): ``cofares-local`` 2.2.1 tambien en la ruta automatica, con su
+# contrato siempre BLOQUEANTE (D-A, ``contrato.LECTORES_CONTRATO_BLOQUEANTE``).
 AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = MappingProxyType({
     ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
+    ProveedorLocal.COFARES: ("cofares-local", "2.2.1"),
 })
 
 
 def lectores_autorizados_automatico() -> dict[str, dict]:
     """Migracion 37 (D2), por layout: cada lector con autoridad en la ruta automatica, que se guarda con cada fallo.
 
-    Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): admite varios proveedores con autoridad a la vez. Hoy
-    la tabla de autoridad sigue con solo Alliance, asi que el resultado es el mismo de siempre."""
+    Pieza 1 de Cofares (orden de Pio del 2026-12-07): admite varios proveedores con autoridad a la vez; desde el
+    2026-12-09, Alliance y Cofares."""
     return {adaptador: {"adaptador": adaptador, "version_adaptador": version}
             for adaptador, version in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()}
 

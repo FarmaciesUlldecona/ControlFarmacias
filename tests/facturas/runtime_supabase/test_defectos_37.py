@@ -18,7 +18,7 @@ import pytest
 from src.facturas.motor_local.adaptadores.alliance import AdaptadorAlliance
 from src.facturas.runtime_supabase import clasificacion_fallos as cf
 from src.facturas.runtime_supabase.compositor_automatico import (
-    AUTORIDAD_COMPOSITOR_AUTOMATICO, lector_autorizado_automatico)
+    AUTORIDAD_COMPOSITOR_AUTOMATICO, lector_autorizado_automatico, lectores_autorizados_automatico)
 from src.facturas.runtime_supabase.compositor_manual import lectores_autorizados_manual
 from src.facturas.runtime_supabase.lectura_readonly import FIRMA_FALLO_37, SQL_MIGRACION_37, defectos_37_en_bd
 from src.facturas.runtime_supabase.modelos import DocumentoTrabajo, PasoExtraccion, ResultadoExtraccionProductiva
@@ -217,8 +217,12 @@ def test_el_worker_sin_lector_autorizado_llama_como_antes():
 
 
 def test_lectores_autorizados_de_los_compositores():
-    assert lector_autorizado_automatico() == {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
-    assert tuple(lector_autorizado_automatico().values()) in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
+    # Desde el 2026-12-09 la ruta automatica tiene dos lectores (Alliance y Cofares): el de uno solo falla cerrado.
+    with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
+        lector_autorizado_automatico()
+    automatica = lectores_autorizados_automatico()
+    assert automatica["alliance-local"] == {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
+    assert {tuple(v.values()) for v in automatica.values()} == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
     # La ruta manual toma la version del registro: tambien la 1.3.5 (sustituye a la 1.3.4; Pio, 2026-12-07).
     # Por layout: desde el 2026-12-08 la ruta manual tiene dos lectores (Alliance y Cofares).
     assert lectores_autorizados_manual()[AdaptadorAlliance.id] == {"adaptador": AdaptadorAlliance.id,
