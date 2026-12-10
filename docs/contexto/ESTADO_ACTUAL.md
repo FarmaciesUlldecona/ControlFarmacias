@@ -1,8 +1,10 @@
 # Estado actual
 
-Actualizado: 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual, `fedefarma-local` 1.3.2, contrato
+Actualizado: 2026-12-10 (ventana de Fedefarma: las 5 de la primera tanda NORMALIZADA y CONCILIADA por la ruta
+manual con `fedefarma-local` 1.3.2, todas las tandas `TANDA_OK`; PIO con 123 CONCILIADA y 3 PENDIENTE_CONCILIAR;
+flags encendidos por Pio; `da9aa33` en origin); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual, `fedefarma-local` 1.3.2, contrato
 `BLOQUEANTE`, D-F1 id 1 y D-F2 `DERIVADO:IVA_RE`; simulación READ_ONLY: 18 de 81 conciliarían, las 5 de la tanda
-aprobada entre ellas; solo local, sin push); 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
+aprobada entre ellas); 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
 encendidos por Pio; reprocesado de 5460017805 lanzado por Pio; ensayos de la 47 en la histórica); 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
 REVISION por 0,56; `cofares-local` 2.2.2 por el signo impreso; migración 47 preparada sin desplegar; lector IA 0.5.0
 con la columna «CONFIRMADO POR PIO»; regla de `C:\GoogleDrive`; decisiones de Pio); 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
@@ -517,7 +519,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   casa con el PUC no concilia; autoridad de `fedefarma-local` 1.3.2 solo en la ruta manual con contrato
   `BLOQUEANTE` (D-A); primera tanda de 5 aprobada (VN2605-0003814, -0004330, -0004590, -0005381, -0006736; fuera la
   VN2605-0006519, de otra titular). Detalle en REGLAS («Identidad de Fedefarma», «Autoridad de Fedefarma»).
-- **Código (solo local, sin push):** `fedefarma-local` 1.3.2 sustituye a la 1.3.1 en el registro; Fedefarma en
+- **Código (`da9aa33`, en origin por Pio el 2026-12-10):** `fedefarma-local` 1.3.2 sustituye a la 1.3.1 en el registro; Fedefarma en
   `AUTORIDAD_COMPOSITOR_MANUAL` y en los puentes certificado y genérico; `LECTORES_CONTRATO_BLOQUEANTE` con
   `fedefarma-local`; alias e id 1 en la conciliación; `derivado_iva_re` en el normalizador (`generico-local-3`);
   literalidad 0.8.0 con `DERIVADO:IVA_RE`; maestro de emisores 1.8.0 (F08173395 en 1.3.2, `SOMBRA`). La noche sigue
@@ -530,8 +532,20 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   las 81 facturas distintas conciliarían, entre ellas las 5 de la tanda (MIXTA, `PROVEEDOR_NO_SOPORTADO`, aptas en la
   emulación de `cf_evaluar_elegibilidad_conciliacion`). Los albaranes de PIO en Supabase empiezan el 2026-03-16: las
   facturas anteriores no pueden conciliar.
-- **Pendiente:** push de Pio; ventana antes de las 20:00 (flags apagados y reprocesado de los 5 por Pio, comprobación
-  READ_ONLY, 2BJ de 1 en 1, 2BP, postcheck y flags encendidos por Pio), repitiendo antes la simulación.
+- **Ventana del 2026-12-10, antes de las 20:00 (OK de Pio a todas las tandas mientras dieran `TANDA_OK`;
+  evidencias en `fedefarma_tanda_1012\ventana\`, con SHA256SUMS de 41 ficheros):**
+  - Antes: push de `da9aa33` por Pio (origin = HEAD); flags apagados (`f | f | f | {PIO}`) y los 5 documentos
+    devueltos a la cola por Pio, en cabeza; simulación repetida: las 5 conciliarían.
+  - 2BJ: 5 tandas de 1, todas `TANDA_OK`; los 5 documentos `NORMALIZADA` / `COMPLETA`, sin intentos fallidos.
+  - 2BP: plan READ_ONLY con las 5 elegibles (no elegibles: 08005254, 08006123 y 0563834757); una tanda de 5,
+    `TANDA_OK` y `POSTCHECK_OK`: VN2605-0003814, -0004330 y -0004590 `CONCILIADA` con diferencia 0,00; VN2605-0005381
+    con 0,02 y VN2605-0006736 con 0,01.
+  - Comprobación final READ_ONLY: PIO con 123 facturas `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (las 3 no elegibles de
+    antes); 0 `NORMALIZANDO`; en la cola solo 10b7f4b8 (Cofares 5460017805), que queda para la noche con la 2.2.2.
+  - Flags encendidos por Pio; comprobado en READ_ONLY `t | t | f | {PIO}` (`flags_encendidos.json`). La noche sigue
+    sin Fedefarma, ni lectura ni conciliación (REGLAS, «Autoridad de Fedefarma»).
+- **Pendiente:** siguientes tandas de Fedefarma (por ejemplo VN2605-0007013, -0007542 y -0008656), solo con decisión
+  de Pio y en ventana manual.
 
 ### Noche 9→10/12, cofares-local 2.2.2, migración 47 y lector IA 0.5.0 (2026-12-10)
 
