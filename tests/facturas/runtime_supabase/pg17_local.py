@@ -229,6 +229,8 @@ MIGRACION_45 = MIG / "45_cf_paginas_no_factura_y_otra_farmacia.sql"
 ROLLBACK_45 = MIG / "45_cf_paginas_no_factura_y_otra_farmacia.rollback.sql"
 MIGRACION_46 = MIG / "46_cf_claim_apartando_y_opcion_c_08014334.sql"
 ROLLBACK_46 = MIG / "46_cf_claim_apartando_y_opcion_c_08014334.rollback.sql"
+MIGRACION_47 = MIG / "47_cf_vencimientos_r14_y_tipo_5460017198.sql"
+ROLLBACK_47 = MIG / "47_cf_vencimientos_r14_y_tipo_5460017198.rollback.sql"
 
 
 # Norma de Pio (2BN-D): todo ensayo de despliegue se hace con un rol que imita al postgres de Supabase. Alli postgres
@@ -574,7 +576,8 @@ VARIANTES = ("16", "17", "16_rollback", "18", "17_rollback", "19", "20", "20_rol
              "23", "23_rollback", "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback",
              "30", "30_rollback", "31", "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback",
              "35", "35_rollback", "36", "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback",
-             "40", "40_rollback", "41", "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback")
+             "40", "40_rollback", "41", "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback",
+             "47", "47_rollback")
 
 
 def construir_plantilla(contenedor: str, variante: str) -> str:
@@ -611,6 +614,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
     45 (paginas no factura y OTRA_FARMACIA; la 43 y la 44 reservadas): 42 + migracion 45 dos veces; 45_rollback: 45 +
     rollback.
     46 (pieza 2 de Cofares y opcion C de 08014334): 45 + migracion 46 dos veces; 46_rollback: 46 + rollback.
+    47 (R14 de los 8 vencimientos sin importe y 5460017198 FACTURA; solo datos): 46 + migracion 47 dos veces;
+    47_rollback: 47 + rollback.
     Idempotente: si la plantilla ya existe en el contenedor, se reutiliza.
     """
     assert variante in VARIANTES
@@ -622,7 +627,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                     "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback", "30", "30_rollback", "31",
                     "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback", "35", "35_rollback", "36",
                     "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback", "40", "40_rollback", "41",
-                    "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback"):
+                    "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback", "47",
+                    "47_rollback"):
         nombre = f"cf_plantilla_{variante}"
         base = construir_plantilla(contenedor, {"19": "18", "20": "19", "20_rollback": "20",
                                                  "21": "20", "21_rollback": "21",
@@ -648,7 +654,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "41": "40", "41_rollback": "41",
                                                  "42": "41", "42_rollback": "42",
                                                  "45": "42", "45_rollback": "45",
-                                                 "46": "45", "46_rollback": "46"}[variante])
+                                                 "46": "45", "46_rollback": "46",
+                                                 "47": "46", "47_rollback": "47"}[variante])
         cerrar_sesiones(contenedor, base)  # createdb -T exige que nadie este conectado al origen
         _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", base, nombre)
         pg = _Pg(contenedor, nombre)
@@ -779,8 +786,13 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
         elif variante == "46":
             pg.sql(MIGRACION_46.read_text(encoding="utf-8"))
             pg.sql(MIGRACION_46.read_text(encoding="utf-8"))
-        else:
+        elif variante == "46_rollback":
             pg.sql(ROLLBACK_46.read_text(encoding="utf-8"))
+        elif variante == "47":
+            pg.sql(MIGRACION_47.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_47.read_text(encoding="utf-8"))
+        else:
+            pg.sql(ROLLBACK_47.read_text(encoding="utf-8"))
         cerrar_sesiones(contenedor, nombre)
         return nombre
     assert variante in VARIANTES
