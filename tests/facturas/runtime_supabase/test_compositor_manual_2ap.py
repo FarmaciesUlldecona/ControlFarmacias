@@ -391,13 +391,15 @@ def test_identidad_economica_no_demostrada_falla_cerrado(normalizado_alliance):
 
 
 def test_autoridad_manual_alliance_y_cofares_y_registro_global_intacto():
-    # Cofares desde el 2026-12-08 (DECISION DE PIO: D-B, primero solo la ruta manual).
+    # Cofares desde el 2026-12-08 (DECISION DE PIO: D-B, primero solo la ruta manual); Fedefarma desde el 2026-12-10.
     assert dict(AUTORIDAD_COMPOSITOR_MANUAL) == {ProveedorLocal.ALLIANCE: "alliance-local",
-                                                 ProveedorLocal.COFARES: "cofares-local"}
+                                                 ProveedorLocal.COFARES: "cofares-local",
+                                                 ProveedorLocal.FEDEFARMA: "fedefarma-local"}
     assert set(AUTORIDAD_COMPOSITOR_MANUAL.values()) <= LAYOUTS_CON_PUENTE_CERTIFICADO
     assert autoridad_manual_habilitada("alliance-local") is True
     assert autoridad_manual_habilitada("cofares-local") is True
-    for layout in ("hefame-local", "fedefarma-local", "suavinex-local", None, "desconocido"):
+    assert autoridad_manual_habilitada("fedefarma-local") is True
+    for layout in ("hefame-local", "suavinex-local", None, "desconocido"):
         assert autoridad_manual_habilitada(layout) is False
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     with pytest.raises(TypeError):

@@ -200,7 +200,7 @@ def _normalizar(sha):
 def test_cofares_5460016872_r14_y_derivado_lector():
     n = _normalizar("df656a9b9f19")
     [f] = n["facturas"]
-    assert n["metadata_tecnica"]["version_normalizador"] == "generico-local-2"
+    assert n["metadata_tecnica"]["version_normalizador"] == "generico-local-3"
     assert (f["numero_factura"]["valor"], f["totales"]["total"]["valor"], f["tipo_documento"]["valor"]) == (
         "5460016872", "182.12", "FACTURA")
     assert c.origen_importe(f["vencimientos"][0]) == "DERIVADO:R14"

@@ -303,10 +303,12 @@ def test_worker_real_con_un_pdf_ilegible(pg17_nueva_base, tmp_path, plantilla, e
     [ejecucion] = pg.json(f"select {columnas} from public.normalizacion_ejecuciones where documento_id = {_lit(doc)}")
     assert (ejecucion["error_codigo"], ejecucion["error_detalle"]) == ("DocumentoNoAptoManual", "EXTRACCION_LOCAL_ERROR")
     if plantilla == "37":
-        # Pieza 1 (desde el 2026-12-08, la ruta manual tiene Alliance y Cofares): un PDF ilegible no tiene layout, asi que
-        # el fallo no se atribuye a ningun lector: sin adaptador y con la lista de autorizados.
+        # Pieza 1 (desde el 2026-12-08, la ruta manual tiene Alliance y Cofares; desde el 2026-12-10, tambien Fedefarma):
+        # un PDF ilegible no tiene layout, asi que el fallo no se atribuye a ningun lector: sin adaptador y con la lista
+        # de autorizados.
         assert ejecucion["lector"] == {"layout": None, "adaptador": None, "version_adaptador": None,
-                                       "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2"]}
+                                       "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2",
+                                                       "fedefarma-local 1.3.2"]}
 
 
 # --------------------------------------------------------------------------- despliegue

@@ -56,19 +56,22 @@ DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
 # Cofares 18 -> 23 desde el 2026-12-02 (Pio): cofares-local 2.2.1 en el registro (medido).
-LITERALIDAD_OK = {"cofares-local": 23, "hefame-local": 17, "fedefarma-local": 67, "suavinex-local": 26}
+# Fedefarma 67 -> 91 desde el 2026-12-10 (Pio): fedefarma-local 1.3.2 en el registro (direccion sin repetir; medido).
+LITERALIDAD_OK = {"cofares-local": 23, "hefame-local": 17, "fedefarma-local": 91, "suavinex-local": 26}
 # Bases con DERIVADO:SUMA (albaranes y, desde la tarde del 30/11, las bases de movimiento de Cofares con una evidencia
 # por columna). Con la 2.2.0, 85 DERIVADO y 5 NO_LITERAL (fila con una palabra suelta de un texto vecino); con la 2.2.1
 # en el registro (Pio, 2026-12-02), 90 DERIVADO (medido).
 SUMAS = {"cofares-local": {"DERIVADO": 90}, "hefame-local": {"DERIVADO": 96},
          "fedefarma-local": {"DERIVADO": 422}, "suavinex-local": {}}
+# D-F2 (Pio, 2026-12-10): importes de Fedefarma con DERIVADO:IVA_RE (albaranes y movimientos; medido).
+IVA_RE_FEDEFARMA = 540
 LITERALIDAD_EXPLICADA = {
     # 2.2.1 en el registro (Pio, 2026-12-02): la fila de la evidencia es su zona de la linea; sin fallos.
     "cofares-local": set(),
     # 0.6.0 (Pio, 2026-12-01): H1 comprobado sobre la salida propia del lector: sin fallos.
     "hefame-local": set(),
-    "fedefarma-local": {
-        "/destinatario/direccion:LITERAL_AUSENTE_EN_LA_PAGINA:DIRECCION_DESTINATARIO"},
+    # 1.3.2 en el registro (Pio, 2026-12-10): la direccion ya no sale repetida; sin fallos.
+    "fedefarma-local": set(),
     "suavinex-local": set(),
 }
 GEN = Path(r"C:\ControlFarmacias\estrategia_facturas\generico")
@@ -115,6 +118,9 @@ def bancos():
                                            if r.clase not in lit.CLASES_ACEPTADAS},
                     "sumas": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:SUMA"),
                     "iva": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:IVA"),
+                    "iva_re": collections.Counter(r.clase for r in l.resultados if r.regla == "DERIVADO:IVA_RE"),
+                    "iva_re_no_demostrado": [i.get("descripcion") for i in factura.get("incidencias") or []
+                                             if i.get("codigo") == "DERIVADO_IVA_RE_NO_DEMOSTRADO"],
                     "iva_no_cuadra": sum(i.get("codigo") == "DERIVADO_IVA_NO_CUADRA"
                                          for i in factura.get("incidencias") or [])})
     return salida
@@ -180,6 +186,19 @@ def test_literalidad_con_fallos_explicados(bancos, lector):
     assert sum(x["literalidad"] == "LITERALIDAD_OK" for x in facturas) == LITERALIDAD_OK[lector]
     vistos = set().union(*(x["fallos_literalidad"] for x in facturas))
     assert vistos == LITERALIDAD_EXPLICADA[lector]
+
+
+def test_derivado_iva_re_de_fedefarma_verificado_y_solo_en_fedefarma(bancos):
+    """D-F2 (Pio, 2026-12-10): el importe de cada albaran y movimiento de Fedefarma con bases por columna es base x
+    (1 + IVA + RE) de su tramo impreso; la literalidad 0.8.0 lo recalcula (todas DERIVADO). Solo una factura no lo
+    demuestra (VN2605-0003544-NVE: la suma de la columna del 10 % no es la base de su tramo) y queda sin derivar."""
+    iva_re = sum((x["iva_re"] for x in bancos["fedefarma-local"]["facturas"]), collections.Counter())
+    assert dict(iva_re) == {"DERIVADO": IVA_RE_FEDEFARMA}
+    sin = {x["informe"].factura: x["iva_re_no_demostrado"] for x in bancos["fedefarma-local"]["facturas"]
+           if x["iva_re_no_demostrado"]}
+    assert sin == {"VN2605-0003544-NVE": ["DERIVADO_IVA_RE_NO_DEMOSTRADO:BASE_DEL_TRAMO:IVA_10"]}
+    for lector in ("cofares-local", "hefame-local", "suavinex-local"):
+        assert not any(x["iva_re"] or x["iva_re_no_demostrado"] for x in bancos[lector]["facturas"])
 
 
 @pytest.mark.parametrize("lector", ["cofares-local", "hefame-local", "fedefarma-local", "suavinex-local"])

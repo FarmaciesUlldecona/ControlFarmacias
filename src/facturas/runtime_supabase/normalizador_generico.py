@@ -39,6 +39,11 @@ aqui: sigue por ``adaptar_resultado_local``, sin tocarlo.
   centimo) no da el total impreso de ese tramo, falla cerrado: no se deriva ningun importe de la factura y queda una
   incidencia no bloqueante ``DERIVADO_IVA_NO_CUADRA``. Solo ``cofares-local``, y solo si con los derivados todos los
   movimientos de la factura quedan con importe (si no, la factura queda como sin la regla).
+- **DERIVADO:IVA_RE (D-F2, Pio, 2026-12-10; con la autoridad manual de Fedefarma)**: en ``fedefarma-local`` el importe
+  de cada albaran y de cada movimiento con bases por columna de IVA es la suma de base x (1 + IVA + RE del tramo impreso
+  de su columna), al centimo; la base no cambia (el contrato NETOS la sigue usando). Todo o nada por factura: si no se
+  demuestra (columnas, tramo unico, suma de bases = base del tramo), no se deriva nada y queda el aviso no bloqueante
+  ``DERIVADO_IVA_RE_NO_DEMOSTRADO`` (la factura no concilia: el importe neto no casa con el PUC).
 """
 from __future__ import annotations
 
@@ -53,7 +58,7 @@ from src.facturas.certificacion.maestro_emisores import MAESTRO_EMISORES, normal
 
 from .multifactura import preparar_documento
 
-VERSION_NORMALIZADOR = "generico-local-2"  # 2: DERIVADO:IVA (Pio, 2026-12-03)
+VERSION_NORMALIZADOR = "generico-local-3"  # 2: DERIVADO:IVA (Pio, 2026-12-03); 3: DERIVADO:IVA_RE (Pio, 2026-12-10)
 NORMALIZADOR_GENERICO_NO_CERTIFICADO = "NORMALIZADOR_GENERICO_NO_CERTIFICADO"
 # Lista cerrada (orden de Pio del 2026-11-30). Alliance NO entra: sigue por adaptar_resultado_local.
 PARES_CERTIFICADOS = frozenset({
@@ -64,7 +69,7 @@ PARES_CERTIFICADOS = frozenset({
     ("suavinex-local", "1.1.0"),
     ("suavinex-local", "1.2.0"),  # destinatario con evidencia (Pio, 2026-11-30); en sombra, fuera del registro
     ("fedefarma-local", "1.3.1"),
-    ("fedefarma-local", "1.3.2"),  # direccion del destinatario sin repetir (Pio, 2026-11-30); fuera del registro
+    ("fedefarma-local", "1.3.2"),  # direccion del destinatario sin repetir (Pio, 2026-11-30); en el registro (2026-12-10)
 })
 REGLA_D1 = "D1_TIPO_POR_SIGNO_DEL_TOTAL"
 REGLA_D2 = "D2_SENTIDO_POR_SIGNO_IMPRESO"
@@ -76,6 +81,13 @@ LECTORES_DERIVADO_IVA = frozenset({"cofares-local"})
 CATEGORIAS_DERIVADO_IVA = frozenset({"SERVICIO"})
 COLUMNAS_DERIVADO_IVA = frozenset({"base_sr", "base_r", "base_n", "base_n_sin_re"})
 DERIVADO_IVA_NO_CUADRA = "DERIVADO_IVA_NO_CUADRA"
+# DERIVADO:IVA_RE (D-F2, DECISION DE PIO, 2026-12-10, con la autoridad manual de Fedefarma): Fedefarma imprime cada fila
+# (albaran y movimiento) en bases netas por columna de IVA; Farmatic guarda el PUC con IVA y RE. El importe de la fila es
+# la suma de la base de cada columna x (1 + IVA + RE de su tramo impreso), al centimo; la base no cambia.
+REGLA_DERIVADO_IVA_RE = "DERIVADO:IVA_RE"
+LECTORES_DERIVADO_IVA_RE = frozenset({"fedefarma-local"})
+COLUMNAS_IVA_RE = {"IVA_0": Decimal("0"), "IVA_4": Decimal("4"), "IVA_10": Decimal("10"), "IVA_21": Decimal("21")}
+DERIVADO_IVA_RE_NO_DEMOSTRADO = "DERIVADO_IVA_RE_NO_DEMOSTRADO"
 ORIGEN_DECISION_PIO = "DECISION_FUNCIONAL_PIO"
 # D2: listas de Pio por categoria del lector; el valor es el sentido de la lista (solo se usa si el importe es 0).
 D2_CATEGORIAS = {
@@ -509,6 +521,116 @@ def derivado_iva(lector: str | None, vista: dict, movimientos: list[dict],
     return nuevos, None
 
 
+def _tramos_iva_re(impuestos: list[dict]) -> dict[str, dict] | None:
+    """Columna de IVA -> su unico tramo impreso con tipo de IVA y de RE; None si alguna columna lo tiene repetido."""
+    tramos: dict[str, dict] = {}
+    for columna, tipo in COLUMNAS_IVA_RE.items():
+        candidatos = [t for t in impuestos if _decimal(t.get("tipo_iva")) == tipo
+                      and _decimal(t.get("tipo_recargo_equivalencia")) is not None and _decimal(t.get("base")) is not None]
+        if len(candidatos) > 1:
+            return None
+        if candidatos:
+            tramos[columna] = candidatos[0]
+    return tramos
+
+
+def _importe_iva_re(sumandos: list[tuple[str, Decimal]], tramos: dict[str, dict]) -> Decimal | None:
+    """Suma de base x (1 + IVA + RE) de cada columna con base distinta de cero, al centimo; None si falta su tramo."""
+    total = Decimal("0")
+    for columna, base in sumandos:
+        if base == 0:
+            continue
+        tramo = tramos.get(columna)
+        if tramo is None:
+            return None
+        total += base * (1 + _decimal(tramo["tipo_iva"]) / 100 + _decimal(tramo["tipo_recargo_equivalencia"]) / 100)
+    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _campo_iva_re(valor: Decimal, literales: list[str], columnas: list[str], evidencia: dict,
+                  tramos: dict[str, dict]) -> dict:
+    ubicacion = dict(evidencia.get("ubicacion") or {})
+    ubicacion["regla_base"] = ubicacion.pop("regla", None)  # DERIVADO:SUMA (albaran) o la columna (movimiento)
+    ubicacion.update(regla=REGLA_DERIVADO_IVA_RE, sumandos=literales, columnas=columnas,
+                     tramos={c: tramos[c]["orden"] for c in columnas if c in tramos},
+                     origen_autoridad=ORIGEN_DECISION_PIO)
+    literal = "+".join(literales)
+    return {"valor": valor, "literal": literal,
+            "evidencia": [{"pagina": evidencia["pagina"], "literal": literal, "ubicacion": ubicacion}]}
+
+
+def derivado_iva_re(lector: str | None, vista: dict, albaranes: list[dict], movimientos: list[dict],
+                    impuestos: list[dict]) -> tuple[list[dict], list[dict], str | None]:
+    """DERIVADO:IVA_RE (D-F2, decision de Pio, 2026-12-10): (albaranes, movimientos, motivo si falla cerrado).
+
+    Solo ``fedefarma-local``. Cada albaran y cada movimiento del lector con bases por columna de IVA
+    (IVA_0/IVA_4/IVA_10/IVA_21, todas en la misma fila) pasa a tener como importe la suma de base x (1 + IVA + RE) de
+    su columna, con el IVA y el RE del unico tramo impreso de esa columna; la base no cambia. Todo o nada por factura:
+    si una fila no tiene sus bases por columna (salvo la retencion de la CF, fuera del IVA), una columna no tiene tramo
+    unico o la suma de las bases de una columna no es la base impresa de su tramo, no se deriva nada y se devuelve el
+    motivo (la factura no conciliara: el importe neto no casa con el PUC)."""
+    if lector not in LECTORES_DERIVADO_IVA_RE:
+        return albaranes, movimientos, None
+    if not albaranes and not any(isinstance(m.get("bases"), dict) and m.get("bases") for m in vista["movimientos"]):
+        return albaranes, movimientos, None  # sin filas con bases por columna (servicio, CF): la regla no aplica
+    tramos = _tramos_iva_re(impuestos)
+    if tramos is None:
+        return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:TRAMO_NO_UNICO"
+    filas: list[tuple[str, int, list[tuple[str, Decimal]], list[str], dict]] = []
+    for i, a in enumerate(albaranes):
+        crudo = vista["albaranes"][a["orden"] - 1]
+        base = a.get("importe_base")
+        columnas = list(getattr(crudo, "bases_por_categoria", None) or {})
+        literales = [s.strip() for s in str((base or {}).get("literal") or "").split("+")]
+        if (not base or not columnas or set(columnas) - set(COLUMNAS_IVA_RE) or len(literales) != len(columnas)
+                or len(base["evidencia"]) != 1):
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:ALBARAN_SIN_COLUMNAS:{a['orden']}"
+        valores = [Decimal(str(crudo.bases_por_categoria[c])) for c in columnas]
+        if [importe_desde_literal_es(x) for x in literales] != valores:
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:ALBARAN_LITERAL:{a['orden']}"
+        filas.append(("albaran", i, list(zip(columnas, valores)), literales, base["evidencia"][0]))
+    crudos = [m for m in vista["movimientos"] if campo(m.get("descripcion_literal")) is not None]
+    for i, crudo in enumerate(crudos):
+        bases = crudo.get("bases")
+        if not isinstance(bases, dict) or not bases or set(bases) - set(COLUMNAS_IVA_RE):
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:MOVIMIENTO_SIN_COLUMNAS:{i + 1}"
+        campos = [campo(bases[c]) for c in bases]
+        if any(c is None or len(c["evidencia"]) != 1 for c in campos):
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:MOVIMIENTO_SIN_EVIDENCIA:{i + 1}"
+        filas_bbox = {tuple((c["evidencia"][0]["ubicacion"] or {}).get("bbox_fila") or ()) for c in campos}
+        paginas = {c["evidencia"][0]["pagina"] for c in campos}
+        if len(filas_bbox) != 1 or not next(iter(filas_bbox)) or len(paginas) != 1:
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:MOVIMIENTO_FUERA_DE_FILA:{i + 1}"
+        filas.append(("movimiento", i, [(c, _decimal(x)) for c, x in zip(bases, campos)],
+                      [str(x["literal"]).strip() for x in campos], campos[0]["evidencia"][0]))
+    # La suma de las bases de cada columna tiene que ser la base impresa de su tramo.
+    for columna in COLUMNAS_IVA_RE:
+        suma = sum((b for _, _, sumandos, _, _ in filas for c, b in sumandos if c == columna), Decimal("0"))
+        tramo = tramos.get(columna)
+        if (tramo is None and suma != 0) or (tramo is not None and suma != _decimal(tramo["base"])):
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:BASE_DEL_TRAMO:{columna}"
+    nuevos_a, nuevos_m = list(albaranes), list(movimientos)
+    for tipo, i, sumandos, literales, evidencia in filas:
+        valor = _importe_iva_re(sumandos, tramos)
+        if valor is None:
+            return albaranes, movimientos, f"{DERIVADO_IVA_RE_NO_DEMOSTRADO}:SIN_TRAMO"
+        nuevo = _campo_iva_re(valor, literales, [c for c, _ in sumandos], evidencia, tramos)
+        if tipo == "albaran":
+            nuevos_a[i] = dict(albaranes[i], importe_total=nuevo)
+        else:
+            nuevos_m[i] = dict(movimientos[i], importe=nuevo)
+    return nuevos_a, nuevos_m, None
+
+
+def importe_desde_literal_es(literal: str) -> Decimal | None:
+    """Importe impreso en formato es-ES («1.234,56», «-0,07»)."""
+    texto = literal.strip().replace(".", "").replace(",", ".")
+    try:
+        return Decimal(texto)
+    except InvalidOperation:
+        return None
+
+
 def _factura(local, vista: dict, texto: str) -> dict:
     from src.facturas.normalizador_v2.modelos import FacturaNormalizada
     from src.facturas.normalizador_v2.validadores import ContextoValidacion, validar_factura
@@ -528,6 +650,7 @@ def _factura(local, vista: dict, texto: str) -> dict:
                   "total_tramo": campo(t.get("total_tramo") or t.get("total"))}
                  for i, t in enumerate(vista["impuestos"], 1)]
     movimientos, motivo_iva = derivado_iva(lector, vista, _movimientos(vista, lector), impuestos)
+    albaranes, movimientos, motivo_iva_re = derivado_iva_re(lector, vista, albaranes, movimientos, impuestos)
     vencimientos = [{"orden": i, "fecha": campo(v.get("fecha"), True), "importe": _importe_literal(campo(v.get("importe")))}
                     for i, v in enumerate(vista["vencimientos"], 1)]
     naturaleza = ("SERVICIOS" if not albaranes else ("MIXTA" if movimientos else "MERCANCIA"))
@@ -561,6 +684,10 @@ def _factura(local, vista: dict, texto: str) -> dict:
         # Falla cerrado: ningun importe derivado; la factura queda como sin la regla (no bloquea la persistencia).
         f["incidencias"].append({"codigo": DERIVADO_IVA_NO_CUADRA, "severidad": "AVISO", "bloqueante": False,
                                  "descripcion": motivo_iva, "paginas": list(range(start, end + 1))})
+    if motivo_iva_re:
+        # D-F2: falla cerrado sin derivar nada; la factura no concilia (el importe neto no casa con el PUC).
+        f["incidencias"].append({"codigo": DERIVADO_IVA_RE_NO_DEMOSTRADO, "severidad": "AVISO", "bloqueante": False,
+                                 "descripcion": motivo_iva_re, "paginas": list(range(start, end + 1))})
     modelo = FacturaNormalizada.model_validate(f)
     evaluacion = validar_factura(modelo, ContextoValidacion(numero_paginas=local.documento["pages"]))
     f = modelo.model_copy(update={"estado_validacion": evaluacion.estado, "incidencias": list(evaluacion.incidencias),

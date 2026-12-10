@@ -218,7 +218,7 @@ def test_el_verificador_no_importa_los_lectores_ni_la_persistencia():
 
 
 def test_version_0_4_0():
-    assert lit.VERSION == "0.7.0"
+    assert lit.VERSION == "0.8.0"
 
 
 def test_lista_cerrada_de_reglas():
@@ -759,3 +759,49 @@ def test_derivado_iva_evidencia_que_no_es_la_base_y_campo_fuera_de_su_sitio():
         False, "DERIVADO_IVA_CAMPO_NO_PREVISTO")
     assert lit._derivado_iva(campo, factura, {"ruta": "/albaranes[0]/importe_total"}) == (
         False, "DERIVADO_IVA_CAMPO_NO_PREVISTO")
+
+
+# --------------------------------------------------------------------------- DERIVADO:IVA_RE (0.8.0, D-F2, Pio 2026-12-10)
+
+COLUMNAS_SUMA = ["IVA_0", "IVA_4", "IVA_10", "IVA_21"]
+TRAMOS_IVA_RE = [{"orden": 1, "tipo_iva": {"valor": "4.00"}, "tipo_recargo_equivalencia": {"valor": "0.50"}},
+                 {"orden": 2, "tipo_iva": {"valor": "10.00"}, "tipo_recargo_equivalencia": {"valor": "1.40"}}]
+
+
+def _iva_re(valor="278.71", columnas=COLUMNAS_SUMA, tramos=None, **kw):
+    # 261,38 x 1,045 + 5,00 x 1,114 = 273,1421 + 5,57 = 278,7121 -> 278,71
+    campo = _suma(valor=valor, regla="DERIVADO:IVA_RE", **kw)
+    ubicacion = campo["evidencia"][0]["ubicacion"]
+    ubicacion.update(regla_base="DERIVADO:SUMA", columnas=list(columnas),
+                     tramos={"IVA_4": 1, "IVA_10": 2} if tramos is None else tramos,
+                     origen_autoridad="DECISION_FUNCIONAL_PIO")
+    return campo
+
+
+def _resultado_iva_re(campo, impuestos=TRAMOS_IVA_RE):
+    informe = lit.verificar_factura({"pagina_inicio": 1, "pagina_fin": 1, "impuestos": impuestos,
+                                     "albaranes": [{"importe_total": campo}]}, _texto_suma())
+    (r,) = informe.resultados
+    return r.clase, r.motivo, r.regla
+
+
+def test_iva_re_recalculado_con_sus_tramos_es_derivado():
+    assert _resultado_iva_re(_iva_re()) == (lit.DERIVADO, "IVA_RE_IGUAL_AL_RECALCULADO", "DERIVADO:IVA_RE")
+
+
+@pytest.mark.parametrize("campo, impuestos, motivo", [
+    (_iva_re(valor="278.72"), TRAMOS_IVA_RE, "IVA_RE_DISTINTO_DEL_RECALCULADO"),
+    (_iva_re(valor="266.38"), TRAMOS_IVA_RE, "IVA_RE_DISTINTO_DEL_RECALCULADO"),  # la base neta no es el derivado
+    (_iva_re(columnas=COLUMNAS_SUMA[:3]), TRAMOS_IVA_RE, "IVA_RE_COLUMNAS_NO_DECLARADAS"),
+    (_iva_re(columnas=["IVA_0", "IVA_4", "IVA_4", "IVA_21"]), TRAMOS_IVA_RE, "IVA_RE_COLUMNAS_NO_DECLARADAS"),
+    (_iva_re(columnas=["IVA_0", "IVA_4", "IVA_5", "IVA_21"]), TRAMOS_IVA_RE, "IVA_RE_COLUMNAS_NO_DECLARADAS"),
+    (_iva_re(tramos={"IVA_4": 2, "IVA_10": 1}), TRAMOS_IVA_RE, "IVA_RE_TRAMO_DE_OTRA_COLUMNA"),
+    (_iva_re(tramos={"IVA_4": 1}), TRAMOS_IVA_RE, "IVA_RE_TRAMO_DE_OTRA_COLUMNA"),  # columna con base sin tramo
+    (_iva_re(), [TRAMOS_IVA_RE[0], {"orden": 2, "tipo_iva": {"valor": "10.00"}}], "IVA_RE_TRAMO_SIN_RECARGO"),
+    # las bases se anclan como en DERIVADO:SUMA: una que no esta en la pagina no da valor
+    (_iva_re(sumandos=("0,00", "261,39", "5,00", "0,00")), TRAMOS_IVA_RE, "SUMANDO_AUSENTE_EN_LA_PAGINA"),
+    (_iva_re(literal="0,00+261,38+5,00"), TRAMOS_IVA_RE, "SUMA_LITERAL_DISTINTO_DE_LOS_SUMANDOS"),
+])
+def test_iva_re_falla_cerrado(campo, impuestos, motivo):
+    clase, obtenido, regla = _resultado_iva_re(campo, impuestos)
+    assert (clase, obtenido, regla) == (lit.NO_LITERAL, motivo, "DERIVADO:IVA_RE")

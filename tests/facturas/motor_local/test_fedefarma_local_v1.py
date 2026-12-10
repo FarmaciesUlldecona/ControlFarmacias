@@ -50,7 +50,7 @@ def test_fedefarma_decena_completa_ciega():
     resultado = MotorDocumentoLocal(BackendPdfium()).extraer(PDF_DECENAL)
     assert resultado.documento["sha256"] == SHA_DECENAL
     assert resultado.documento["layout"] == "fedefarma-local"
-    assert resultado.documento["layout_version"] == "1.3.1"
+    assert resultado.documento["layout_version"] == "1.3.2"  # 1.3.2 en el registro (Pio, 2026-12-10)
     assert resultado.documento["segmentation_audit"][0]["rol"] == "RESUMEN_MULTI_DOCUMENTO"
     assert [(s.paginas, s.identidad_candidata) for s in resultado.segmentos] == [([2, 2], "VN2605-0005381")]
     assert len(resultado.facturas) == 1

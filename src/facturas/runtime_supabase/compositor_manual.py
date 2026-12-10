@@ -48,14 +48,19 @@ CAMPOS_REQUERIDOS_MANUAL = frozenset({CAMPO_LAYOUT, CAMPO_DOCUMENTO})
 # 2.2.2 desde el 2026-12-10, antes 2.2.1) con autoridad en este compositor, con su contrato siempre BLOQUEANTE (D-A,
 # ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). Desde el 2026-12-09 tambien en la ruta automatica
 # (``compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO``).
+# Fedefarma (DECISION DE PIO, 2026-12-10, mismo camino que Cofares): ``fedefarma-local`` (la 1.3.2 del registro) con
+# autoridad SOLO en este compositor, contrato siempre BLOQUEANTE (D-A), identidad declarada (D-F1) e importes con IVA y
+# RE derivados (D-F2, ``normalizador_generico.derivado_iva_re``). La noche no la lee.
 AUTORIDAD_COMPOSITOR_MANUAL: Mapping[ProveedorLocal, str] = MappingProxyType({
     ProveedorLocal.ALLIANCE: "alliance-local",
     ProveedorLocal.COFARES: "cofares-local",
+    ProveedorLocal.FEDEFARMA: "fedefarma-local",
 })
-LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local", "cofares-local"})
-# Puente por layout (DISENO_PUENTE_COFARES P1; DECISIONES DE PIO, 2026-12-02): Cofares por el normalizador generico.
-# ``adaptar_por_layout`` solo se llama para un layout con autoridad (``autoridad_manual_habilitada``).
-LAYOUTS_CON_PUENTE_GENERICO = frozenset({"cofares-local"})
+LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local", "cofares-local", "fedefarma-local"})
+# Puente por layout (DISENO_PUENTE_COFARES P1; DECISIONES DE PIO, 2026-12-02): Cofares por el normalizador generico;
+# Fedefarma tambien (2026-12-10). ``adaptar_por_layout`` solo se llama para un layout con autoridad
+# (``autoridad_manual_habilitada``).
+LAYOUTS_CON_PUENTE_GENERICO = frozenset({"cofares-local", "fedefarma-local"})
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -70,7 +75,7 @@ def lectores_autorizados_manual() -> dict[str, dict]:
     """Migracion 37 (D2), por layout: cada lector con autoridad manual (adaptador y su version del registro local).
 
     Pieza 1 de Cofares (orden de Pio del 2026-12-07): admite varios proveedores con autoridad a la vez. Desde el
-    2026-12-08, Alliance y Cofares."""
+    2026-12-08, Alliance y Cofares; desde el 2026-12-10, tambien Fedefarma."""
     lectores = {}
     for proveedor, layout in AUTORIDAD_COMPOSITOR_MANUAL.items():
         [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]

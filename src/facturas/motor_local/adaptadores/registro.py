@@ -7,7 +7,7 @@ from ..catalogo import BackendLocalRequerido, ProveedorLocal
 from .alliance_135 import AdaptadorAlliance135
 from .base import AdaptadorBase
 from .cofares_222 import AdaptadorCofares222
-from .fedefarma import AdaptadorFedefarma
+from .fedefarma_132 import AdaptadorFedefarma132
 from .gold_pequenos import (
     AdaptadorEcoceutics,
     AdaptadorEports,
@@ -57,7 +57,10 @@ REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
     EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares222),
     EntradaAdaptadorLocal(ProveedorLocal.HEFAME, AdaptadorHefame),
     EntradaAdaptadorLocal(ProveedorLocal.HPLUS_CONSUMO, AdaptadorHplusConsumo),
-    EntradaAdaptadorLocal(ProveedorLocal.FEDEFARMA, AdaptadorFedefarma),
+    # fedefarma-local 1.3.2 SUSTITUYE a la 1.3.1 (DECISION DE PIO, 2026-12-10): nunca las dos a la vez (LAYOUT_AMBIGUO).
+    # Solo cambia la direccion del destinatario (primera pagina, sin repetir). Autoridad SOLO en la ruta manual, con
+    # contrato BLOQUEANTE (D-A).
+    EntradaAdaptadorLocal(ProveedorLocal.FEDEFARMA, AdaptadorFedefarma132),
     # alliance-local 1.3.5 SUSTITUYE a la 1.3.4 (DECISION DE PIO, 2026-12-07; antes, la 1.3.4 a la 1.3.3 el 2026-12-02 y
     # la 1.3.3 a la 1.3.2 el 2026-11-30):
     # nunca dos a la vez, para que el motor no empate dos versiones de Alliance (LAYOUT_AMBIGUO).

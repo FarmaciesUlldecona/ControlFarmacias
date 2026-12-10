@@ -1,5 +1,5 @@
 """Migracion 47 (decision de Pio del 2026-12-09) en PostgreSQL 17 local: R14 para los 8 vencimientos sin importe y
-5460017198 como FACTURA. Solo datos. SIN DESPLEGAR: el despliegue lo decide Pio con preflight y su visto bueno.
+5460017198 como FACTURA. Solo datos. APLICADA en produccion el 2026-12-10 (47-D, postcheck OK; commit 02d9158).
 
 Plantillas (pg17_local): "46" (estado productivo), "47" = 46 + migracion 47 dos veces, "47_rollback" = 47 + rollback.
 Las 8 facturas se siembran como las midio la lectura READ_ONLY del 2026-12-10 (evidencias_47): mismo id de factura y

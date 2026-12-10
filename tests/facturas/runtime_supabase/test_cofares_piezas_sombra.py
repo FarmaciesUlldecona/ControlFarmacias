@@ -23,6 +23,7 @@ from src.facturas.runtime_supabase.worker_normalizacion import WorkerNormalizaci
 
 ALLIANCE = {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
 COFARES = {"adaptador": "cofares-local", "version_adaptador": "2.2.2"}
+FEDEFARMA = {"adaptador": "fedefarma-local", "version_adaptador": "1.3.2"}
 
 
 # --------------------------------------------------------------------------- pieza 1
@@ -33,9 +34,12 @@ def test_hoy_alliance_y_cofares_en_las_dos_rutas():
     assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         ca.lector_autorizado_automatico()
-    assert cm.lectores_autorizados_manual() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
+    # Fedefarma, solo en la ruta manual desde el 2026-12-10 (DECISION DE PIO).
+    assert cm.lectores_autorizados_manual() == {"alliance-local": ALLIANCE, "cofares-local": COFARES,
+                                                "fedefarma-local": FEDEFARMA}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         cm.lector_autorizado_manual()
+    assert ProveedorLocal.FEDEFARMA not in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
     assert ProveedorLocal.COFARES in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
     assert ProveedorLocal.COFARES in cm.AUTORIDAD_COMPOSITOR_MANUAL
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True

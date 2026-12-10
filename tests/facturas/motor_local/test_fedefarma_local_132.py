@@ -1,5 +1,5 @@
-"""fedefarma-local 1.3.2 (DECISION DE PIO, 2026-11-30): la direccion del destinatario sin repetir. En sombra, fuera del
-registro y sin autoridad. Repeticion contra la 1.3.1 (certificacion/repeticion.py): solo cambia la direccion. Con la
+"""fedefarma-local 1.3.2 (DECISION DE PIO, 2026-11-30): la direccion del destinatario sin repetir. Desde el 2026-12-10
+(DECISION DE PIO) SUSTITUYE a la 1.3.1 en el registro, sin autoridad local (autoridad solo por la ruta manual). Repeticion contra la 1.3.1 (certificacion/repeticion.py): solo cambia la direccion. Con la
 1.3.2 la literalidad de Fedefarma pasa de 41 a 65 de 91 y, con la literalidad 0.5.0 (literal de varias lineas, Pio,
 2026-12-01), a 91 de 91: pasan las 26 lineas de servicio en dos lineas. El contrato sigue en 91 de 91. Espejo local (espejo_local). Sin datos de personas: no se escribe ninguna direccion."""
 from __future__ import annotations
@@ -29,11 +29,13 @@ PDF_PIO = ("03ecadaed70e 08c03d8a9cc1 0a85bc3a2d5b 0c2073deedbd 10e2221c45cd 11c
            "fbc3205d2161 fd4e51104638 fe88feb306e8").split()
 
 
-def test_en_sombra_fuera_del_registro_sin_autoridad():
+def test_en_el_registro_sin_autoridad_local():
+    # 2026-12-10 (DECISION DE PIO): la 1.3.2 SUSTITUYE a la 1.3.1 en el registro. La autoridad local sigue apagada;
+    # la productiva es solo la de la ruta manual, con contrato BLOQUEANTE (D-A).
     assert (AdaptadorFedefarma132.id, AdaptadorFedefarma132.version) == ("fedefarma-local", "1.3.2")
     assert issubclass(AdaptadorFedefarma132, AdaptadorFedefarma)
     assert [e.clase for e in registro.REGISTRO_ADAPTADORES_LOCALES
-            if e.adapter_id == "fedefarma-local"] == [AdaptadorFedefarma]
+            if e.adapter_id == "fedefarma-local"] == [AdaptadorFedefarma132]
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     assert ("fedefarma-local", "1.3.2") in ng.PARES_CERTIFICADOS
 

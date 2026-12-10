@@ -69,7 +69,8 @@ BLOQUEANTE = "BLOQUEANTE"
 MODOS = frozenset({APAGADO, SOMBRA, BLOQUEANTE})
 # D-A (DECISION DE PIO, 2026-12-08), con la autoridad manual de Cofares: su contrato es BLOQUEANTE siempre, sea cual sea
 # ``cf_configuracion.contrato_minimo`` y aunque no se pueda detectar. Los demas lectores siguen con el modo de la BD.
-LECTORES_CONTRATO_BLOQUEANTE = frozenset({"cofares-local"})
+# Fedefarma, igual desde su autoridad manual (DECISION DE PIO, 2026-12-10).
+LECTORES_CONTRATO_BLOQUEANTE = frozenset({"cofares-local", "fedefarma-local"})
 
 
 def modo_por_lector(lector: str | None, modo_configurado: Callable[[], str]) -> str:

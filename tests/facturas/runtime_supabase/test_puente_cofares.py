@@ -95,22 +95,25 @@ def test_adaptar_por_layout(monkeypatch):
 
     assert cm.adaptar_por_layout(local("alliance-local"), lambda: pytest.fail("Alliance no lee el texto")) == {"a": 1}
     assert cm.adaptar_por_layout(local("cofares-local"), lambda: "TEXTO") == {"g": 1}
+    assert cm.adaptar_por_layout(local("fedefarma-local"), lambda: "FEDE") == {"g": 1}
     with pytest.raises(ValueError, match="PUENTE_NO_DEFINIDO"):
         cm.adaptar_por_layout(local("hefame-local"), lambda: "")
-    assert llamadas == ["alliance", ("generico", "TEXTO")]
+    assert llamadas == ["alliance", ("generico", "TEXTO"), ("generico", "FEDE")]
 
 
 def test_cofares_con_autoridad_en_las_dos_rutas():
+    # Fedefarma, solo en la manual desde el 2026-12-10 (DECISION DE PIO).
     assert dict(cm.AUTORIDAD_COMPOSITOR_MANUAL) == {ProveedorLocal.ALLIANCE: "alliance-local",
-                                                    ProveedorLocal.COFARES: "cofares-local"}
-    assert cm.LAYOUTS_CON_PUENTE_CERTIFICADO == frozenset({"alliance-local", "cofares-local"})
+                                                    ProveedorLocal.COFARES: "cofares-local",
+                                                    ProveedorLocal.FEDEFARMA: "fedefarma-local"}
+    assert cm.LAYOUTS_CON_PUENTE_CERTIFICADO == frozenset({"alliance-local", "cofares-local", "fedefarma-local"})
     assert cm.autoridad_manual_habilitada("cofares-local") is True
     assert cm.lectores_autorizados_manual()["cofares-local"] == {"adaptador": "cofares-local",
                                                                   "version_adaptador": "2.2.2"}
-    for otro in ("hefame-local", "suavinex-local", "fedefarma-local", None):
+    for otro in ("hefame-local", "suavinex-local", None):
         assert cm.autoridad_manual_habilitada(otro) is False
     from src.facturas.runtime_supabase import compositor_automatico as ca
-    # Ruta automatica desde el 2026-12-09 (DECISION DE PIO, N1).
+    # Ruta automatica desde el 2026-12-09 (DECISION DE PIO, N1); sin Fedefarma.
     assert dict(ca.AUTORIDAD_COMPOSITOR_AUTOMATICO) == {ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
                                                          ProveedorLocal.COFARES: ("cofares-local", "2.2.2")}
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True

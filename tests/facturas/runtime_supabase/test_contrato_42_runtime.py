@@ -175,10 +175,21 @@ def test_d_a_cofares_no_consulta_el_modo_de_la_bd(normalizado):
 def test_d_a_los_demas_lectores_siguen_con_el_modo_de_la_bd(lector):
     from src.facturas.certificacion import contrato as c
 
-    assert c.LECTORES_CONTRATO_BLOQUEANTE == frozenset({"cofares-local"})
+    # Fedefarma, tambien BLOQUEANTE desde su autoridad manual (Pio, 2026-12-10).
+    assert c.LECTORES_CONTRATO_BLOQUEANTE == frozenset({"cofares-local", "fedefarma-local"})
     for modo in ("APAGADO", "SOMBRA", "BLOQUEANTE"):
         assert c.modo_por_lector(lector, lambda: modo) == modo
     assert c.modo_por_lector("cofares-local", lambda: pytest.fail("no se consulta")) == "BLOQUEANTE"
+    assert c.modo_por_lector("fedefarma-local", lambda: pytest.fail("no se consulta")) == "BLOQUEANTE"
+
+
+@pytest.mark.parametrize("modo", [None, "APAGADO", "SOMBRA"])
+def test_d_a_un_documento_de_fedefarma_se_evalua_bloqueante_en_cualquier_modo(normalizado, modo):
+    """Como Cofares (Pio, 2026-12-10): el PDF Alliance del 2AP con el lector cambiado a ``fedefarma-local`` falla el
+    contrato (su CIF no es el de Fedefarma en el maestro) y, siempre BLOQUEANTE, no llega a la RPC."""
+    llamadas, contrato, error = _persistir(modo, _como_si_lo_leyera(normalizado, "fedefarma-local"))
+    assert llamadas == [] and contrato["modo"] == "BLOQUEANTE" and contrato["cumple"] is False
+    assert error.startswith("CIF_EMISOR_NO_CERTIFICADO: factura ")
 
 
 # --------------------------------------------------------------------------- worker: emisor en los no soportados

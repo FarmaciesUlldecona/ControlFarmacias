@@ -24,6 +24,8 @@ Clases de resultado por valor:
   del lector, y el literal del campo tiene que ser los sumandos unidos con «+».
   ``DERIVADO:IVA`` (0.7.0): importe de un movimiento = su base impresa (la evidencia, en su fila) x (1 + IVA del único
   tramo sin recargo cuya base es la suma de su columna); la suma de la columna, al céntimo, da el total del tramo.
+  ``DERIVADO:IVA_RE`` (0.8.0): importe de una fila de Fedefarma = suma de base x (1 + IVA + RE) de cada columna, con
+  las bases ancladas como en ``DERIVADO:SUMA`` y el IVA y el RE de los tramos impresos de la factura.
 - (0.5.0) Literal de varias líneas: cuenta como ``LITERAL`` (motivo ``…_MULTILINEA``) si no está seguido en la página
   pero se reparte en trozos de líneas seguidas de la fila del lector y cada trozo está literalmente en su fila.
 - ``NO_LITERAL``: falla 1, 2 o 3, o la regla no está en ninguna lista.
@@ -41,7 +43,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 # 0.2.1 (Pio, 2026-11-27): posición heredada, tirada entera corta, borde de tirada, búsqueda con vuelta atrás.
 # 0.2.2 (Pio, 2026-11-28): H1 (cargo cooperativo HEFAME de fin de mes) en la lista cerrada de reglas derivadas.
 # 0.3.0 (Pio, 2026-11-30): DERIVADO:LECTOR en las derivadas y D1 (tipo por el signo del total) en las decisiones de
@@ -58,6 +60,8 @@ VERSION = "0.7.0"
 # 0.7.0 (Pio, 2026-12-03): DERIVADO:IVA en las derivadas (opcion (i) de Cofares): el importe de un movimiento que solo
 #        trae base = base x (1 + IVA de su columna impresa); se recalcula con la base de la fila y su tramo impreso sin
 #        recargo, y la suma de los derivados de la columna, al centimo, tiene que ser el total del tramo.
+# 0.8.0 (Pio, 2026-12-10, D-F2 de Fedefarma): DERIVADO:IVA_RE en las derivadas: importe de una fila = suma de la base de
+#        cada columna de IVA x (1 + IVA + RE de su tramo impreso), al centimo, con las bases ancladas como DERIVADO:SUMA.
 
 # Banda vertical de la fila (puntos PDF): la línea base de pypdf cae en el borde inferior del bbox del lector.
 MARGEN_FILA_ARRIBA = 1.5
@@ -765,6 +769,52 @@ def _verificar_suma(ruta: str, campo: dict, factura: dict, texto: "TextoPdf") ->
     return ResultadoValor(ruta, DERIVADO, "SUMA_DE_SUMANDOS_EN_SU_FILA", REGLA_DERIVADO_SUMA, pagina)
 
 
+REGLA_DERIVADO_IVA_RE = "DERIVADO:IVA_RE"
+COLUMNAS_IVA_RE = {"IVA_0": Decimal("0"), "IVA_4": Decimal("4"), "IVA_10": Decimal("10"), "IVA_21": Decimal("21")}
+
+
+def _verificar_iva_re(ruta: str, campo: dict, factura: dict, texto: "TextoPdf") -> "ResultadoValor":
+    """0.8.0 (D-F2, decision de Pio, 2026-12-10): importe de una fila de Fedefarma = suma de la base de cada columna de IVA
+    x (1 + IVA + RE de su tramo impreso), al centimo.
+
+    Las bases (``sumandos``) se anclan como en DERIVADO:SUMA (cada una literalmente en la misma fila de la pagina y en la
+    fila del lector); cada columna con base distinta de cero tiene que tener su tramo en la factura (el ``orden`` de la
+    evidencia) con ese tipo de IVA y con tipo de RE; el valor tiene que ser el recalculado."""
+    evidencias = campo.get("evidencia") or []
+    if len(evidencias) != 1 or not isinstance(evidencias[0], dict):
+        return ResultadoValor(ruta, NO_LITERAL, "IVA_RE_EVIDENCIA_NO_UNICA", REGLA_DERIVADO_IVA_RE, None)
+    evidencia = evidencias[0]
+    ubicacion = evidencia.get("ubicacion") or {}
+    pagina = evidencia.get("pagina", ubicacion.get("pagina"))
+    sumandos, columnas, tramos = ubicacion.get("sumandos"), ubicacion.get("columnas"), ubicacion.get("tramos") or {}
+    if (not isinstance(sumandos, list) or not isinstance(columnas, list) or len(sumandos) != len(columnas)
+            or any(c not in COLUMNAS_IVA_RE for c in columnas) or len(set(columnas)) != len(columnas)):
+        return ResultadoValor(ruta, NO_LITERAL, "IVA_RE_COLUMNAS_NO_DECLARADAS", REGLA_DERIVADO_IVA_RE, pagina)
+    bases = [importe_desde_literal(x) if isinstance(x, str) else None for x in sumandos]
+    if any(b is None for b in bases):
+        return ResultadoValor(ruta, NO_LITERAL, "SUMANDO_NO_ES_IMPORTE", REGLA_DERIVADO_IVA_RE, pagina)
+    anclaje = _verificar_suma(ruta, {"valor": str(sum(bases, Decimal("0"))), "literal": campo.get("literal"),
+                                     "evidencia": [dict(evidencia, ubicacion=dict(ubicacion, regla=REGLA_DERIVADO_SUMA))]},
+                              factura, texto)
+    if anclaje.clase != DERIVADO:
+        return ResultadoValor(ruta, anclaje.clase, anclaje.motivo, REGLA_DERIVADO_IVA_RE, pagina)
+    impuestos = {t.get("orden"): t for t in factura.get("impuestos") or [] if isinstance(t, dict)}
+    total = Decimal("0")
+    for columna, base in zip(columnas, bases):
+        if base == 0:
+            continue
+        tramo = impuestos.get(tramos.get(columna))
+        if tramo is None or _exacto(tramo.get("tipo_iva")) != COLUMNAS_IVA_RE[columna]:
+            return ResultadoValor(ruta, NO_LITERAL, "IVA_RE_TRAMO_DE_OTRA_COLUMNA", REGLA_DERIVADO_IVA_RE, pagina)
+        recargo = _exacto(tramo.get("tipo_recargo_equivalencia"))
+        if recargo is None:
+            return ResultadoValor(ruta, NO_LITERAL, "IVA_RE_TRAMO_SIN_RECARGO", REGLA_DERIVADO_IVA_RE, pagina)
+        total += base * (1 + COLUMNAS_IVA_RE[columna] / 100 + recargo / 100)
+    if _exacto(campo) != total.quantize(_CENT, rounding=ROUND_HALF_UP):
+        return ResultadoValor(ruta, NO_LITERAL, "IVA_RE_DISTINTO_DEL_RECALCULADO", REGLA_DERIVADO_IVA_RE, pagina)
+    return ResultadoValor(ruta, DERIVADO, "IVA_RE_IGUAL_AL_RECALCULADO", REGLA_DERIVADO_IVA_RE, pagina)
+
+
 def _suma_desde_contexto(campo: dict, factura: dict, contexto: dict | None) -> tuple[bool, str]:
     texto = (contexto or {}).get("texto")
     if texto is None:
@@ -906,6 +956,8 @@ def _verificar_valor(ruta: str, campo: dict, factura: dict, texto: TextoPdf,
             return ResultadoValor(ruta, NO_LITERAL, "DERIVADO_LECTOR_EVIDENCIA_NO_UNICA", REGLA_DERIVADO_LECTOR, pagina)
         ok, motivo = _derivado_lector(campo, factura, None)
         return ResultadoValor(ruta, DERIVADO if ok else NO_LITERAL, motivo, REGLA_DERIVADO_LECTOR, pagina)
+    if REGLA_DERIVADO_IVA_RE in reglas_ev:
+        return _verificar_iva_re(ruta, campo, factura, texto)
     if REGLA_DERIVADO_SUMA in reglas_ev:
         return _verificar_suma(ruta, campo, factura, texto)
     if not evidencias or not isinstance(literal, str) or not literal.strip():

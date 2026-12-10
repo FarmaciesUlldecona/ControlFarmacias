@@ -47,7 +47,8 @@ def _factura(resultado, numero):
 
 def test_version_registrada_y_sin_autoridad():
     assert (AdaptadorFedefarma.id, AdaptadorFedefarma.version) == ("fedefarma-local", "1.3.1")
-    assert [e.clase.version for e in REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "fedefarma-local"] == ["1.3.1"]
+    # 1.3.2 SUSTITUYE a la 1.3.1 en el registro (DECISION DE PIO, 2026-12-10); la 1.3.1 sigue como clase base.
+    assert [e.clase.version for e in REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "fedefarma-local"] == ["1.3.2"]
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
 
 

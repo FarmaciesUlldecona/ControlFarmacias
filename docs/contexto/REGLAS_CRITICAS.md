@@ -1,6 +1,9 @@
 # Reglas críticas
 
-Actualizado: 2026-12-10 (47-D: migración 47 desplegada en producción con confirmación explícita de Pio, APLICADA y
+Actualizado: 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual: `fedefarma-local` 1.3.2 en el registro,
+contrato siempre `BLOQUEANTE` (D-A), identidad = id 1 de Farmatic (D-F1) e importe de albaranes y movimientos
+`DERIVADO:IVA_RE` (D-F2), literalidad 0.8.0 y maestro 1.8.0; la ruta automática, IMPLEMENTADA y ACTIVA desde AUTO-ON,
+ya no figura como «solo en local»; decisiones de Pio); 2026-12-10 (47-D: migración 47 desplegada en producción con confirmación explícita de Pio, APLICADA y
 postcheck por fila OK; 5460017198 se queda así, decisión de Pio); 2026-12-10 (regla de `C:\GoogleDrive`: nada se borra, mueve ni sobrescribe sin el OK de Pio por
 fichero; migración 47 preparada sin desplegar, R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`;
 referencias a `cofares-local` 2.2.2 al día; decisiones de Pio); 2026-12-10 (lector IA en sombra, orquestador 0.5.0: columna «CONFIRMADO POR PIO» en el Excel; un NO va
@@ -167,8 +170,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   (`alliance-local` con puente multifactura certificado), mediante un compositor
   automático que reutiliza esa misma autoridad; cualquier otro proveedor, layout o
   versión falla cerrado (R2). **Desde el 2026-12-09 (DECISIÓN DE PIO, N1), también
-  Cofares** (`cofares-local` 2.2.1; desde el 2026-12-10, la 2.2.2; ver «Arranque de Cofares», D-B). **IMPLEMENTADA SOLO EN LOCAL** (Hito AUTO-A,
-  2026-11-12, `CONFIRMADO POR TEST` en PostgreSQL 17 local:
+  Cofares** (`cofares-local` 2.2.1; desde el 2026-12-10, la 2.2.2; ver «Arranque de Cofares», D-B). **IMPLEMENTADA** (Hito AUTO-A,
+  2026-11-12, `CONFIRMADO POR TEST` en PostgreSQL 17 local) **y ACTIVA EN PRODUCCIÓN** desde la primera noche REAL
+  del 2026-11-18 («ACTIVADA EN AUTO-ON», debajo; piezas:
   `runtime_supabase/compositor_automatico.py`, autoridad `alliance-local` 1.3.0, y
   el orquestador `runtime_supabase/noche_automatica.py`). **Versión certificada
   actualizada (DECISIÓN DE PIO, 2026-11-14):** `alliance-local` **1.3.1** (R10 con
@@ -302,7 +306,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - lista cerrada de pares: `cofares-local` 2.2.0, 2.2.1 y 2.2.2 (desde el 2026-12-10), `hefame-local` 1.3.0, `suavinex-local` 1.1.0 y
         1.2.0 y `fedefarma-local` 1.3.1 y 1.3.2; cualquier otro, `NORMALIZADOR_GENERICO_NO_CERTIFICADO`.
         **`fedefarma-local` 1.3.2 (DECISIÓN DE PIO, 2026-11-30), en sombra, fuera del registro (sigue la 1.3.1) y sin
-        autoridad:** la dirección del destinatario se toma solo de la primera página que la tiene (en las facturas de
+        autoridad; desde el 2026-12-10 (DECISIÓN DE PIO) sustituye a la 1.3.1 en el registro, con autoridad SOLO en la
+        ruta manual (ver «Autoridad de Fedefarma»):** la dirección del destinatario se toma solo de la primera página que la tiene (en las facturas de
         varias páginas la cabecera se repite y la 1.3.1 la juntaba repetida). Repetición contra la 1.3.1: solo cambia
         la dirección (25 facturas); literalidad de Fedefarma 41 → 65 de 91; contrato 91/91. **`suavinex-local` 1.2.0
         (DECISIÓN DE PIO, 2026-11-30):** extrae el destinatario con evidencia (NIF tras «NIF/DNI:» de la línea
@@ -1049,6 +1054,28 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 - **Identidad de Cofares (DECISIÓN DE PIO, 2026-12-02):** equivalencia declarada en el código, como Alliance y
   HEFAME: «GRUPO COFARES», «7.- COFARES» y «COFARES» son el proveedor 185 de Farmatic. El catálogo de proveedores
   en la base de datos se hará más adelante, con los laboratorios.
+- **Identidad de Fedefarma (D-F1, DECISIÓN DE PIO, 2026-12-10):** Fedefarma es el proveedor **1** de Farmatic
+  («2.- FEDERACIO FARMACEUTICA S C»; R9: «1», «0001» y «0001 » son el mismo), equivalencia declarada en el código como
+  Cofares (`conciliacion._ID_FARMATIC_DECLARADO`; alias «FEDEFARMA», «FEDERACIO FARMACEUTICA S.COOP.C.L.» y el
+  nombre de Farmatic). Una factura sin `proveedor_id` en la base elige los albaranes por ese id. Motivo: por nombre,
+  0 candidatos (READ_ONLY del 2026-12-10).
+- **Importe del albarán de Fedefarma, `DERIVADO:IVA_RE` (D-F2, DECISIÓN DE PIO, 2026-12-10):** Fedefarma imprime
+  albaranes y movimientos en bases netas por columna (IVA_0/4/10/21) y el PUC de Farmatic es Σ base × (1 + IVA + RE)
+  (113 de 113 líneas dentro de 0,01, READ_ONLY del 2026-12-10). El importe del albarán **y el del movimiento** (Pio,
+  2026-12-10: «también movimientos») pasa a ser la suma de base × (1 + IVA + RE) de cada columna con el IVA y el RE de
+  su único tramo impreso, al céntimo, guardado como `DERIVADO:IVA_RE` con sus sumandos, columnas y tramos; la base no
+  cambia (el contrato `NETOS` la sigue usando). Todo o nada por factura: si una fila no trae sus bases por columna, una
+  columna no tiene tramo único o la suma de las bases de una columna no es la base de su tramo, no se deriva nada
+  (`DERIVADO_IVA_RE_NO_DEMOSTRADO`, aviso) y la factura no concilia. Si el derivado no casa con el PUC dentro de la
+  tolerancia, no concilia. Solo `fedefarma-local` (`normalizador_generico.derivado_iva_re`, `generico-local-3`;
+  literalidad 0.8.0, `_verificar_iva_re`: sumandos anclados como en `DERIVADO:SUMA` y valor recalculado).
+- **Autoridad de Fedefarma (DECISIÓN DE PIO, 2026-12-10), como Cofares el 2026-12-08: SOLO en la ruta manual**
+  (`compositor_manual.AUTORIDAD_COMPOSITOR_MANUAL` y los puentes certificado y genérico con `fedefarma-local` 1.3.2,
+  que sustituye a la 1.3.1 en el registro; maestro de emisores 1.8.0, F08173395 en 1.3.2, `SOMBRA`). Contrato siempre
+  `BLOQUEANTE` (D-A: `contrato.LECTORES_CONTRATO_BLOQUEANTE` con `fedefarma-local`). La noche sigue sin Fedefarma
+  (ni lectura ni conciliación). Primera tanda de 5 aprobada por Pio (VN2605-0003814, -0004330, -0004590, -0005381,
+  -0006736), 2BJ y 2BP el mismo día antes de las 20:00, con reprocesado y flags de Pio; la VN2605-0006519, de otra
+  titular, fuera.
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de

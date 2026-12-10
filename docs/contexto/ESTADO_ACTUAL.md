@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
+Actualizado: 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual, `fedefarma-local` 1.3.2, contrato
+`BLOQUEANTE`, D-F1 id 1 y D-F2 `DERIVADO:IVA_RE`; simulación READ_ONLY: 18 de 81 conciliarían, las 5 de la tanda
+aprobada entre ellas; solo local, sin push); 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
 encendidos por Pio; reprocesado de 5460017805 lanzado por Pio; ensayos de la 47 en la histórica); 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
 REVISION por 0,56; `cofares-local` 2.2.2 por el signo impreso; migración 47 preparada sin desplegar; lector IA 0.5.0
 con la columna «CONFIRMADO POR PIO»; regla de `C:\GoogleDrive`; decisiones de Pio); 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
@@ -507,6 +509,29 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Orquestador 0.4.1 (Pio, 2026-12-08, `ec2ed37`):** en la relectura se escribe primero la lectura nueva entera
   (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
   cualquiera de los dos pasos deja la anterior en su sitio.
+
+### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
+
+- **Decisiones de Pio (2026-12-10):** D-F1, Fedefarma = id 1 de Farmatic declarado en el código como Cofares; D-F2,
+  importe del albarán = Σ base × (1 + IVA + RE) guardado como `DERIVADO:IVA_RE`, también en los movimientos, y si no
+  casa con el PUC no concilia; autoridad de `fedefarma-local` 1.3.2 solo en la ruta manual con contrato
+  `BLOQUEANTE` (D-A); primera tanda de 5 aprobada (VN2605-0003814, -0004330, -0004590, -0005381, -0006736; fuera la
+  VN2605-0006519, de otra titular). Detalle en REGLAS («Identidad de Fedefarma», «Autoridad de Fedefarma»).
+- **Código (solo local, sin push):** `fedefarma-local` 1.3.2 sustituye a la 1.3.1 en el registro; Fedefarma en
+  `AUTORIDAD_COMPOSITOR_MANUAL` y en los puentes certificado y genérico; `LECTORES_CONTRATO_BLOQUEANTE` con
+  `fedefarma-local`; alias e id 1 en la conciliación; `derivado_iva_re` en el normalizador (`generico-local-3`);
+  literalidad 0.8.0 con `DERIVADO:IVA_RE`; maestro de emisores 1.8.0 (F08173395 en 1.3.2, `SOMBRA`). La noche sigue
+  sin Fedefarma.
+- **Banco de Fedefarma del espejo:** contrato 91/91, literalidad 91/91 y 540 valores `DERIVADO:IVA_RE` verificados;
+  la única factura que no deriva es VN2605-0003544-NVE (`BASE_DEL_TRAMO:IVA_10`, falla cerrado y no concilia).
+- **Simulación READ_ONLY con los albaranes del 2026-12-10**
+  (`C:\ControlFarmacias\estrategia_facturas\fedefarma_tanda_1012\`, con SHA256SUMS): antes, 0 candidatos por nombre y
+  los importes netos sin casar con el PUC (113/113 líneas casan con IVA + RE, dentro de 0,01); con D-F1 y D-F2, 18 de
+  las 81 facturas distintas conciliarían, entre ellas las 5 de la tanda (MIXTA, `PROVEEDOR_NO_SOPORTADO`, aptas en la
+  emulación de `cf_evaluar_elegibilidad_conciliacion`). Los albaranes de PIO en Supabase empiezan el 2026-03-16: las
+  facturas anteriores no pueden conciliar.
+- **Pendiente:** push de Pio; ventana antes de las 20:00 (flags apagados y reprocesado de los 5 por Pio, comprobación
+  READ_ONLY, 2BJ de 1 en 1, 2BP, postcheck y flags encendidos por Pio), repitiendo antes la simulación.
 
 ### Noche 9→10/12, cofares-local 2.2.2, migración 47 y lector IA 0.5.0 (2026-12-10)
 
