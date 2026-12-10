@@ -650,3 +650,249 @@ def test_requiere_relectura_falla_cerrado(tmp_path):
     (tmp_path / "lecturas" / f"{'2' * 64}.json").write_text(json.dumps({"prompt": "v2", "facturas": [{}]}),
                                                             encoding="utf-8")
     assert not o.requiere_relectura(tmp_path, "2" * 64)
+
+
+# ------------------------- 0.5.0: columna «CONFIRMADO POR PIO» y N=5 por proveedor (DECISION DE PIO, 2026-12-10)
+
+
+def _dos_leidas(tmp_path) -> Escenario:
+    e = Escenario(tmp_path)
+    for n in ("A-1", "B-2"):
+        e.pdf(f"{n}.pdf", respuesta=respuesta_ok(factura(numero=n)), texto=f"FACTURA {n} 01/12/2026")
+    o.pasada(e.salida, e.dep())
+    return e
+
+
+def _hoja(salida: Path):
+    from openpyxl import load_workbook
+
+    ws = load_workbook(salida / "revision_ia.xlsx")["Facturas"]
+    cab = [c.value for c in ws[1]]
+    return cab, [dict(zip(cab, f)) for f in ws.iter_rows(min_row=2, values_only=True)]
+
+
+def _marcar(salida: Path, marcas: dict) -> None:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(salida / "revision_ia.xlsx")
+    ws = wb["Facturas"]
+    cab = [c.value for c in ws[1]]
+    i, j = cab.index("Factura"), cab.index(o.COLUMNA_CONFIRMACION)
+    for fila in ws.iter_rows(min_row=2):
+        if fila[i].value in marcas:
+            fila[j].value = marcas[fila[i].value]
+    wb.save(salida / "revision_ia.xlsx")
+
+
+def _otra_pasada(e: Escenario, minutos: int) -> dict:
+    e.hora = e.hora + dt.timedelta(minutes=minutos)
+    return o.pasada(e.salida, e.dep())
+
+
+def test_excel_con_columna_de_confirmacion_y_lista_si_no(tmp_path):
+    e = _dos_leidas(tmp_path)
+    from openpyxl import load_workbook
+
+    ws = load_workbook(e.salida / "revision_ia.xlsx")["Facturas"]
+    assert ws.cell(1, len(o.COLUMNAS_FACTURAS)).value == o.COLUMNA_CONFIRMACION == "CONFIRMADO POR PIO"
+    [lista] = ws.data_validations.dataValidation
+    assert lista.type == "list" and lista.formula1 == '"SÍ,NO"' and lista.allow_blank
+    assert str(lista.sqref) == "U2:U3"
+    assert {f[o.COLUMNA_CONFIRMACION] for f in _hoja(e.salida)[1]} == {None}
+    assert not (e.salida / o.CONFIRMACIONES).exists()
+
+
+def test_si_y_no_se_guardan_y_el_no_sale_en_revision_rechazada_por_pio(tmp_path):
+    e = _dos_leidas(tmp_path)
+    lecturas = {p: p.read_bytes() for p in (e.salida / "lecturas").glob("*.json")}
+    _marcar(e.salida, {"A-1": "sí", "B-2": "NO"})
+    informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"] == {"estado": "LEIDAS", "nuevas": 2, "cambiadas": 0, "borradas": 0,
+                                         "invalidas": [], "ambiguas": 0, "sin_lectura": 0, "excel": "REESCRITO"}
+    guardadas = json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8"))
+    assert sorted((c["valor"], c["resultado"], c["emisor_cif"]) for c in guardadas.values()) == [
+        ("NO", "AUTO_OK", "A50004324"), ("SI", "AUTO_OK", "A50004324")]
+    assert {c["registrado"] for c in guardadas.values()} == {e.hora.isoformat()}
+    filas = {f["Factura"]: f for f in _hoja(e.salida)[1]}
+    assert (filas["A-1"]["Resultado"], filas["A-1"][o.COLUMNA_CONFIRMACION]) == ("AUTO_OK", "SÍ")
+    assert (filas["B-2"]["Resultado"], filas["B-2"][o.COLUMNA_CONFIRMACION]) == ("REVISION", "NO")
+    assert filas["B-2"]["Causas"].endswith("RECHAZADA_POR_PIO")
+    # La lectura guardada no se toca: el NO solo cambia la fila del Excel.
+    assert {p: p.read_bytes() for p in (e.salida / "lecturas").glob("*.json")} == lecturas
+    assert f"*{o.CONFIRMACIONES}\n" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    # Sin cambios en el Excel, la pasada siguiente no vuelve a registrar nada (la hora de la marca se conserva).
+    assert _otra_pasada(e, 60)["confirmaciones"]["nuevas"] == 0
+    assert json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8")) == guardadas
+
+
+def test_vaciar_borra_la_marca_y_un_valor_invalido_se_ignora(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SI", "B-2": "NO"})
+    _otra_pasada(e, 60)
+    _marcar(e.salida, {"A-1": None, "B-2": "QUIZÁ"})
+    informe = _otra_pasada(e, 60)["confirmaciones"]
+    assert informe["borradas"] == 1 and len(informe["invalidas"]) == 1
+    [guardada] = json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8")).values()
+    assert guardada["valor"] == "NO"  # el valor invalido no cambia la marca guardada
+    filas = {f["Factura"]: f[o.COLUMNA_CONFIRMACION] for f in _hoja(e.salida)[1]}
+    assert filas == {"A-1": None, "B-2": "NO"}
+    _marcar(e.salida, {"B-2": "SÍ"})
+    assert _otra_pasada(e, 60)["confirmaciones"]["cambiadas"] == 1
+
+
+@pytest.mark.parametrize("valor, esperado", [("SÍ", "SI"), ("Sí", "SI"), ("si", "SI"), (" SI ", "SI"), ("no", "NO"),
+                                             ("", None), (None, None), ("   ", None)])
+def test_normalizar_marca(valor, esperado):
+    assert o.normalizar_marca(valor) == esperado
+
+
+@pytest.mark.parametrize("valor", ["S", "YES", "1", "NO!", "SÍ NO"])
+def test_normalizar_marca_invalida(valor):
+    with pytest.raises(ValueError):
+        o.normalizar_marca(valor)
+
+
+def _marcas(*eventos, cif="A50004324") -> dict:
+    """(valor, resultado) en orden de registro."""
+    return {f"{i:064d}|F-{i}|2026-12-10T10:00:{i:02d}": {"valor": v, "resultado": r, "emisor_cif": cif,
+                                                         "registrado": f"2026-12-10T11:{i:02d}:00+01:00"}
+            for i, (v, r) in enumerate(eventos)}
+
+
+SI_OK, SI_REV, NO_OK = ("SI", "AUTO_OK"), ("SI", "REVISION"), ("NO", "AUTO_OK")
+
+
+@pytest.mark.parametrize("eventos, seguidos, noes, alcanza", [
+    ([SI_OK] * 5, 5, 0, True),
+    ([SI_OK] * 4, 4, 0, False),
+    ([SI_OK] * 4 + [NO_OK], 0, 1, False),                 # un NO pone el contador a cero
+    ([SI_OK] * 6 + [NO_OK] + [SI_OK] * 4, 4, 1, False),   # hacen falta 5 SÍ seguidos despues del ultimo NO
+    ([NO_OK] + [SI_OK] * 5, 5, 1, True),
+    ([SI_OK] * 2 + [SI_REV] + [SI_OK] * 3, 5, 0, True),   # un SÍ en REVISION ni suma ni pone a cero
+    ([SI_REV] * 5, 0, 0, False),
+])
+def test_contador_n5_por_proveedor(eventos, seguidos, noes, alcanza):
+    assert o.contar_confirmaciones(_marcas(*eventos)) == {
+        "A50004324": {"seguidos": seguidos, "pdf": seguidos, "noes": noes, "alcanza": alcanza}}
+
+
+def test_contador_exige_al_menos_dos_pdf():
+    """N = 5 (Pio, 2026-11-29): las 5 confirmaciones tienen que venir de al menos 2 PDF."""
+    mismo_pdf = {"7" * 64 + k[64:]: v for k, v in _marcas(*[SI_OK] * 6).items()}
+    assert o.contar_confirmaciones(mismo_pdf)["A50004324"] == {"seguidos": 6, "pdf": 1, "noes": 0, "alcanza": False}
+    mismo_pdf["6" * 64 + "|X|2026-12-10T10:00:59"] = {"valor": "SI", "resultado": "AUTO_OK", "emisor_cif": "A50004324",
+                                                      "registrado": "2026-12-10T13:00:00+01:00"}
+    assert o.contar_confirmaciones(mismo_pdf)["A50004324"]["alcanza"] is True
+
+
+def test_contador_en_el_orden_de_registro_y_por_proveedor():
+    marcas = _marcas(*[SI_OK] * 5)
+    # Un NO registrado despues de todas, aunque su lectura sea anterior, pone el contador a cero.
+    marcas["9" * 64 + "|N|2026-12-01T09:00:00"] = {"valor": "NO", "resultado": "AUTO_OK", "emisor_cif": "A50004324",
+                                                   "registrado": "2026-12-10T12:00:00+01:00"}
+    # Misma hora de registro que el NO: manda la hora de lectura (este SÍ, leido despues, va detras del NO).
+    marcas["8" * 64 + "|M|2026-12-10T10:00:00"] = {"valor": "SI", "resultado": "AUTO_OK", "emisor_cif": "A50004324",
+                                                   "registrado": "2026-12-10T12:00:00+01:00"}
+    marcas |= {k.replace("|", "|B", 1): v for k, v in _marcas(NO_OK, cif="B12345678").items()}
+    marcas |= {k.replace("|", "|P", 1): v | {"emisor_cif": "PERSONA_FISICA"} for k, v in _marcas(SI_OK).items()}
+    assert o.contar_confirmaciones(marcas) == {
+        "A50004324": {"seguidos": 1, "pdf": 1, "noes": 1, "alcanza": False},
+        "B12345678": {"seguidos": 0, "pdf": 0, "noes": 1, "alcanza": False}}
+
+
+def test_resumen_con_las_confirmaciones_por_proveedor(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SÍ", "B-2": "SÍ"})
+    _otra_pasada(e, 60)
+    from openpyxl import load_workbook
+
+    filas = list(load_workbook(e.salida / "revision_ia.xlsx")["Resumen"].iter_rows(values_only=True))
+    i = next(n for n, f in enumerate(filas) if f[0] and str(f[0]).startswith("Confirmaciones de Pio por proveedor (N=5"))
+    assert filas[i + 2][:5] == ("A50004324", 2, 2, 0, "NO")
+
+
+def test_excel_ilegible_no_se_registra_ni_se_reescribe(tmp_path):
+    e = _dos_leidas(tmp_path)
+    (e.salida / "revision_ia.xlsx").write_bytes(b"no es un excel")
+    informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"] == {"estado": "NO_LEIDAS", "detalle": informe["confirmaciones"]["detalle"]}
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == b"no es un excel"
+    assert not (e.salida / o.CONFIRMACIONES).exists()
+
+
+def test_confirmaciones_guardadas_ilegibles_fallan_cerrado(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SÍ"})
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    (e.salida / o.CONFIRMACIONES).write_text(json.dumps({"x": {"valor": "QUIZA"}}), encoding="utf-8")
+    assert _otra_pasada(e, 60)["confirmaciones"]["estado"] == "NO_LEIDAS"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+
+
+def test_excel_cambiado_durante_la_pasada_no_se_reescribe(tmp_path):
+    """Pio marca mientras la pasada lee: el Excel no se pisa y sus marcas se registran en la pasada siguiente."""
+    e = _dos_leidas(tmp_path)
+    e.pdf("C-3.pdf", respuesta=respuesta_ok(factura(numero="C-3")), texto="FACTURA C-3 01/12/2026")
+    d = e.dep()
+
+    def claude_mientras_pio_marca(*a):
+        _marcar(e.salida, {"A-1": "SÍ"})
+        return respuesta_ok(factura(numero="C-3"))
+
+    d.claude = claude_mientras_pio_marca
+    e.hora = e.hora + dt.timedelta(minutes=60)
+    informe = o.pasada(e.salida, d)
+    assert informe["confirmaciones"]["excel"] == "CAMBIADO_DURANTE_LA_PASADA"
+    assert {f["Factura"]: f[o.COLUMNA_CONFIRMACION] for f in _hoja(e.salida)[1]} == {"A-1": "SÍ", "B-2": None}
+    assert not (e.salida / o.CONFIRMACIONES).exists()
+    siguiente = _otra_pasada(e, 60)["confirmaciones"]
+    assert siguiente["nuevas"] == 1 and siguiente["excel"] == "REESCRITO"
+    assert {f["Factura"] for f in _hoja(e.salida)[1]} == {"A-1", "B-2", "C-3"}
+
+
+def test_excel_de_la_041_sin_columna(tmp_path):
+    e = _dos_leidas(tmp_path)
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.title = "Facturas"
+    wb.active.append(o.COLUMNAS_FACTURAS[:-1])
+    wb.save(e.salida / "revision_ia.xlsx")
+    assert _otra_pasada(e, 60)["confirmaciones"]["estado"] == "SIN_COLUMNA"
+    cab, filas = _hoja(e.salida)
+    assert cab[-1] == o.COLUMNA_CONFIRMACION and len(filas) == 2
+
+
+def test_primera_pasada_sin_excel(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    assert o.pasada(e.salida, e.dep())["confirmaciones"]["estado"] == "SIN_EXCEL"
+
+
+def test_filas_ambiguas_se_ignoran(tmp_path):
+    e = _dos_leidas(tmp_path)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    ws = wb["Facturas"]
+    fila = [c.value for c in ws[2]]
+    ws.append(fila[:-1] + ["NO"])  # la misma factura dos veces con marcas distintas
+    ws.cell(2, len(o.COLUMNAS_FACTURAS)).value = "SÍ"
+    wb.save(e.salida / "revision_ia.xlsx")
+    informe = _otra_pasada(e, 60)["confirmaciones"]
+    assert informe["ambiguas"] == 1 and informe["nuevas"] == 0
+    assert not (e.salida / o.CONFIRMACIONES).exists()
+
+
+def test_la_relectura_no_hereda_la_marca(tmp_path, monkeypatch):
+    e, d, sha, _ = _relectura_preparada(tmp_path, monkeypatch)
+    _marcar(e.salida, {"F-1": "NO"})
+    e.hora = e.hora + dt.timedelta(hours=1)
+    informe = o.pasada(e.salida, d)
+    assert informe["confirmaciones"]["nuevas"] == 1 and informe["documentos"][0]["relectura"] is True
+    # La marca se guardo contra la lectura anterior; la fila de la lectura nueva sale sin marca y con su resultado.
+    [fila] = _hoja(e.salida)[1]
+    assert fila[o.COLUMNA_CONFIRMACION] is None and fila["Resultado"] == "AUTO_OK"
+    [guardada] = json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8")).values()
+    assert guardada["valor"] == "NO"
+    assert o.contar_confirmaciones(o.leer_confirmaciones(e.salida))["A50004324"]["noes"] == 1

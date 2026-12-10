@@ -52,7 +52,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.4.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.5.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -60,6 +60,11 @@ VERSION = "0.4.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # ``lecturas_anteriores``; si la relectura falla, el documento sigue LEIDO con su lectura anterior.
 # 0.4.1 (Pio, 2026-12-08): en la relectura, primero se escribe la lectura nueva y despues se mueve la anterior
 # (``_sustituir_lectura``): un fallo al escribir la nueva ya no deja el documento sin lectura.
+# 0.5.0 (DECISION DE PIO, 2026-12-10), EN SOMBRA: columna «CONFIRMADO POR PIO» (SÍ / NO / vacío) en el Excel. Al empezar
+# cada pasada se lee y se guarda en ``confirmaciones_pio.json`` (``registrar_confirmaciones``); una lectura marcada NO
+# sale en el Excel como REVISION con la causa ``RECHAZADA_POR_PIO``; el Resumen cuenta por proveedor las confirmaciones
+# hacia N=5: un NO pone el contador a cero y hacen falta 5 SÍ seguidos (sobre lecturas AUTO_OK) despues del ultimo NO.
+# Nada de esto da autoridad: la promocion automatica sigue sin aprobar.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -395,6 +400,14 @@ def _sha256(ruta: Path) -> str:
     return hashlib.sha256(ruta.read_bytes()).hexdigest()
 
 
+def _huella(ruta: Path) -> str | None:
+    """sha256 del fichero o None si no existe (o no se puede leer: cuenta como cambiado si antes se leia)."""
+    try:
+        return _sha256(ruta)
+    except OSError:
+        return None
+
+
 def _relativa(ruta: Path, raiz: Path) -> str:
     try:
         return str(ruta.relative_to(raiz))
@@ -437,14 +450,26 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
     salida.mkdir(parents=True, exist_ok=True)
     try:
         with bloqueo_exclusivo(salida):
+            # 0.5.0: las marcas de Pio se leen antes de releer nada (una relectura cambia el «Leído» de la fila).
+            excel = salida / "revision_ia.xlsx"
+            huella_excel = _huella(excel)
+            informe["confirmaciones"] = None if solo_seleccion else registrar_confirmaciones(salida, dep.ahora())
             _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
     except PuertaCerrada as e:
         informe |= {"puerta": str(e), "resultado": "PUERTA_CERRADA"}
         return informe
     informe["fin"] = dep.ahora().isoformat()
     if not solo_seleccion:
+        # Falla cerrado: si las marcas de Pio no se pudieron leer, o si el Excel cambio durante la pasada (Pio marcaba
+        # mientras tanto), el Excel no se reescribe: sus marcas se leen en la pasada siguiente.
+        if informe["confirmaciones"]["estado"] != "NO_LEIDAS":
+            if _huella(excel) != huella_excel:
+                informe["confirmaciones"]["excel"] = "CAMBIADO_DURANTE_LA_PASADA"
+            else:
+                informe["confirmaciones"]["excel"] = "REESCRITO"
         _escribir_json(salida / "pasadas" / f"pasada_{inicio.strftime('%Y%m%dT%H%M%S')}.json", informe)
-        escribir_excel(salida)
+        if informe["confirmaciones"].get("excel") == "REESCRITO":
+            escribir_excel(salida)
         escribir_sumas(salida)
     return informe
 
@@ -537,9 +562,165 @@ def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
 # ------------------------------------------------------------------------------------------------ Excel para Pio
 
 
+COLUMNA_CONFIRMACION = "CONFIRMADO POR PIO"
 COLUMNAS_FACTURAS = ("Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
                      "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Condiciones de pago",
-                     "Vencimiento derivado", "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores")
+                     "Vencimiento derivado", "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores",
+                     COLUMNA_CONFIRMACION)
+
+
+# ------------------------------------------------------------ 0.5.0: confirmaciones de Pio (DECISION DE PIO, 2026-12-10)
+
+CONFIRMACIONES = "confirmaciones_pio.json"
+CAUSA_RECHAZADA = "RECHAZADA_POR_PIO"
+N_CONFIRMACIONES = 5
+N_MIN_PDF = 2  # las 5 tienen que venir de al menos 2 PDF (DECISION DE PIO, 2026-11-29)
+MARCA_EXCEL = {"SI": "SÍ", "NO": "NO"}
+
+
+def _txt(x: Any) -> str:
+    return "" if x is None else str(x).strip()
+
+
+def clave_lectura(sha256: str, numero: Any, leido_at: Any) -> str:
+    """Una factura de una lectura concreta: una relectura (otro ``leido_at``) no hereda la marca de la anterior."""
+    return f"{sha256}|{_txt(numero)}|{_txt(leido_at)}"
+
+
+def normalizar_marca(valor: Any) -> str | None:
+    """SÍ / SI / sí -> SI; NO -> NO; vacío -> None. Cualquier otra cosa: ValueError."""
+    import unicodedata
+
+    t = _txt(valor)
+    if not t:
+        return None
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c)).upper()
+    if t in ("SI", "NO"):
+        return t
+    raise ValueError("MARCA_INVALIDA")
+
+
+def leer_confirmaciones(salida: Path) -> dict:
+    """Las marcas guardadas. Sin fichero: {}. Un fichero que no se entiende lanza (falla cerrado)."""
+    ruta = salida / CONFIRMACIONES
+    if not ruta.exists():
+        return {}
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not all(isinstance(c, dict) and c.get("valor") in ("SI", "NO") for c in d.values()):
+        raise ValueError("CONFIRMACIONES_INVALIDAS")
+    return d
+
+
+def _facturas_de_lecturas(salida: Path) -> dict[tuple[str, str, str], list[tuple[str, dict]]]:
+    """(SHA12, Factura, Leído) tal como salen en el Excel -> [(clave, datos de la factura)]."""
+    por_fila: dict[tuple[str, str, str], list[tuple[str, dict]]] = {}
+    for ruta in sorted((salida / "lecturas").glob("*.json")):
+        d = json.loads(ruta.read_text(encoding="utf-8"))
+        for f in d["facturas"]:
+            fila = (d["sha256"][:12], _txt(f.get("numero")), _txt(d["leido_at"]))
+            por_fila.setdefault(fila, []).append((clave_lectura(d["sha256"], f.get("numero"), d["leido_at"]), {
+                "emisor_cif": f.get("emisor_cif"), "resultado": f["validacion"]["resultado"]}))
+    return por_fila
+
+
+def _marcas_del_excel(ruta: Path) -> list[tuple[int, tuple[str, str, str], Any]] | None:
+    """[(fila, (SHA12, Factura, Leído), valor)] del Excel de Pio; None si el Excel no tiene la columna (0.4.1)."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(ruta, read_only=True, data_only=True)
+    try:
+        filas = wb["Facturas"].iter_rows(values_only=True)
+        cab = [_txt(c) for c in next(filas, ())]
+        if not {"SHA", "Factura", "Leído"} <= set(cab):
+            raise ValueError("EXCEL_SIN_CABECERA")
+        if COLUMNA_CONFIRMACION not in cab:
+            return None
+        i_sha, i_num, i_leido, i_conf = (cab.index(k) for k in ("SHA", "Factura", "Leído", COLUMNA_CONFIRMACION))
+        marcas = []
+        for n, fila in enumerate(filas, start=2):
+            fila = tuple(fila) + (None,) * (len(cab) - len(fila))
+            marcas.append((n, (_txt(fila[i_sha]), _txt(fila[i_num]), _txt(fila[i_leido])), fila[i_conf]))
+        return marcas
+    finally:
+        wb.close()
+
+
+def registrar_confirmaciones(salida: Path, ahora: dt.datetime) -> dict:
+    """Lee la columna «CONFIRMADO POR PIO» del Excel que dejo la pasada anterior y la guarda en
+    ``confirmaciones_pio.json`` (clave: sha256|numero|leido_at). Una marca nueva o cambiada guarda la hora en
+    ``registrado`` (el orden de las confirmaciones); vaciar la celda borra la marca. Se ignoran, y se informan, las
+    filas con un valor que no es SÍ/NO, las ambiguas (dos filas o dos facturas con la misma SHA, factura y hora) y las
+    que ya no tienen lectura. Si el Excel o las marcas guardadas no se pueden leer: ``NO_LEIDAS``, no se cambia nada y
+    la pasada no reescribe el Excel."""
+    excel = salida / "revision_ia.xlsx"
+    informe: dict[str, Any] = {"estado": "LEIDAS", "nuevas": 0, "cambiadas": 0, "borradas": 0, "invalidas": [],
+                               "ambiguas": 0, "sin_lectura": 0}
+    try:
+        guardadas = leer_confirmaciones(salida)
+        if not excel.exists():
+            return informe | {"estado": "SIN_EXCEL"}
+        marcas = _marcas_del_excel(excel)
+        if marcas is None:
+            return informe | {"estado": "SIN_COLUMNA"}
+        lecturas = _facturas_de_lecturas(salida)
+    except Exception as e:  # noqa: BLE001 - falla cerrado: sin marcas no se toca nada
+        return {"estado": "NO_LEIDAS", "detalle": type(e).__name__}
+    por_fila: dict[tuple[str, str, str], list[tuple[int, Any]]] = {}
+    for n, fila, valor in marcas:
+        por_fila.setdefault(fila, []).append((n, valor))
+    cambio = False
+    for fila, valores in por_fila.items():
+        try:
+            normalizados = {normalizar_marca(v) for _, v in valores}
+        except ValueError:
+            informe["invalidas"] += [n for n, v in valores if _txt(v)]
+            continue
+        destino = lecturas.get(fila, [])
+        if len(valores) > 1 and len(normalizados) > 1 or len(destino) > 1:
+            informe["ambiguas"] += 1
+            continue
+        if not destino:
+            informe["sin_lectura"] += normalizados != {None}
+            continue
+        [valor] = normalizados
+        clave, datos = destino[0]
+        previa = guardadas.get(clave)
+        if valor is None:
+            if previa is not None:
+                del guardadas[clave]
+                informe["borradas"] += 1
+                cambio = True
+        elif previa is None or previa["valor"] != valor:
+            informe["nuevas" if previa is None else "cambiadas"] += 1
+            guardadas[clave] = {"valor": valor, "registrado": ahora.isoformat(), **datos}
+            cambio = True
+    if cambio:
+        _escribir_json(salida / CONFIRMACIONES, guardadas)
+    return informe
+
+
+def contar_confirmaciones(guardadas: dict) -> dict[str, dict]:
+    """Por proveedor (CIF del emisor), en el orden en que Pio marco (``registrado``; dentro de una pasada, por
+    ``leido_at``): un NO pone el contador a cero; cada SÍ sobre una lectura AUTO_OK suma uno; un SÍ sobre una lectura en
+    REVISION ni suma ni pone a cero. ``alcanza`` = al menos N SÍ seguidos despues del ultimo NO y de al menos 2 PDF
+    (regla N = 5 de Pio del 2026-11-29). Los emisores sin CIF o persona fisica no se cuentan. EN SOMBRA: alcanzar N no da autoridad a nada."""
+    eventos: dict[str, list] = {}
+    for clave, c in guardadas.items():
+        cif = c.get("emisor_cif")
+        if cif and cif != "PERSONA_FISICA":
+            eventos.setdefault(cif, []).append((c["registrado"], clave.rsplit("|", 1)[-1], c, clave))
+    cuenta = {}
+    for cif, xs in sorted(eventos.items()):
+        racha: list[str] = []  # sha256 de cada SÍ de la racha
+        noes = 0
+        for _, _, c, clave in sorted(xs, key=lambda x: (x[0], x[1])):
+            if c["valor"] == "NO":
+                racha, noes = [], noes + 1
+            elif c.get("resultado") == "AUTO_OK":
+                racha.append(clave.split("|", 1)[0])
+        cuenta[cif] = {"seguidos": len(racha), "pdf": len(set(racha)), "noes": noes,
+                       "alcanza": len(racha) >= N_CONFIRMACIONES and len(set(racha)) >= N_MIN_PDF}
+    return cuenta
 
 
 def texto_vencimiento_derivado(d: dict | None) -> str | None:
@@ -551,24 +732,33 @@ def texto_vencimiento_derivado(d: dict | None) -> str | None:
 
 
 def filas_excel(salida: Path) -> list[tuple]:
+    """Una fila por factura leida. 0.5.0: con la marca de Pio en la ultima columna; una marcada NO sale como REVISION
+    con la causa ``RECHAZADA_POR_PIO`` (la lectura guardada no se toca)."""
+    confirmaciones = leer_confirmaciones(salida)
     filas = []
     for ruta in sorted((salida / "lecturas").glob("*.json")):
         d = json.loads(ruta.read_text(encoding="utf-8"))
         for f in d["facturas"]:
             val = f["validacion"]
-            filas.append((val["resultado"], "; ".join(val["causas"]), d["ruta"], d["sha256"][:12], f.get("numero"),
+            marca = (confirmaciones.get(clave_lectura(d["sha256"], f.get("numero"), d["leido_at"])) or {}).get("valor")
+            resultado, causas = val["resultado"], list(val["causas"])
+            if marca == "NO":
+                resultado, causas = "REVISION", causas + [CAUSA_RECHAZADA]
+            filas.append((resultado, "; ".join(causas), d["ruta"], d["sha256"][:12], f.get("numero"),
                           f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
                           f.get("destinatario_clasificacion"), f.get("tipo_documento_literal"), f.get("total_factura"),
                           f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
                           f.get("condiciones_pago"), texto_vencimiento_derivado(val.get("vencimiento_derivado")),
                           ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
-                          d["prompt"], d["validadores"]))
+                          d["prompt"], d["validadores"], MARCA_EXCEL.get(marca)))
     return sorted(filas, key=lambda x: (x[0] != "REVISION", x[2], str(x[4])))
 
 
 def escribir_excel(salida: Path) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
 
     filas = filas_excel(salida)
     indice = leer_indice(salida)
@@ -584,6 +774,10 @@ def escribir_excel(salida: Path) -> Path:
     for fila in ws.iter_rows(min_row=2):
         fila[0].fill = verde if fila[0].value == "AUTO_OK" else rojo
     ws.freeze_panes = "A2"
+    columna = get_column_letter(len(COLUMNAS_FACTURAS))
+    lista = DataValidation(type="list", formula1='"SÍ,NO"', allow_blank=True)
+    ws.add_data_validation(lista)
+    lista.add(f"{columna}2:{columna}{len(filas) + 1 if filas else 2}")
     docs = wb.create_sheet("Documentos")
     docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado"))
     for sha, e in sorted(indice.items(), key=lambda x: (x[1].get("estado") or "", x[1].get("ruta") or "")):
@@ -604,6 +798,13 @@ def escribir_excel(salida: Path) -> Path:
     resumen.append(("Causas de REVISION", "Facturas"))
     for k, n in Counter(c.strip() for f in filas if f[0] == "REVISION" for c in f[1].split(";")).most_common():
         resumen.append((k, n))
+    resumen.append(())
+    resumen.append((f"Confirmaciones de Pio por proveedor (N={N_CONFIRMACIONES}; un NO pone el contador a cero; "
+                    "EN SOMBRA, sin autoridad)",))
+    resumen.append(("CIF emisor", "SÍ seguidos tras el último NO", "PDF distintos", "NO",
+                    f"Alcanza N={N_CONFIRMACIONES} (de {N_MIN_PDF} PDF o más)"))
+    for cif, c in contar_confirmaciones(leer_confirmaciones(salida)).items():
+        resumen.append((cif, c["seguidos"], c["pdf"], c["noes"], "SÍ" if c["alcanza"] else "NO"))
     ruta = salida / "revision_ia.xlsx"
     tmp = salida / "revision_ia.xlsx.tmp"
     wb.save(tmp)
@@ -612,7 +813,8 @@ def escribir_excel(salida: Path) -> Path:
 
 
 def escribir_sumas(salida: Path) -> None:
-    ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", *sorted((salida / "lecturas").glob(
+    ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", salida / CONFIRMACIONES,
+                            *sorted((salida / "lecturas").glob(
         "*.json")), *sorted((salida / "lecturas_anteriores").glob("*.json")),
         *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
     # 0.2.0: con LF (``newline="\\n"``), para que ``sha256sum -c`` lo compruebe tal cual en Windows.
@@ -639,7 +841,8 @@ def main(argv: list[str] | None = None) -> int:
     informe = pasada(salida, max_pdf=a.max_pdf, max_paginas=a.max_paginas, timeout=a.timeout,
                      solo_seleccion=a.solo_seleccion)
     resumen = {"resultado": informe["resultado"], "puerta": informe["puerta"],
-               "estados": dict(Counter(d["estado"] for d in informe["documentos"]))}
+               "estados": dict(Counter(d["estado"] for d in informe["documentos"])),
+               "confirmaciones": (informe.get("confirmaciones") or {}).get("estado")}
     print(json.dumps(resumen, ensure_ascii=False))
     return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)
 

@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-10 (`cofares-local` 2.2.2 con autoridad en las dos rutas y en el maestro 1.7.0: un concepto de
+Actualizado: 2026-12-10 (lector IA en sombra, orquestador 0.5.0: columna «CONFIRMADO POR PIO» en el Excel; un NO va
+a `REVISION` con la causa `RECHAZADA_POR_PIO` y pone el contador a cero; N = 5 SÍ seguidos después del último NO;
+decisión de Pio); 2026-12-10 (`cofares-local` 2.2.2 con autoridad en las dos rutas y en el maestro 1.7.0: un concepto de
 cargo con importe impreso negativo se lee como `ABONO`, D2, el sentido lo da el signo impreso; contrato sin tocar;
 repetición contra la 2.2.1: solo cambia 5460017805; decisión de Pio); 2026-12-09 (Cofares con autoridad también en la ruta automática: `cofares-local` 2.2.1 en la tabla
 automática, la noche lee y concilia Alliance y Cofares, el motivo de los demás sigue `NO_ALLIANCE`, pieza 2 encendida y
@@ -281,7 +283,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - **salida, solo en `C:\ControlFarmacias\estrategia_facturas\ia\`** (staging local, decisión 3 de Pio; el CLI
         rechaza otra `--salida` y un tiempo por documento mayor de 900 s): una
         lectura saneada por documento, el índice, el informe de la pasada, `revision_ia.xlsx` para Pio (`AUTO_OK` /
-        `REVISION`, con la causa) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
+        `REVISION`, con la causa), desde la 0.5.0 `confirmaciones_pio.json` (las marcas de la columna «CONFIRMADO POR
+        PIO»; si el Excel cambia durante la pasada, no se reescribe) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
         persona física como `PERSONA_FISICA` y sin el texto de las dudas ni de las notas;
       - ninguna lectura tiene autoridad (`autoridad: false`); la promoción sigue sin aprobar;
     - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
@@ -382,7 +385,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         - con más de un vencimiento sin importe impreso, la factura no se certifica;
     - **parámetros de arranque y ejecución (DECISIÓN DE PIO, 2026-11-29, tarde; DISENO §3, §4 y §10):**
       - **N = 5:** Pio confirma las 5 primeras facturas de cada proveedor nuevo, aunque salgan AUTO_OK. Tienen que
-        venir de al menos 2 PDF. El contador vuelve a 0 si Pio corrige un campo o si cambia la plantilla;
+        venir de al menos 2 PDF. El contador vuelve a 0 si Pio corrige un campo o si cambia la plantilla.
+        **Desde el 2026-12-10 (DECISIÓN DE PIO; orquestador 0.5.0, en sombra):** Pio confirma en la columna
+        «CONFIRMADO POR PIO» del Excel (SÍ / NO / vacío); la pasada siguiente la lee y la guarda en el staging. Un NO
+        pone el contador a cero y saca esa lectura en el Excel como `REVISION` con la causa `RECHAZADA_POR_PIO`; hacen
+        falta 5 SÍ seguidos, sobre lecturas `AUTO_OK`, después del último NO (un SÍ sobre una lectura en `REVISION` ni
+        suma ni pone a cero). Alcanzar N no da autoridad a nada;
       - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
         lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y
