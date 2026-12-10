@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
+Actualizado: 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
+REVISION por 0,56; `cofares-local` 2.2.2 por el signo impreso; migración 47 preparada sin desplegar; lector IA 0.5.0
+con la columna «CONFIRMADO POR PIO»; regla de `C:\GoogleDrive`; decisiones de Pio); 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
 encendida y Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio; la primera noche con Cofares es la
 siguiente al push); 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, se llame como se llame; comparación
 READ_ONLY de vencimientos con el Excel y cruce de las 83 Alliance de Fedicom, todas en la base); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
@@ -504,6 +506,39 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Orquestador 0.4.1 (Pio, 2026-12-08, `ec2ed37`):** en la relectura se escribe primero la lectura nueva entera
   (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
   cualquiera de los dos pasos deja la anterior en su sitio.
+
+### Noche 9→10/12, cofares-local 2.2.2, migración 47 y lector IA 0.5.0 (2026-12-10)
+
+- **Noche 9→10/12, la primera con Cofares (READ_ONLY; `C:\ControlFarmacias\evidencias_noche_0912\`):** `NOCHE_OK`,
+  2 documentos reclamados (los 2 reprocesados por Pio). 5450054862 persistida y `CONCILIADA` (−0,0219).
+  5460017805 (documento 10b7f4b8) a `REVISION` sin persistir: `TOTAL_DOCUMENTAL_NO_EXPLICADO`, diferencia 0,56 >
+  tolerancia 0,03 (contrato 1.4.0, `cofares-local` 2.2.1). Cashflow de las 23:45: `SIN_CAMBIOS` (mismo Excel).
+- **Causa de los 0,56 (READ_ONLY; `C:\ControlFarmacias\estrategia_facturas\cofares_5460017805_1012\`):** la
+  rectificativa imprime «Servicio Cofares Directo» en −0,28; la 2.2.1 lo leía como `CARGO` (decisión anterior para
+  ese concepto) y el contrato, en modo NETOS, lo suma con su valor absoluto: 2 × 0,28 = 0,56. Bases (4,28 + 114,72 +
+  0,49 = 119,49), IVA 24,62, RE 0,09 y total 144,20 cuadran. Las otras 7 rectificativas de la serie 546 pasan.
+- **`cofares-local` 2.2.2 (DECISIÓN DE PIO, `f62e863`):** un concepto que la 2.2.1 lee como `CARGO` con importe
+  impreso negativo pasa a `ABONO` (D2; regla `D2_SIGNO_IMPRESO_NEGATIVO_COFARES`), sin tocar el contrato. Sustituye a
+  la 2.2.1 en el registro, las dos tablas de autoridad, los pares del normalizador y el maestro 1.7.0. Repetición
+  contra la 2.2.1 (`C:\ControlFarmacias\estrategia_facturas\cofares_222\`): 2856 PDF, 50 de Cofares, solo cambia
+  5460017805; con la 2.2.2 su total documental cuadra (119,49 / 119,49). Después del push, Pio reprocesa 10b7f4b8 y
+  la noche lo lee con la 2.2.2.
+- **Migración 47 (`3b196c8`, SIN DESPLEGAR):** R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`
+  (ver REGLAS, R14). Ensayada en PostgreSQL 17 local con la histórica; `desplegar_47.py` con 8 precondiciones, 12
+  huellas de datos y 3 postcondiciones. Medida, preflight y postcheck READ_ONLY y el plan de la ventana en
+  `C:\ControlFarmacias\evidencias_47\` (`VENTANA_47.md`): push, flags apagados, preflight, `desplegar_47` una vez
+  (Pio), postcheck, flags encendidos. Si sale `REVERTIDA`, no se repite. Pendiente de confirmar con Pio: el cambio de
+  la columna `tipo_documento` no cambia el sentido que el cashflow toma de `datos_extraidos`.
+- **Lector IA 0.5.0 (DECISIÓN DE PIO, `d6e9b49`, en sombra):** columna «CONFIRMADO POR PIO» (SÍ / NO / vacío) en
+  `revision_ia.xlsx`; la pasada siguiente la guarda en `confirmaciones_pio.json`. Un NO sale como `REVISION`
+  (`RECHAZADA_POR_PIO`) y pone el contador a cero; N = 5 SÍ seguidos sobre lecturas `AUTO_OK`, de al menos 2 PDF,
+  después del último NO. Si el Excel o las marcas no se pueden leer, o el Excel cambia durante la pasada, no se
+  reescribe. Sin autoridad.
+- **Cashflow, 2026-12-09 (READ_ONLY; `C:\ControlFarmacias\estrategia_facturas\cashflow_vencimientos_0812\0912\`,
+  `PROPUESTAS_CASHFLOW_0912.md`):** la celda de Alliance del 01/12 queda explicada al céntimo: falta 08011303
+  (9670,92) en el Excel; 587,05 y 3004,52 están duplicados el 11/10 y el 01/12; hay un fijo mensual de 4120,25 y 13
+  importes sin factura. Propuestas: (a) R14 para los 8 → migración 47; (b) que Pio dé de alta en la web los conceptos
+  de Alliance y Cofares en «RS Pago mayorista» con su CIF (sin hacer).
 
 ### Cofares: autoridad nocturna (2026-12-09)
 

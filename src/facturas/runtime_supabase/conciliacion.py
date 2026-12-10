@@ -138,7 +138,7 @@ class ResultadoBusquedaAlbaran:
     candidatos_importe: int
     candidatos_finales: int
     # 2BA: EXACTA | LETRA_FINAL | FINAL_DOCUMENTAL | INTERNO | PROVEEDOR | SIN_PATRON | NO_DISPONIBLE
-    # (y FORMATO_COFARES, solo con ``formato_cofares_habilitado``, en sombra)
+    # (y FORMATO_COFARES, solo con ``formato_cofares_habilitado``; encendida en produccion desde el 2026-12-08)
     clase_numero: str | None = None
     # 2BE (R17, estado MATCH_R17): albaran interno de la misma recepcion que completa la linea.
     # R20 (migracion 36, estado MATCH_R20): variante con letra final del mismo numero, misma recepcion.
@@ -216,7 +216,8 @@ def clasificar_numero_albaran(documental: str | None, operacional: str | None, *
     - EXACTA: mismo numero normalizado.
     - LETRA_FINAL (solo Alliance): 08+letra+5 digitos y una letra final sobre el numero documental.
     - FINAL_DOCUMENTAL: numero Farmatic de >= 8 digitos que es el final del documental.
-    - FORMATO_COFARES (solo con ``cofares``; DECISION DE PIO, 2026-12-02, en sombra): numero del PDF de 10 digitos y
+    - FORMATO_COFARES (solo con ``cofares``; DECISION DE PIO, 2026-12-02; encendida en produccion desde el
+      2026-12-08 por ``FORMATO_COFARES_HABILITADO``): numero del PDF de 10 digitos y
       numero Farmatic "1" + esos 10 digitos + 1 digito.
     - INTERNO: numeracion interna de Farmatic; puede casar por PUC con numero distinto.
     - PROVEEDOR (solo Alliance): cualquier otro numero (formato Alliance distinto, SAFA de
@@ -348,7 +349,7 @@ def _seleccionar(
                           numeros_otras_facturas=numeros_otras_facturas)
         ]
         # Decision Pio (2BA): el numero exacto se impone a la letra final y al final del documental (y al formato
-        # de Cofares, en sombra).
+        # de Cofares).
         if any(clases[row.id_contador] == "EXACTA" for row in by_date):
             by_date = [row for row in by_date if clases[row.id_contador] not in _COINCIDENCIAS_NO_EXACTAS]
         if aplicar_r15b:
@@ -448,8 +449,9 @@ def buscar_candidato_albaran(
     documental de otra factura (``numeros_otras_facturas``, normalizados). R15b/R15c y las
     decisiones de Pio sobre la letra final y el final del documental: ``clasificar_numero_albaran``.
     Si la linea solo encuentra un albaran ocupado: ``ALBARAN_YA_CONCILIADO``; si solo un
-    numero de proveedor distinto: ``NUMERO_PROVEEDOR_DISTINTO``. ``formato_cofares_habilitado`` (en sombra, apagado
-    por defecto) activa la clase ``FORMATO_COFARES``, solo para Cofares.
+    numero de proveedor distinto: ``NUMERO_PROVEEDOR_DISTINTO``. ``formato_cofares_habilitado`` (apagado por defecto
+    en esta funcion pura; ``repositorios`` lo enciende en produccion desde el 2026-12-08) activa la clase
+    ``FORMATO_COFARES``, solo para Cofares.
     """
     tolerancia_decimal = dinero(tolerancia)
     if tolerancia_decimal < 0 or ventana_dias < 0 or ventana_sin_numero_dias < 0:
@@ -501,7 +503,8 @@ def buscar_albaranes_factura(
     Despues, R17 (2BE) para las lineas que quedan ``SIN_COINCIDENCIA``: ``_parejas_r17``; R20 (migracion 36,
     solo con ``r20_habilitada``, que el repositorio activa si detecta la 36 en la BD): ``_parejas_r20``; y R21
     (migracion 39, solo con ``r21_habilitada``): ``_combinaciones_r21``. ``formato_cofares_habilitado``: regla de
-    formato de Cofares (DECISION DE PIO, 2026-12-02), en sombra y apagada por defecto; R17, R20 y R21 no la usan.
+    formato de Cofares (DECISION DE PIO, 2026-12-02), apagada por defecto en esta funcion pura y encendida en
+    produccion desde el 2026-12-08 (``FORMATO_COFARES_HABILITADO``); R17, R20 y R21 no la usan.
     """
     docs = tuple(documentales)
     rows = tuple(candidatos)

@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-10 (lector IA en sombra, orquestador 0.5.0: columna «CONFIRMADO POR PIO» en el Excel; un NO va
+Actualizado: 2026-12-10 (regla de `C:\GoogleDrive`: nada se borra, mueve ni sobrescribe sin el OK de Pio por
+fichero; migración 47 preparada sin desplegar, R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`;
+referencias a `cofares-local` 2.2.2 al día; decisiones de Pio); 2026-12-10 (lector IA en sombra, orquestador 0.5.0: columna «CONFIRMADO POR PIO» en el Excel; un NO va
 a `REVISION` con la causa `RECHAZADA_POR_PIO` y pone el contador a cero; N = 5 SÍ seguidos después del último NO;
 decisión de Pio); 2026-12-10 (`cofares-local` 2.2.2 con autoridad en las dos rutas y en el maestro 1.7.0: un concepto de
 cargo con importe impreso negativo se lee como `ABONO`, D2, el sentido lo da el signo impreso; contrato sin tocar;
@@ -42,6 +44,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   `EXECUTE` con efectos laterales ni escrituras directas o indirectas.
 - Supabase productivo, flags, workers, Task Scheduler y documentos reales requieren
   preflight, alcance explícito y confirmación de Pio.
+- **`C:\GoogleDrive` (DECISIÓN DE PIO, 2026-12-09):** no se borra, mueve ni sobrescribe ningún fichero de
+  `C:\GoogleDrive` sin el OK expreso de Pio **para ese fichero concreto** (nombrando fichero, carpeta y sha), ni
+  siquiera una copia idéntica; un «bórralo» genérico de otra tarea no vale. Copiar o reponer un fichero en Drive
+  también se confirma antes. Motivo: el 2026-12-08 se borró por error el PDF de 5460017338 en lugar de una copia, y
+  `Remove-Item` no pasa por la papelera de Windows.
 - **Contraseñas de roles de base de datos (DECISIÓN DE PIO, 2026-11-12, TRAB-D):** se fijan **siempre** con SCRAM
   (`set password_encryption = 'scram-sha-256'` en la misma sesión, antes del `alter role … password`); el pooler
   de Supabase rechaza otro formato. Las fija Pio, fuera del repositorio; nunca en el repositorio, en argumentos,
@@ -159,7 +166,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   (`alliance-local` con puente multifactura certificado), mediante un compositor
   automático que reutiliza esa misma autoridad; cualquier otro proveedor, layout o
   versión falla cerrado (R2). **Desde el 2026-12-09 (DECISIÓN DE PIO, N1), también
-  Cofares** (`cofares-local` 2.2.1; ver «Arranque de Cofares», D-B). **IMPLEMENTADA SOLO EN LOCAL** (Hito AUTO-A,
+  Cofares** (`cofares-local` 2.2.1; desde el 2026-12-10, la 2.2.2; ver «Arranque de Cofares», D-B). **IMPLEMENTADA SOLO EN LOCAL** (Hito AUTO-A,
   2026-11-12, `CONFIRMADO POR TEST` en PostgreSQL 17 local:
   `runtime_supabase/compositor_automatico.py`, autoridad `alliance-local` 1.3.0, y
   el orquestador `runtime_supabase/noche_automatica.py`). **Versión certificada
@@ -291,7 +298,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       contrato: si el lector reconoce el formato con puntuación única, el CIF sale del maestro (DECISIÓN DE PIO,
       2026-11-29). **IMPLEMENTADO EL 2026-11-30, SIN AUTORIDAD y sin enchufar a ninguna ruta de persistencia**
       (`runtime_supabase/normalizador_generico.py`, `generico-local-1`; orden de Pio del 2026-11-30):
-      - lista cerrada de pares: `cofares-local` 2.2.0 y 2.2.1, `hefame-local` 1.3.0, `suavinex-local` 1.1.0 y
+      - lista cerrada de pares: `cofares-local` 2.2.0, 2.2.1 y 2.2.2 (desde el 2026-12-10), `hefame-local` 1.3.0, `suavinex-local` 1.1.0 y
         1.2.0 y `fedefarma-local` 1.3.1 y 1.3.2; cualquier otro, `NORMALIZADOR_GENERICO_NO_CERTIFICADO`.
         **`fedefarma-local` 1.3.2 (DECISIÓN DE PIO, 2026-11-30), en sombra, fuera del registro (sigue la 1.3.1) y sin
         autoridad:** la dirección del destinatario se toma solo de la primera página que la tiene (en las facturas de
@@ -594,8 +601,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     decisiones de Pio, D1, el tipo por el signo del total (desde la 0.3.0);
   - hasta que cada uno se certifique y Pio le dé autoridad, sigue vigente todo lo anterior: ningún lector distinto
     de `alliance-local` 1.3.5 (desde el 2026-12-07; antes, la 1.3.4 desde el 2026-12-02, la 1.3.3 desde el 2026-11-30 y
-    la 1.3.2) y de `cofares-local` 2.2.1 (ruta manual desde el 2026-12-08 y automática desde el 2026-12-09) tiene
-    autoridad.
+    la 1.3.2) y de `cofares-local` 2.2.2 (desde el 2026-12-10; antes, la 2.2.1: ruta manual desde el 2026-12-08 y
+    automática desde el 2026-12-09) tiene autoridad.
 - Shadow conserva siempre la salida oficial; `adaptadores_productivos()` es un alias
   de compatibilidad y su nombre no concede autoridad.
 - Solo Guimerà declara backend con OCR local. El resto usa PDFium nativo salvo que
@@ -778,6 +785,13 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     exactamente una fecha de vencimiento y el TOTAL FACTURA legible en esa hoja, el
     importe del vencimiento es ese total. Si hay más de una fecha o el total no es
     legible, queda sin importe e incidencia.
+    **Migración 47 (DECISIÓN DE PIO, 2026-12-09; preparada el 2026-12-10, `3b196c8`):** R14 aplicada en producción
+    a los 8 vencimientos únicos sin importe ya persistidos (7 de Alliance: 08007969, 08007970, 08007972, 08007973,
+    08009277, 08009278 y 08009279; y la Cofares 5460017198): importe = total de la factura, con su procedencia R14
+    (`origen_autoridad` `MIGRACION_47_DECISION_PIO`) y `origen_importe` `DERIVADO:R14`; y 5460017198 pasa de `OTRO` a
+    `FACTURA` en la columna `tipo_documento` (`datos_extraidos` no se toca). Lista cerrada por id, número, sha, fecha y
+    literal del vencimiento; con cualquier diferencia, no se aplica nada. Historial por fila. El rollback solo deshace
+    lo que sigue igual; volver a aplicarla tras un rollback exige una migración nueva.
   - **D11 emparejamiento:** sin número de albarán exacto solo se admite casar por
     PUC (tolerancia de importe actual y candidato único). Casar por PVP sin número
     exacto queda prohibido.
@@ -1061,7 +1075,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     (`DEFECTO_DOCUMENTO`);
   - **D-B:** Cofares entra primero solo a mano (2BJ y 2BP, con el OK de Pio y su revisión); la noche, cuando las
     primeras salgan bien. **Hecho (2026-12-09, DECISIÓN DE PIO, N1):** tras las 21 conciliadas a mano el 2026-12-08,
-    la noche lee y concilia Cofares como Alliance (`AUTORIDAD_COMPOSITOR_AUTOMATICO` con `cofares-local` 2.2.1;
+    la noche lee y concilia Cofares como Alliance (`AUTORIDAD_COMPOSITOR_AUTOMATICO` con `cofares-local` 2.2.1, la
+    2.2.2 desde el 2026-12-10;
     `noche_automatica.concilia_de_noche`: Alliance o Cofares). El contrato de Cofares sigue siempre `BLOQUEANTE`
     (D-A) también de noche: un Cofares que no cumple va a `REVISION` sin parar la noche. Los demás proveedores
     siguen anotándose con el motivo `NO_ALLIANCE` (N2, compatibilidad de los informes);
