@@ -22,7 +22,7 @@ from src.facturas.runtime_supabase.worker_conciliacion import WorkerConciliacion
 from src.facturas.runtime_supabase.worker_normalizacion import WorkerNormalizacion, resolver_lector
 
 ALLIANCE = {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
-COFARES = {"adaptador": "cofares-local", "version_adaptador": "2.2.1"}
+COFARES = {"adaptador": "cofares-local", "version_adaptador": "2.2.2"}
 
 
 # --------------------------------------------------------------------------- pieza 1
@@ -38,13 +38,14 @@ def test_hoy_alliance_y_cofares_en_las_dos_rutas():
         cm.lector_autorizado_manual()
     assert ProveedorLocal.COFARES in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
     assert ProveedorLocal.COFARES in cm.AUTORIDAD_COMPOSITOR_MANUAL
-    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is True
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.0") is False
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is False  # sustituida por la 2.2.2 (2026-12-10)
 
 
 def test_con_dos_proveedores_los_compositores_devuelven_los_dos(monkeypatch):
     monkeypatch.setattr(ca, "AUTORIDAD_COMPOSITOR_AUTOMATICO", MappingProxyType({
-        ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"), ProveedorLocal.COFARES: ("cofares-local", "2.2.1")}))
+        ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"), ProveedorLocal.COFARES: ("cofares-local", "2.2.2")}))
     assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         ca.lector_autorizado_automatico()
@@ -64,9 +65,9 @@ def test_con_dos_proveedores_los_compositores_devuelven_los_dos(monkeypatch):
     ({"alliance-local": ALLIANCE, "cofares-local": COFARES}, "cofares-local", COFARES),
     ({"alliance-local": ALLIANCE, "cofares-local": COFARES}, "alliance-local", ALLIANCE),
     ({"alliance-local": ALLIANCE, "cofares-local": COFARES}, "hefame-local",
-     {"adaptador": None, "version_adaptador": None, "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.1"]}),
+     {"adaptador": None, "version_adaptador": None, "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2"]}),
     ({"alliance-local": ALLIANCE, "cofares-local": COFARES}, None,
-     {"adaptador": None, "version_adaptador": None, "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.1"]}),
+     {"adaptador": None, "version_adaptador": None, "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2"]}),
 ])
 def test_resolver_lector(lectores, layout, esperado):
     assert resolver_lector(lectores, layout) == esperado
@@ -90,7 +91,7 @@ def test_el_worker_guarda_el_lector_del_layout_que_leyo():
     dos = _worker(lectores_autorizados={"alliance-local": ALLIANCE, "cofares-local": COFARES})
     assert dos._lector(_resultado(None, "cofares-local")) == {**COFARES, "layout": "cofares-local"}
     assert dos._lector(_resultado()) == {"adaptador": None, "version_adaptador": None, "layout": None,
-                                         "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.1"]}
+                                         "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2"]}
     # Con un solo lector, igual que con ``lector_autorizado`` (migracion 37).
     uno = _worker(lectores_autorizados={"alliance-local": ALLIANCE})
     antiguo = _worker(lector_autorizado=ALLIANCE)

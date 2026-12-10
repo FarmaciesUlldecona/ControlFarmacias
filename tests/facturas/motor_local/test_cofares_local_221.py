@@ -25,15 +25,12 @@ PDF_PIO = ("19ab09c9c0d6 24726f09fb7c 25d4f9debad3 29ad0ba1a2ba 4243688f2939 457
 SOLO_EVIDENCIA_DE_FILA = {"bbox_fila", "contexto", "fila_literal"}
 
 
-def test_sustituye_a_la_220_en_el_registro_sin_autoridad():
-    """Desde el 2026-12-02 (DECISION DE PIO): la 2.2.1 en el registro en lugar de la 2.2.0, nunca las dos."""
+def test_sustituye_a_la_220_y_la_222_la_sustituye_a_ella():
+    """Desde el 2026-12-02 (DECISION DE PIO) la 2.2.1 sustituyo a la 2.2.0; desde el 2026-12-10 la 2.2.2 la sustituye a
+    ella (test_cofares_local_222.py). Ninguna de las dos anteriores queda en el registro."""
     assert (AdaptadorCofares221.id, AdaptadorCofares221.version) == ("cofares-local", "2.2.1")
     assert issubclass(AdaptadorCofares221, AdaptadorCofares)
-    assert [e.clase for e in registro.REGISTRO_ADAPTADORES_LOCALES if e.adapter_id == "cofares-local"] == [
-        AdaptadorCofares221]
-    assert all(e.clase is not AdaptadorCofares for e in registro.REGISTRO_ADAPTADORES_LOCALES)
-    from src.facturas.certificacion.maestro_emisores import MAESTRO_EMISORES
-    assert (MAESTRO_EMISORES["A80904576"].lector, MAESTRO_EMISORES["A80904576"].version) == ("cofares-local", "2.2.1")
+    assert all(e.clase not in (AdaptadorCofares, AdaptadorCofares221) for e in registro.REGISTRO_ADAPTADORES_LOCALES)
     assert all(not a.habilitada for a in AUTORIDADES_EXTRACTORES_LOCALES.values())
     assert ("cofares-local", "2.2.1") in ng.PARES_CERTIFICADOS
 

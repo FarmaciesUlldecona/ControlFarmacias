@@ -44,9 +44,9 @@ CAMPOS_REQUERIDOS_MANUAL = frozenset({CAMPO_LAYOUT, CAMPO_DOCUMENTO})
 # Autoridad productiva exclusiva del compositor manual, distinta del registro
 # global AUTORIDADES_EXTRACTORES_LOCALES (que permanece todo False). Cada entrada
 # exige un puente multifactura certificado para su layout.
-# Cofares (DECISION DE PIO, 2026-12-08: D-B, primero solo la ruta manual): ``cofares-local`` 2.2.1 (la unica del
-# registro) con autoridad SOLO en este compositor, con su contrato siempre BLOQUEANTE (D-A,
-# ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). La ruta automatica sigue solo con Alliance
+# Cofares (DECISION DE PIO, 2026-12-08: D-B, primero solo la ruta manual): ``cofares-local`` (la version del registro:
+# 2.2.2 desde el 2026-12-10, antes 2.2.1) con autoridad en este compositor, con su contrato siempre BLOQUEANTE (D-A,
+# ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). Desde el 2026-12-09 tambien en la ruta automatica
 # (``compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO``).
 AUTORIDAD_COMPOSITOR_MANUAL: Mapping[ProveedorLocal, str] = MappingProxyType({
     ProveedorLocal.ALLIANCE: "alliance-local",

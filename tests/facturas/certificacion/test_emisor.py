@@ -32,7 +32,7 @@ def test_solo_el_lector_con_autoridad_esta_certificado():
     certificados = {(x.lector, x.version) for x in MAESTRO_EMISORES.values() if x.estado == CERTIFICADO}
     # Cofares certificado desde el 2026-12-09 (DECISION DE PIO, autoridad nocturna).
     assert certificados == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {
-        ("alliance-local", "1.3.5"), ("cofares-local", "2.2.1")}
+        ("alliance-local", "1.3.5"), ("cofares-local", "2.2.2")}
 
 
 def test_hefame_y_suavinex_en_sombra_con_su_version():

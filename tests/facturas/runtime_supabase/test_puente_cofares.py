@@ -106,15 +106,16 @@ def test_cofares_con_autoridad_en_las_dos_rutas():
     assert cm.LAYOUTS_CON_PUENTE_CERTIFICADO == frozenset({"alliance-local", "cofares-local"})
     assert cm.autoridad_manual_habilitada("cofares-local") is True
     assert cm.lectores_autorizados_manual()["cofares-local"] == {"adaptador": "cofares-local",
-                                                                  "version_adaptador": "2.2.1"}
+                                                                  "version_adaptador": "2.2.2"}
     for otro in ("hefame-local", "suavinex-local", "fedefarma-local", None):
         assert cm.autoridad_manual_habilitada(otro) is False
     from src.facturas.runtime_supabase import compositor_automatico as ca
     # Ruta automatica desde el 2026-12-09 (DECISION DE PIO, N1).
     assert dict(ca.AUTORIDAD_COMPOSITOR_AUTOMATICO) == {ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
-                                                         ProveedorLocal.COFARES: ("cofares-local", "2.2.1")}
-    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is True
+                                                         ProveedorLocal.COFARES: ("cofares-local", "2.2.2")}
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.0") is False
+    assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is False  # sustituida por la 2.2.2 (2026-12-10)
 
 
 # ----------------------------------------------------------------- banco de Cofares por la ruta del extractor

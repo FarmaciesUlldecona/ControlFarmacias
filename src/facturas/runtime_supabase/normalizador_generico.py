@@ -59,6 +59,7 @@ NORMALIZADOR_GENERICO_NO_CERTIFICADO = "NORMALIZADOR_GENERICO_NO_CERTIFICADO"
 PARES_CERTIFICADOS = frozenset({
     ("cofares-local", "2.2.0"),
     ("cofares-local", "2.2.1"),  # fila de la evidencia de los movimientos (Pio, 2026-11-30); fuera del registro
+    ("cofares-local", "2.2.2"),  # cargo impreso en negativo = ABONO, D2 (Pio, 2026-12-10); en el registro
     ("hefame-local", "1.3.0"),
     ("suavinex-local", "1.1.0"),
     ("suavinex-local", "1.2.0"),  # destinatario con evidencia (Pio, 2026-11-30); en sombra, fuera del registro

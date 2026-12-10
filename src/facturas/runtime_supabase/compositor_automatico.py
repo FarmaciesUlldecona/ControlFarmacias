@@ -1,7 +1,7 @@
 """Compositor productivo de la ruta AUTOMATICA (Hito AUTO-A, decision D1 de Pio, 2026-11-12).
 
-Autoridad de extraccion SOLO para Alliance y Cofares, y SOLO en su version certificada: Cofares ``cofares-local`` 2.2.1
-desde el 2026-12-09 (DECISION DE PIO); Alliance (``alliance-local`` 1.3.5 desde el
+Autoridad de extraccion SOLO para Alliance y Cofares, y SOLO en su version certificada: Cofares ``cofares-local`` 2.2.2
+desde el 2026-12-10 (antes 2.2.1 desde el 2026-12-09; DECISIONES DE PIO); Alliance (``alliance-local`` 1.3.5 desde el
 2026-12-07, DECISION DE PIO del 2026-12-04: DIRECTO en ABONOS = abono sin albaran, banco de 183 con 183 en el contrato y
 183 en literalidad, solo cambia 08014334; antes 1.3.4 desde el 2026-12-02, DECISION DE PIO: tipos de pedido no certificados de la 1.3.3, banco de 179 con 179 en el contrato y 179 en
 literalidad el 2026-11-30, y de 183 con 182 en el contrato y 183 en literalidad el 2026-12-02; antes 1.3.3 desde el 2026-11-30, DECISION DE PIO: PACTO COMERCIAL y RAPPEL MENSUAL del resumen fiscal,
@@ -45,10 +45,11 @@ from .worker_normalizacion import WorkerNormalizacion
 # 1.3.3 desde el 2026-11-30, que sustituye a la 1.3.2 en el registro; 1.3.4 desde el 2026-12-02, que sustituye a la 1.3.3;
 # 1.3.5 desde el 2026-12-07, que sustituye a la 1.3.4).
 # Cofares nocturno (DECISION DE PIO del 2026-12-09, N1): ``cofares-local`` 2.2.1 tambien en la ruta automatica, con su
-# contrato siempre BLOQUEANTE (D-A, ``contrato.LECTORES_CONTRATO_BLOQUEANTE``).
+# contrato siempre BLOQUEANTE (D-A, ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). 2.2.2 desde el 2026-12-10 (DECISION DE
+# PIO: un concepto de cargo impreso en negativo es ABONO, D2), que sustituye a la 2.2.1.
 AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = MappingProxyType({
     ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
-    ProveedorLocal.COFARES: ("cofares-local", "2.2.1"),
+    ProveedorLocal.COFARES: ("cofares-local", "2.2.2"),
 })
 
 

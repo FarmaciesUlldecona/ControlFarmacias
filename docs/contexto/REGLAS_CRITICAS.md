@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-09 (Cofares con autoridad también en la ruta automática: `cofares-local` 2.2.1 en la tabla
+Actualizado: 2026-12-10 (`cofares-local` 2.2.2 con autoridad en las dos rutas y en el maestro 1.7.0: un concepto de
+cargo con importe impreso negativo se lee como `ABONO`, D2, el sentido lo da el signo impreso; contrato sin tocar;
+repetición contra la 2.2.1: solo cambia 5460017805; decisión de Pio); 2026-12-09 (Cofares con autoridad también en la ruta automática: `cofares-local` 2.2.1 en la tabla
 automática, la noche lee y concilia Alliance y Cofares, el motivo de los demás sigue `NO_ALLIANCE`, pieza 2 encendida y
 Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio); 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, .xlsm o .xlsx, se llame como se llame, con
 las hojas PÍO, RITA y SL; con 0 o con 2 o más, ERROR con aviso; decisión de Pio); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP con el OK de Pio, 21
@@ -1029,7 +1031,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   del registro), con su contrato siempre `BLOQUEANTE` (D-A) y `FORMATO_COFARES` encendida en el mismo commit.
   **Desde el 2026-12-09 (DECISIÓN DE PIO, N1), también en la ruta automática** (`AUTORIDAD_COMPOSITOR_AUTOMATICO`
   con `cofares-local` 2.2.1): la noche lee y concilia Cofares, y el maestro de emisores lo tiene `CERTIFICADO`
-  (1.6.0).
+  (1.6.0). **Desde el 2026-12-10 (DECISIÓN DE PIO), `cofares-local` 2.2.2 sustituye a la 2.2.1** en el registro, en
+  las dos tablas de autoridad, en los pares certificados del normalizador y en el maestro (1.7.0): un concepto de
+  cargo cuyo importe impreso es negativo se lee como `ABONO` (D2: el sentido lo da el signo impreso; regla
+  `D2_SIGNO_IMPRESO_NEGATIVO_COFARES`). El contrato no se toca. Motivo: 5460017805 imprime «Servicio Cofares
+  Directo» en −0,28 y la 2.2.1 lo forzaba a `CARGO`, con lo que el total documental se desviaba 0,56. La repetición
+  contra la 2.2.1 sobre el corpus local solo cambia 5460017805.
 - **`DERIVADO:IVA`, opción (i) de Cofares (DECISIÓN DE PIO, 2026-12-03), en sombra y sin autoridad:** el importe
   de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna impresa), con procedencia
   `DERIVADO:IVA`. Si la suma de los derivados no cuadra con los totales impresos, falla cerrado. Solo se deriva si,

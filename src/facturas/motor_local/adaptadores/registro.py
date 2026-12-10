@@ -6,7 +6,7 @@ from typing import TypeAlias
 from ..catalogo import BackendLocalRequerido, ProveedorLocal
 from .alliance_135 import AdaptadorAlliance135
 from .base import AdaptadorBase
-from .cofares_221 import AdaptadorCofares221
+from .cofares_222 import AdaptadorCofares222
 from .fedefarma import AdaptadorFedefarma
 from .gold_pequenos import (
     AdaptadorEcoceutics,
@@ -50,10 +50,11 @@ class EntradaAdaptadorLocal:
 
 
 REGISTRO_ADAPTADORES_LOCALES: tuple[EntradaAdaptadorLocal, ...] = (
-    # cofares-local 2.2.1 SUSTITUYE a la 2.2.0 (DECISION DE PIO, 2026-12-02): nunca las dos a la vez (LAYOUT_AMBIGUO).
-    # Solo cambia la fila de la evidencia de los movimientos; ningun valor. Autoridad SOLO en la ruta manual desde el
-    # 2026-12-08 (DECISION DE PIO); sin autoridad en la automatica.
-    EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares221),
+    # cofares-local 2.2.2 SUSTITUYE a la 2.2.1 (DECISION DE PIO, 2026-12-10; antes, la 2.2.1 a la 2.2.0 el 2026-12-02):
+    # nunca dos a la vez (LAYOUT_AMBIGUO). Solo cambia el sentido de un concepto de cargo impreso en negativo (ABONO,
+    # D2); repeticion contra la 2.2.1: solo 5460017805. Autoridad en la ruta manual (2026-12-08) y en la automatica
+    # (2026-12-09), con contrato BLOQUEANTE.
+    EntradaAdaptadorLocal(ProveedorLocal.COFARES, AdaptadorCofares222),
     EntradaAdaptadorLocal(ProveedorLocal.HEFAME, AdaptadorHefame),
     EntradaAdaptadorLocal(ProveedorLocal.HPLUS_CONSUMO, AdaptadorHplusConsumo),
     EntradaAdaptadorLocal(ProveedorLocal.FEDEFARMA, AdaptadorFedefarma),

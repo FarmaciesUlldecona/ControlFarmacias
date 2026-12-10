@@ -3,7 +3,7 @@
 Asocia cada CIF de proveedor a su lector local, la version y su estado:
 
 - ``CERTIFICADO``: el lector tiene autoridad en la ruta automatica (hoy ``alliance-local`` 1.3.5, desde el 2026-12-07, y
-  ``cofares-local`` 2.2.1, desde el 2026-12-09);
+  ``cofares-local`` 2.2.2, desde el 2026-12-10; antes 2.2.1, desde el 2026-12-09);
 - ``SOMBRA``: el lector existe y esta registrado en sombra, sin autoridad;
 - ``SIN_LECTOR``: proveedor conocido (inventario del 2026-11-27) sin lector.
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-VERSION = "1.6.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02); 1.4.0: alliance-local 1.3.4 certificado (Pio, 2026-12-02); 1.5.0: alliance-local 1.3.5 certificado (Pio, 2026-12-07); 1.6.0: cofares-local 2.2.1 certificado (Pio, 2026-12-09)
+VERSION = "1.7.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02); 1.4.0: alliance-local 1.3.4 certificado (Pio, 2026-12-02); 1.5.0: alliance-local 1.3.5 certificado (Pio, 2026-12-07); 1.6.0: cofares-local 2.2.1 certificado (Pio, 2026-12-09); 1.7.0: cofares-local 2.2.2 certificado (Pio, 2026-12-10)
 
 CERTIFICADO = "CERTIFICADO"
 SOMBRA = "SOMBRA"
@@ -44,7 +44,8 @@ MAESTRO_EMISORES = MappingProxyType(dict([
     # 2026-11-29): junto a "HDAD.FMCTCA.MEDIT.,S.C.L." y junto a "COFARES CATALUNA Y ARAGON" (marca difale); el de
     # Cofares solo esta en la imagen, no en la capa de texto.
     _e("F30004444", "HEFAME", "hefame-local", "1.3.0", SOMBRA),
-    _e("A80904576", "COFARES", "cofares-local", "2.2.1", CERTIFICADO),  # 2.2.1 (Pio, 2026-12-02); certificado (Pio, 2026-12-09)
+    # 2.2.1 (Pio, 2026-12-02), certificado (Pio, 2026-12-09); 2.2.2 la sustituye, certificada (Pio, 2026-12-10).
+    _e("A80904576", "COFARES", "cofares-local", "2.2.2", CERTIFICADO),
     _e("B03074093", "SUAVINEX", "suavinex-local", "1.2.0", SOMBRA),
     _e("F08173395", "FEDEFARMA", "fedefarma-local", None, SOMBRA),
     _e("B30462451", "HPLUS CONSUMO", "hplus-consumo-local", None, SOMBRA),

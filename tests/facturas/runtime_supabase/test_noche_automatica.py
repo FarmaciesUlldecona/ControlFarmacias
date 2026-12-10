@@ -295,7 +295,7 @@ def test_numeros_de_un_cambio_r18():
 
 def test_autoridad_automatica_alliance_y_cofares_certificadas():
     # Cofares desde el 2026-12-09 (DECISION DE PIO, N1).
-    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.1")}
+    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.2")}
     assert autoridad_automatica_habilitada("alliance-local", "1.3.5") is True
     # Pio, 2026-12-07: la 1.3.5 sustituye a la 1.3.4, que deja de estar certificada para la ruta automatica.
     assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is False
