@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-10 (regla de `C:\GoogleDrive`: nada se borra, mueve ni sobrescribe sin el OK de Pio por
+Actualizado: 2026-12-10 (47-D: migración 47 desplegada en producción con confirmación explícita de Pio, APLICADA y
+postcheck por fila OK; 5460017198 se queda así, decisión de Pio); 2026-12-10 (regla de `C:\GoogleDrive`: nada se borra, mueve ni sobrescribe sin el OK de Pio por
 fichero; migración 47 preparada sin desplegar, R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`;
 referencias a `cofares-local` 2.2.2 al día; decisiones de Pio); 2026-12-10 (lector IA en sombra, orquestador 0.5.0: columna «CONFIRMADO POR PIO» en el Excel; un NO va
 a `REVISION` con la causa `RECHAZADA_POR_PIO` y pone el contador a cero; N = 5 SÍ seguidos después del último NO;
@@ -785,13 +786,16 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     exactamente una fecha de vencimiento y el TOTAL FACTURA legible en esa hoja, el
     importe del vencimiento es ese total. Si hay más de una fecha o el total no es
     legible, queda sin importe e incidencia.
-    **Migración 47 (DECISIÓN DE PIO, 2026-12-09; preparada el 2026-12-10, `3b196c8`):** R14 aplicada en producción
+    **Migración 47 (DECISIÓN DE PIO, 2026-12-09; `3b196c8`, desplegada en producción el 2026-12-10, APLICADA y
+    postcheck por fila OK, con la confirmación explícita de Pio):** R14 aplicada en producción
     a los 8 vencimientos únicos sin importe ya persistidos (7 de Alliance: 08007969, 08007970, 08007972, 08007973,
     08009277, 08009278 y 08009279; y la Cofares 5460017198): importe = total de la factura, con su procedencia R14
     (`origen_autoridad` `MIGRACION_47_DECISION_PIO`) y `origen_importe` `DERIVADO:R14`; y 5460017198 pasa de `OTRO` a
     `FACTURA` en la columna `tipo_documento` (`datos_extraidos` no se toca). Lista cerrada por id, número, sha, fecha y
     literal del vencimiento; con cualquier diferencia, no se aplica nada. Historial por fila. El rollback solo deshace
-    lo que sigue igual; volver a aplicarla tras un rollback exige una migración nueva.
+    lo que sigue igual; volver a aplicarla tras un rollback exige una migración nueva. 5460017198 queda como `FACTURA`
+    en la columna y como rectificativa en `datos_extraidos` (DECISIÓN DE PIO, 2026-12-10: su vencimiento ya pasó y no
+    afecta al cashflow).
   - **D11 emparejamiento:** sin número de albarán exacto solo se admite casar por
     PUC (tolerancia de importe actual y candidato único). Casar por PVP sin número
     exacto queda prohibido.

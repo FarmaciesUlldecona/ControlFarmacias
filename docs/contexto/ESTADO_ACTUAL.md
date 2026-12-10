@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
+Actualizado: 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
+encendidos por Pio; reprocesado de 5460017805 lanzado por Pio; ensayos de la 47 en la histórica); 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
 REVISION por 0,56; `cofares-local` 2.2.2 por el signo impreso; migración 47 preparada sin desplegar; lector IA 0.5.0
 con la columna «CONFIRMADO POR PIO»; regla de `C:\GoogleDrive`; decisiones de Pio); 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
 encendida y Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio; la primera noche con Cofares es la
@@ -523,12 +524,23 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   contra la 2.2.1 (`C:\ControlFarmacias\estrategia_facturas\cofares_222\`): 2856 PDF, 50 de Cofares, solo cambia
   5460017805; con la 2.2.2 su total documental cuadra (119,49 / 119,49). Después del push, Pio reprocesa 10b7f4b8 y
   la noche lo lee con la 2.2.2.
-- **Migración 47 (`3b196c8`, SIN DESPLEGAR):** R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`
+- **Migración 47 (`3b196c8`; desplegada el mismo día, ver 47-D):** R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`
   (ver REGLAS, R14). Ensayada en PostgreSQL 17 local con la histórica; `desplegar_47.py` con 8 precondiciones, 12
   huellas de datos y 3 postcondiciones. Medida, preflight y postcheck READ_ONLY y el plan de la ventana en
   `C:\ControlFarmacias\evidencias_47\` (`VENTANA_47.md`): push, flags apagados, preflight, `desplegar_47` una vez
-  (Pio), postcheck, flags encendidos. Si sale `REVERTIDA`, no se repite. Pendiente de confirmar con Pio: el cambio de
-  la columna `tipo_documento` no cambia el sentido que el cashflow toma de `datos_extraidos`.
+  (Pio), postcheck, flags encendidos. Si sale `REVERTIDA`, no se repite.
+- **47-D (2026-12-10, antes de las 20:00, con la confirmación explícita de Pio):** Pio subió main (`d6e9b49`, que
+  contiene `3b196c8` y `f62e863`) y apagó los flags (`f | f | f | {PIO}`); preflight READ_ONLY `PREFLIGHT_47_OK`
+  (8/8, 8 vencimientos nulos); Pio lanzó `desplegar_47` una vez: `APLICADA`, sha LF `670b025b…`, precondiciones 8/8
+  y postcondiciones OK; postcheck READ_ONLY por fila `POSTCHECK_47_OK`: los 8 con importe = total (08007969
+  12807,17; 08007970 2356,64; 08007972 464,76; 08007973 22,49; 08009277 10111,55; 08009278 3824,59; 08009279
+  141,01; 5460017198 177,74), regla R14, marca de la 47, `origen_importe` `DERIVADO:R14`, todos `CONCILIADA`;
+  historial 8 + 1. Flags encendidos por Pio y comprobados READ_ONLY (`FLAGS_OK`, `t | t | f | {PIO}`). Evidencias
+  con SHA256SUMS en `C:\ControlFarmacias\evidencias_47\`. `desplegar_47` no se vuelve a ejecutar. Ensayos de la 47
+  en la histórica. **5460017198 se queda así (DECISIÓN DE PIO):** `FACTURA` en la columna y rectificativa en
+  `datos_extraidos`; su vencimiento ya pasó y no afecta al cashflow.
+- **Reprocesado de 5460017805 (2026-12-10):** Pio lanzó `cf_solicitar_reprocesado` del documento 10b7f4b8 después
+  del push de la 2.2.2 y de cerrar la ventana; lo toma la noche 10→11 con `cofares-local` 2.2.2.
 - **Lector IA 0.5.0 (DECISIÓN DE PIO, `d6e9b49`, en sombra):** columna «CONFIRMADO POR PIO» (SÍ / NO / vacío) en
   `revision_ia.xlsx`; la pasada siguiente la guarda en `confirmaciones_pio.json`. Un NO sale como `REVISION`
   (`RECHAZADA_POR_PIO`) y pone el contador a cero; N = 5 SÍ seguidos sobre lecturas `AUTO_OK`, de al menos 2 PDF,

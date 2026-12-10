@@ -164,6 +164,14 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_46_y_segundo_intento_revierte",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_46_es_de_solo_lectura",
         "test_precondicion_falla_sin_la_factura", "test_postcondiciones_en_una_base_con_la_46"),
+    # 47-D (2026-12-10): R14 para los 8 vencimientos sin importe y 5460017198 como FACTURA, desplegada en produccion.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_47.py
+    "test_integracion_pg17_47.py": (
+        "test_rollback_47_devuelve_exactamente_el_esquema_46",
+        "test_rollback_deshace_y_es_idempotente_y_falla_cerrado_si_cambio",
+        "test_ensayo_completo_despliegue_47_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_47_es_de_solo_lectura",
+        "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_47"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del
