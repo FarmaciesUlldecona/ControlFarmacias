@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
+Actualizado: 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
 0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
 declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
@@ -577,6 +577,11 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   conciliarían: VN2605-0003301, -0004082, -0005656, -0008095, -0008902) y esperan a la regla.
 - **Corrección de la propuesta de las 12:20:** las facturas de servicio no se apartan cada noche (son `NO_APTA` y el
   selector solo toma `APTA`); se quedarían `PENDIENTE_CONCILIAR` sin que nadie las mire.
+- **Regla FACTURA DE SERVICIO (decisiones de Pio, 2026-12-11), sin conectar:** `certificacion/servicio_pio.py` 1.0.0
+  con S1–S4 de Fedefarma aprobados y S5 a `REVISION`. Sobre el banco de Fedefarma (37 facturas sin albaranes o con
+  servicio): 35 `SERVICIO`, la de S5 (CF25-016015) `REVISION` y la mixta VN2605-0003544-NVE a conciliación.
+  **Pendiente de Pio:** migración 48 (estado propio para guardar las de servicio sin conciliación ni tope) y
+  conectarlo en lugar de F2 (a).
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 

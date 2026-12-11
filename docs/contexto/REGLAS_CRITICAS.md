@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-11 (Fedefarma con autoridad nocturna: N1 la noche lee y concilia `fedefarma-local` 1.3.2, F2 (a)
+Actualizado: 2026-12-11 (regla FACTURA DE SERVICIO: clasificador puro sin conectar, Fedefarma S1–S4, S5 a
+`REVISION`; decisiones de Pio); 2026-12-11 (Fedefarma con autoridad nocturna: N1 la noche lee y concilia `fedefarma-local` 1.3.2, F2 (a)
 documentos con factura de servicio a `REVISION` con `FACTURA_SERVICIO_SIN_REGLA`, F3 tope 20, N2 sin cambios, N5 por
 tandas de Pio; maestro 1.9.0; decisiones de Pio); 2026-12-11 (validadores IA 2.5.0: la SL titular de Sant Lluc 34 por pareja con sus 4 emisores;
 decisión de Pio); 2026-12-11 (lector IA en sombra, validadores 2.4.0 y orquestador 0.7.0: prefijo «ES» del NIF solo con
@@ -1128,6 +1129,17 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   factura de servicio. **F3:** tope de apartadas 20, sin cambios. **N2:** el motivo de los proveedores sin conciliación
   nocturna sigue siendo `NO_ALLIANCE`. **N5:** los documentos de Fedefarma de la cola vuelven solo por reprocesado
   de Pio, por tandas (primero los que concilian), no la noche del commit.
+- **Regla FACTURA DE SERVICIO (DECISIONES DE PIO, 2026-12-11; propuesta en
+  `C:\ControlFarmacias\estrategia_facturas\factura_servicio_1112\`): clasificador puro SIN CONECTAR**
+  (`certificacion/servicio_pio.py` 1.0.0). Una factura es `SERVICIO` solo si no tiene albaranes y **todas** sus líneas
+  casan enteras con conceptos de la lista cerrada de su proveedor (`CONCEPTOS_SERVICIO_PIO`, por CIF del emisor, cada
+  concepto aprobado por Pio) o si el proveedor está declarado entero de servicios (`PROVEEDORES_SERVICIO_PIO`, solo
+  con OK de Pio; hoy ninguno). Con albaranes (mixta o mercancía): conciliación normal. Concepto desconocido:
+  `REVISION`. Fedefarma (F08173395): S1 soporte tecnológico Movistar, S2 cuota mensual de servicios cooperativos, S3
+  cuota de protección de datos (LOPD) y S4 intereses del capital social con su retención del 19 % (la regla de la
+  retención CF; si no cuadra, `REVISION`). **S5, abono por volumen de un laboratorio: `REVISION`.** Nunca por el
+  nombre del archivo ni la carpeta. No persiste, no concilia ni da autoridad: para guardar las de servicio sin
+  conciliación ni tope hace falta la migración 48 (pendiente de Pio); hasta entonces manda F2 (a).
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de
