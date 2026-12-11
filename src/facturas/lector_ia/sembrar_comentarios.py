@@ -9,7 +9,8 @@ no se carga y se informa. Los textos de una misma factura se anaden a su comenta
 ``[texto en CONFIRMADO POR PIO] …`` o ``[nota en CONFIRMADO POR PIO] …`` (D3), sin repetir lo que ya contiene: el
 script se puede repetir sin duplicar.
 
-Solo escribe en la carpeta de staging (fuera del repositorio), con el bloqueo del orquestador. Sin ``--aplicar``
+Solo escribe en la carpeta de staging (fuera del repositorio; ``--salida`` solo admite esa carpeta exacta, como el
+orquestador desde la 0.7.0), con el bloqueo del orquestador. Sin ``--aplicar``
 solo informa. No toca Supabase, Farmatic ni el Excel: el comentario sale en el Excel en la pasada siguiente.
 
 Uso: ``.venv\\Scripts\\python.exe -B -m src.facturas.lector_ia.sembrar_comentarios --csv <ruta> [--aplicar]``
@@ -87,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--aplicar", action="store_true", help="escribe comentarios_pio.json (sin esto solo informa)")
     a = p.parse_args(argv)
     salida = a.salida.resolve()
-    if salida != o.SALIDA_POR_DEFECTO and o.SALIDA_POR_DEFECTO not in salida.parents:
-        p.error(f"--salida tiene que estar dentro de {o.SALIDA_POR_DEFECTO}")
+    if salida != o.SALIDA_POR_DEFECTO:  # orquestador 0.7.0: la misma carpeta exacta que el orquestador
+        p.error(f"--salida tiene que ser {o.SALIDA_POR_DEFECTO}")
     with o.bloqueo_exclusivo(salida):
         informe = sembrar(salida, leer_csv(a.csv), o.ahora_madrid(), a.aplicar)
     print(json.dumps(informe, ensure_ascii=False, indent=1))

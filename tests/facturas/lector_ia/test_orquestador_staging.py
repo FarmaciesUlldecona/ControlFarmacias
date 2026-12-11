@@ -1211,3 +1211,133 @@ def test_sembrar_comentarios_casa_por_sha_factura_y_leido(tmp_path):
     _otra_pasada(e, 60)
     assert {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}["A-1"] == guardado["texto"]
     assert list(_comentarios(e.salida).values()) == [guardado]
+
+
+# ------------------------- 0.7.0: destinatario decidido por Pio y PDF retirado (DECISIONES DE PIO, 2026-12-11)
+
+
+def _sha_de(e: Escenario, numero: str) -> str:
+    [sha] = [s for s, x in o.leer_indice(e.salida).items() if x["ruta"].endswith(f"{numero}.pdf")]
+    return sha
+
+
+def _decidir(salida: Path, decisiones: dict) -> None:
+    (salida / o.DESTINATARIOS).write_text(json.dumps(
+        {sha: {"decision": d, "fecha": "2026-12-11"} for sha, d in decisiones.items()}), encoding="utf-8")
+
+
+def _val(causas: list[str]) -> dict:
+    return {"resultado": "REVISION" if causas else "AUTO_OK", "causas": causas, "procedencia": [], "derivado_tipo": [],
+            "validadores": {"VENCIMIENTOS": "OK"}, "vencimiento_derivado": None}
+
+
+VENC_OK = [{"fecha": "10/12/2026", "importe": "1,00"}]
+
+
+@pytest.mark.parametrize("decision", ["PIO", "PIO_POR_CUENTA_DE_RITA"])
+def test_decision_de_pio_quita_las_causas_del_destinatario(tmp_path, decision):
+    ruta = _lectura_a_mano(tmp_path, [
+        {"numero": "F-1", "vencimientos": VENC_OK, "destinatario_clasificacion": "OTRO",
+         "validacion": _val(["DESTINATARIO:OTRO"])},
+        {"numero": "F-2", "vencimientos": VENC_OK, "validacion": _val(["DESTINATARIO:OTRO", "TEXTO:NO_ENCONTRADO"])},
+        {"numero": "F-3", "vencimientos": [], "validacion": _val(["DESTINATARIO:CLASIFICACION_DISCREPA"])}])
+    antes = ruta.read_bytes()
+    assert [f[:2] for f in o.filas_excel(tmp_path)] == [("REVISION", "DESTINATARIO:OTRO"),
+                                                        ("REVISION", "DESTINATARIO:OTRO; TEXTO:NO_ENCONTRADO"),
+                                                        ("REVISION", "DESTINATARIO:CLASIFICACION_DISCREPA")]
+    _decidir(tmp_path, {"a" * 64: decision})
+    filas = {f[4]: f for f in o.filas_excel(tmp_path)}
+    assert filas["F-1"][:2] == ("AUTO_OK", "")
+    assert filas["F-1"][8] == f"OTRO → {decision} (Pio 2026-12-11)"
+    assert filas["F-2"][:2] == ("REVISION", "TEXTO:NO_ENCONTRADO")
+    assert filas["F-3"][:2] == ("REVISION", o.CAUSA_SIN_VENCIMIENTO)  # la comprobacion B sigue
+    assert ruta.read_bytes() == antes  # la lectura guardada no se toca
+    # La marca de Pio sobre esa fila ya cuenta como AUTO_OK hacia N=5.
+    assert o._facturas_de_lecturas(tmp_path)[("a" * 12, "F-1", "2026-12-11T10:30:00+01:00")][0][1]["resultado"] == (
+        "AUTO_OK")
+
+
+@pytest.mark.parametrize("decision", ["RITA", "APARTAR"])
+def test_rita_y_apartar_salen_del_excel_y_de_n_y_conservan_sus_marcas(tmp_path, decision):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SÍ", "B-2": "SÍ"})
+    _otra_pasada(e, 60)
+    _decidir(e.salida, {_sha_de(e, "B-2"): decision})
+    informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"]["excel"] == "REESCRITO" and informe["confirmaciones"]["borradas"] == 0
+    assert [f["Factura"] for f in _hoja(e.salida)[1]] == ["A-1"]
+    assert len(json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8"))) == 2  # las marcas se conservan
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    resumen = list(wb["Resumen"].iter_rows(values_only=True))
+    i = next(n for n, f in enumerate(resumen) if f[0] and str(f[0]).startswith("Documentos fuera de la hoja"))
+    assert resumen[i + 1][:2] == (decision, 1)
+    j = next(n for n, f in enumerate(resumen) if f[0] and str(f[0]).startswith("Confirmaciones de Pio por proveedor"))
+    assert resumen[j + 2][:3] == ("A50004324", 1, 1)  # el SÍ de la lectura apartada no cuenta
+    docs = {f[2]: f for f in wb["Documentos"].iter_rows(min_row=2, values_only=True)}
+    assert docs[_sha_de(e, "B-2")[:12]][8] == decision and docs[_sha_de(e, "A-1")[:12]][8] is None
+    assert f"*{o.DESTINATARIOS}\n" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+
+
+def test_pdf_retirado_se_marca_sale_del_excel_y_vuelve_si_reaparece(tmp_path):
+    e = _dos_leidas(tmp_path)
+    sha_b = _sha_de(e, "B-2")
+    pdf_b = next(p for p in e.pdfs if p.name == "B-2.pdf")
+    e.pdfs.remove(pdf_b)  # borrado o movido (p. ej., a RITA)
+    informe = _otra_pasada(e, 60)
+    assert informe["pdf_retirados"] == 1 and len(e.llamadas) == 2  # no se relee nada
+    assert o.leer_indice(e.salida)[sha_b][o.MARCA_RETIRADO] is True
+    assert (e.salida / "lecturas" / f"{sha_b}.json").exists()  # la lectura se conserva
+    assert [f["Factura"] for f in _hoja(e.salida)[1]] == ["A-1"]
+    assert o.fuera_del_excel(e.salida) == {sha_b: "PDF_RETIRADO"}
+    e.pdfs.append(pdf_b)
+    assert _otra_pasada(e, 60)["pdf_retirados"] == 0
+    assert o.MARCA_RETIRADO not in o.leer_indice(e.salida)[sha_b]
+    assert sorted(f["Factura"] for f in _hoja(e.salida)[1]) == ["A-1", "B-2"]
+
+
+def test_sin_pdf_presentes_no_se_marca_nada_como_retirado():
+    indice = {"a" * 64: {"estado": "LEIDO"}, "b" * 64: {"estado": "LEIDO", o.MARCA_RETIRADO: True}}
+    assert o.marcar_retirados(indice, set()) == 1  # Drive sin montar: no cambia nada
+    assert o.MARCA_RETIRADO not in indice["a" * 64]
+    assert o.marcar_retirados(indice, {"a" * 64, "b" * 64}) == 0
+    indice["c" * 64] = {"estado": "PENDIENTE"}
+    assert o.marcar_retirados(indice, {"a" * 64}) == 1  # solo las LEIDO
+
+
+@pytest.mark.parametrize("contenido", [
+    {"a" * 64: {"decision": "QUIZA", "fecha": "2026-12-11"}},
+    {"a" * 12: {"decision": "PIO", "fecha": "2026-12-11"}},
+    {"a" * 64: {"decision": "PIO"}},
+    ["a" * 64],
+])
+def test_decisiones_ilegibles_fallan_cerrado(tmp_path, contenido):
+    e = _dos_leidas(tmp_path)
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    (e.salida / o.DESTINATARIOS).write_text(json.dumps(contenido), encoding="utf-8")
+    informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"]["estado"] == "NO_LEIDAS" and informe["comentarios"]["estado"] == "NO_LEIDOS"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+
+
+def test_saneado_clasifica_con_el_prefijo_es_y_con_el_emisor(monkeypatch):
+    assert o.sanear_factura(factura(destinatario=f"ES{NIF_PIO}"))["destinatario_clasificacion"] == "PIO"
+    monkeypatch.setattr(o.v, "TITULARES_DECLARADOS_PIO",
+                        {("A50004324", o.v.huella_nif(DNI_FICTICIO)): ("POR_CUENTA_DE_RITA", "2026-12-11")})
+    g = o.sanear_factura(factura(destinatario=DNI_FICTICIO))
+    assert g["destinatario_clasificacion"] == "DECLARADO_PIO:POR_CUENTA_DE_RITA"
+    assert DNI_FICTICIO not in json.dumps(g)
+    assert o.sanear_factura(factura(destinatario=DNI_FICTICIO, emisor="F08173395"))["destinatario_clasificacion"] == (
+        "OTRO")
+
+
+@pytest.mark.parametrize("modulo", ["orquestador", "sembrar"])
+def test_salida_solo_la_carpeta_exacta(modulo, monkeypatch, tmp_path):
+    from src.facturas.lector_ia import sembrar_comentarios as s
+
+    monkeypatch.setattr(o, "pasada", lambda *a, **k: pytest.fail("no debe llegar a la pasada"))
+    monkeypatch.setattr(s, "sembrar", lambda *a, **k: pytest.fail("no debe llegar a sembrar"))
+    sub = str(o.SALIDA_POR_DEFECTO / "subcarpeta")
+    with pytest.raises(SystemExit):
+        o.main(["--salida", sub]) if modulo == "orquestador" else s.main(["--salida", sub, "--csv", str(tmp_path / "c")])

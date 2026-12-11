@@ -139,6 +139,65 @@ def test_clasificacion_y_nif_se_comparan():
     assert r["causas"] == ["DESTINATARIO:OTRO"]  # coinciden: falla cerrado por otra titular
 
 
+# ------------------------------------- 2.4.0: NIF normalizado y titulares declarados por pareja (Pio, 2026-12-11)
+
+DNI_FICTICIO = "12345678Z"
+EMISOR_FICTICIO = "B00000000"
+
+
+def test_version_240():
+    assert v.VERSION == "2.4.0"
+
+
+def test_prefijo_es_se_quita_solo_si_queda_un_nif_valido():
+    assert v.normalizar_nif(f"ES{NIF_PIO}") == v.compacto(NIF_PIO)
+    assert v.normalizar_nif(f"es-{NIF_PIO}") == v.compacto(NIF_PIO)
+    assert v.normalizar_nif(f"ES{DNI_FICTICIO}") == DNI_FICTICIO
+    assert v.normalizar_nif("ES12345678A") == "ES12345678A"  # letra de control mala: no se toca
+    assert v.normalizar_nif("ES1234") == "ES1234"
+    assert v.normalizar_nif(None) == ""
+
+
+def test_prefijo_es_con_nif_de_pio_es_pio(monkeypatch):
+    assert v.clasificar_destinatario(f"ES {NIF_PIO}") == "PIO"
+    assert v.validar_factura(lectura(destinatario_nif=f"ES{NIF_PIO}"))["validadores"]["DESTINATARIO"] == "OK"
+    # Otra farmacia de la barrera (ficticia) con prefijo: OTRA_FARMACIA, falla cerrado.
+    monkeypatch.setitem(v._NIF_FARMACIA, DNI_FICTICIO, "OTRA")
+    assert v.clasificar_destinatario(f"ES{DNI_FICTICIO}") == "OTRA_FARMACIA"
+    assert v.validar_factura(lectura(destinatario_nif=f"ES{DNI_FICTICIO}"))["causas"] == ["DESTINATARIO:OTRA_FARMACIA"]
+
+
+def test_prefijo_es_con_nif_invalido_sigue_otro():
+    assert v.clasificar_destinatario("ES12345678A") == "OTRO"
+    assert v.validar_factura(lectura(destinatario_nif="ES12345678A"))["causas"] == ["DESTINATARIO:OTRO"]
+
+
+def test_titular_declarado_solo_con_su_emisor(monkeypatch):
+    monkeypatch.setattr(v, "TITULARES_DECLARADOS_PIO",
+                        {(EMISOR_FICTICIO, v.huella_nif(DNI_FICTICIO)): ("POR_CUENTA_DE_RITA", "2026-12-11")})
+    r = v.validar_factura(lectura(emisor_cif=EMISOR_FICTICIO, destinatario_nif=f"ES {DNI_FICTICIO}"))
+    assert r["validadores"]["DESTINATARIO"] == "OK_DECLARADO_PIO" and "DESTINATARIO" not in " ".join(r["causas"])
+    assert v.clasificar_destinatario(DNI_FICTICIO, EMISOR_FICTICIO) == "DECLARADO_PIO:POR_CUENTA_DE_RITA"
+    # La misma persona con otro emisor (Neovital con el DNI impreso por error): no pasa, falla cerrado.
+    assert v.clasificar_destinatario(DNI_FICTICIO, "F08173395") == "OTRO"
+    assert v.clasificar_destinatario(DNI_FICTICIO) == "OTRO"
+    # Con la clasificacion guardada y sin NIF (banco saneado) vale la clasificacion; con NIF, se contrastan.
+    sin_nif = {**lectura(emisor_cif=EMISOR_FICTICIO, destinatario_nif=None),
+               "destinatario_clasificacion": "DECLARADO_PIO:POR_CUENTA_DE_RITA"}
+    assert v.validar_destinatario(sin_nif) == "OK_DECLARADO_PIO"
+    assert v.validar_destinatario({**sin_nif, "destinatario_nif": "87654321X", }) == "CLASIFICACION_DISCREPA"
+
+
+def test_tabla_de_titulares_declarados_bien_formada():
+    """Cerrada y sin NIF en claro: CIF de emisor valido, huella sha256 y fecha de la decision de Pio."""
+    import re
+
+    assert v.TITULARES_DECLARADOS_PIO
+    for (emisor, huella), (etiqueta, fecha) in v.TITULARES_DECLARADOS_PIO.items():
+        assert v.cif_valido(emisor) and re.fullmatch(r"[0-9a-f]{64}", huella)
+        assert re.fullmatch(r"[A-Z_]+", etiqueta) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha)
+
+
 def test_dudas_lectura_bloquean_y_notas_no():
     assert v.validar_factura(lectura(dudas_lectura=["total"]))["causas"] == ["DUDAS_LECTURA:DUDAS_LECTURA"]
     r = v.validar_factura(lectura(notas=["una nota"]))

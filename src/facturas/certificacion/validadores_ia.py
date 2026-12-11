@@ -50,6 +50,13 @@ como OK). Si no, REVISION con sus causas.
 devoluciones o abonos a favor de PIO: COBRO entre 15 y 30 dias desde la fecha de factura, aunque el total salga en
 positivo. Un cargo a PIO de ese CIF va a REVISION (``CARGO_SIN_REGLA_DE_PIO``) hasta que Pio los revise. Se quita la
 separacion por tipo de documento de la 2.2.0 (devolucion de Ecoceutics / puntos de Hygie31). Guimera sin cambios.
+
+2.4.0 (DECISIONES DE PIO, 2026-12-11; ``estrategia_facturas\\ia\\PROPUESTA_DESTINATARIO_NIF_1112.md``), DESTINATARIO:
+- el NIF se normaliza antes de comparar (``normalizar_nif``): sin espacios, guiones ni puntos, y sin el prefijo de pais
+  «ES» solo si lo que queda es un NIF o CIF valido. Motivo: «ES» + NIF de PIO salia ``OTRO`` (12 facturas);
+- ``DECLARADO_PIO:<etiqueta>``: titulares que paga PIO, en una tabla cerrada por PAREJA (CIF del emisor, huella del NIF
+  del titular), solo con el OK de Pio (``TITULARES_DECLARADOS_PIO``). El NIF del titular no esta en el codigo: solo su
+  sha256 normalizado. Cuenta como destinatario valido (``OK_DECLARADO_PIO``). Nada da autoridad.
 """
 from __future__ import annotations
 
@@ -64,7 +71,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -134,28 +141,59 @@ def nif_persona_valido(n: str) -> bool:
     return "TRWAGMYFPDXBNJZSQVHLCKE"[numero % 23] == m.group(3)
 
 
-def clasificar_destinatario(nif: Any) -> str:
-    """PIO / OTRA_FARMACIA / OTRO / AUSENTE. No devuelve ni guarda el NIF."""
-    n = compacto(nif)
+def normalizar_nif(s: Any) -> str:
+    """2.4.0: NIF sin espacios, guiones ni puntos y sin el prefijo de pais «ES» solo si lo que queda es un NIF o CIF
+    valido (un numero que empieza por «ES» por otro motivo no cambia)."""
+    n = compacto(s)
+    if n.startswith("ES") and (cif_valido(n[2:]) or nif_persona_valido(n[2:])):
+        return n[2:]
+    return n
+
+
+def huella_nif(s: Any) -> str:
+    """sha256 del NIF normalizado: lo que guarda ``TITULARES_DECLARADOS_PIO`` en lugar del NIF."""
+    import hashlib
+
+    return hashlib.sha256(normalizar_nif(s).encode("ascii")).hexdigest()
+
+
+PREFIJO_DECLARADO_PIO = "DECLARADO_PIO:"
+# 2.4.0 (DECISIONES DE PIO, 2026-12-11): titulares que paga PIO, por PAREJA (CIF del emisor, huella del NIF del
+# titular) -> (etiqueta, fecha de la decision de Pio). Cerrada: solo se amplia con el OK de Pio, pareja a pareja.
+TITULARES_DECLARADOS_PIO: dict[tuple[str, str], tuple[str, str]] = {
+    # Fenie Energia, luz de RITA pagada desde PIO (cuenta para el saldo PIO-RITA).
+    ("A85908036", "53ca1038ed59ea04f7fcbfb22be20002d4315b947cbf412a4366c9e0b44a1761"): ("POR_CUENTA_DE_RITA", "2026-12-11"),
+}
+
+
+def clasificar_destinatario(nif: Any, emisor_cif: Any = None) -> str:
+    """PIO / OTRA_FARMACIA / DECLARADO_PIO:<etiqueta> / OTRO / AUSENTE. No devuelve ni guarda el NIF."""
+    n = normalizar_nif(nif)
     if not n:
         return "AUSENTE"
     k = _NIF_FARMACIA.get(n)
-    return "PIO" if k == "PIO" else ("OTRA_FARMACIA" if k else "OTRO")
+    if k:
+        return "PIO" if k == "PIO" else "OTRA_FARMACIA"
+    declarado = TITULARES_DECLARADOS_PIO.get((normalizar_nif(emisor_cif), huella_nif(n)))
+    return f"{PREFIJO_DECLARADO_PIO}{declarado[0]}" if declarado else "OTRO"
 
 
 def validar_destinatario(f: dict) -> str:
-    """OK si el destinatario es PIO; si no, su clasificacion (falla cerrado). Acepta el banco saneado (sin NIF).
+    """OK si el destinatario es PIO; ``OK_DECLARADO_PIO`` si es un titular de la tabla de Pio; si no, su
+    clasificacion (falla cerrado). Acepta el banco saneado (sin NIF).
 
     2.1.0 (orden de Pio, 2026-11-29): si la lectura trae la clasificacion y tambien el NIF, se comparan; si no
     coinciden, ``CLASIFICACION_DISCREPA`` (REVISION)."""
     tiene_nif = bool(compacto(f.get("destinatario_nif")))
     if "destinatario_clasificacion" in f:
         c = f["destinatario_clasificacion"]
-        if tiene_nif and clasificar_destinatario(f.get("destinatario_nif")) != c:
+        if tiene_nif and clasificar_destinatario(f.get("destinatario_nif"), f.get("emisor_cif")) != c:
             return "CLASIFICACION_DISCREPA"
     else:
-        c = clasificar_destinatario(f.get("destinatario_nif"))
-    return "OK" if c == "PIO" else c
+        c = clasificar_destinatario(f.get("destinatario_nif"), f.get("emisor_cif"))
+    if c == "PIO":
+        return "OK"
+    return "OK_DECLARADO_PIO" if str(c).startswith(PREFIJO_DECLARADO_PIO) else c
 
 
 def dudas_y_notas(f: dict) -> tuple[list[str], list[str]]:

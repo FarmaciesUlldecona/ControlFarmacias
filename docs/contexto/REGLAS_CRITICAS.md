@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual: `fedefarma-local` 1.3.2 en el registro,
+Actualizado: 2026-12-11 (lector IA en sombra, validadores 2.4.0 y orquestador 0.7.0: prefijo «ES» del NIF solo con
+NIF válido detrás, titulares declarados por pareja emisor + huella del titular, `destinatario_pio.json` con la
+decisión de Pio por PDF, PDF retirado fuera del Excel y de N, `--salida` exacta; decisiones de Pio); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual: `fedefarma-local` 1.3.2 en el registro,
 contrato siempre `BLOQUEANTE` (D-A), identidad = id 1 de Farmatic (D-F1) e importe de albaranes y movimientos
 `DERIVADO:IVA_RE` (D-F2), literalidad 0.8.0 y maestro 1.8.0; la ruta automática, IMPLEMENTADA y ACTIVA desde AUTO-ON,
 ya no figura como «solo en local»; decisiones de Pio); 2026-12-10 (47-D: migración 47 desplegada en producción con confirmación explícita de Pio, APLICADA y
@@ -420,6 +422,25 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           el Excel reescrito no lleva notas. Si no se pueden leer los comentarios, el Excel no se reescribe;
         - la carga única de los textos y notas del 2026-12-10 (`sembrar_comentarios`) falla cerrado si el Excel ya
           tiene la columna «COMENTARIO DE PIO»;
+        **Desde el 2026-12-11 (DECISIONES DE PIO; validadores IA 2.4.0 y orquestador 0.7.0, en sombra; propuesta en
+        `C:\ControlFarmacias\estrategia_facturas\ia\PROPUESTA_DESTINATARIO_NIF_1112.md`):**
+        - el NIF del destinatario se normaliza quitando el prefijo «ES» **solo** si lo que queda es un NIF o CIF
+          válido; con el NIF de PIO detrás, la clasificación es `PIO`;
+        - titulares que paga PIO declarados **por pareja** (CIF del emisor + huella sha256 del NIF del titular, nunca
+          el NIF en claro) en la tabla cerrada `TITULARES_DECLARADOS_PIO`: clasificación `DECLARADO_PIO:<etiqueta>`
+          y validador `OK_DECLARADO_PIO`. Solo se amplía con el OK de Pio, pareja a pareja. La misma persona con otro
+          emisor no pasa (falla cerrado). Hoy: la luz de RITA de Fenie Energía, `POR_CUENTA_DE_RITA`;
+        - `destinatario_pio.json` guarda la decisión de Pio por PDF (sha256): `PIO` o `PIO_POR_CUENTA_DE_RITA` quitan
+          las causas `DESTINATARIO:*` de la fila y el resultado se recalcula con las demás (la comprobación del
+          vencimiento sigue); `RITA` y `APARTAR` sacan el documento de la hoja Facturas y de los contadores de N.
+          Un fichero que no se entiende falla cerrado: el Excel no se reescribe;
+        - una lectura cuyo PDF ya no está en FACTURES PIO (borrado o movido) se marca `pdf_retirado` en el índice y
+          sale de la hoja y de N; si el PDF vuelve, la marca se quita. Sin ningún PDF presente no se marca nada.
+          Las marcas y comentarios guardados de lo que sale de la hoja se conservan;
+        - el saldo PIO↔RITA de lo pagado por cuenta de RITA va aparte, sin tocar el saldo real ni el cashflow de
+          PIO, con el importador del extracto del banco (no implementado);
+        - `--salida` del orquestador y de `sembrar_comentarios`: solo la carpeta exacta del staging, sin
+          subcarpetas;
       - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
         lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y

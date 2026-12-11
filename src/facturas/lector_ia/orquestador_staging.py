@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.6.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.7.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -74,6 +74,11 @@ VERSION = "0.6.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # (D3) las notas insertadas y el texto que no es SÍ/NO en «CONFIRMADO POR PIO» pasan al comentario de su fila; el
 # Excel reescrito no lleva notas; (D1) un vencimiento comun a varias facturas de un documento cuenta una sola vez
 # (``vencimientos_para_cashflow``).
+# 0.7.0 (DECISIONES DE PIO, 2026-12-11; estrategia_facturas\ia\PROPUESTA_DESTINATARIO_NIF_1112.md), EN SOMBRA: el
+# destinatario se clasifica con el CIF del emisor (validadores 2.4.0: NIF normalizado y ``DECLARADO_PIO`` por pareja);
+# ``destinatario_pio.json`` guarda la decision de Pio por lectura (PIO, PIO_POR_CUENTA_DE_RITA, RITA o APARTAR) y el
+# Excel la aplica sin releer; una lectura cuyo PDF ya no esta en FACTURES PIO se marca ``pdf_retirado`` en el indice.
+# RITA, APARTAR y PDF retirado salen del Excel y de los contadores de N=5.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -335,7 +340,7 @@ def sanear_factura(f: dict) -> dict:
     g["vencimientos"] = [{k: x.get(k) for k in ("fecha", "importe")} for x in f.get("vencimientos") or []
                          if isinstance(x, dict)]
     g["condiciones_pago"] = sanear_condiciones_pago(f.get("condiciones_pago"))
-    g["destinatario_clasificacion"] = v.clasificar_destinatario(f.get("destinatario_nif"))
+    g["destinatario_clasificacion"] = v.clasificar_destinatario(f.get("destinatario_nif"), f.get("emisor_cif"))
     cif = v.compacto(f.get("emisor_cif"))
     cif = cif[2:] if cif.startswith("ES") and len(cif) == 11 else cif
     if cif and v.nif_persona_valido(cif):
@@ -492,10 +497,15 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
     prompt = PROMPT_RUTA.read_text(encoding="utf-8")
     indice = leer_indice(salida)
     raiz, pdfs = dep.listar_pdfs()
+    shas = {ruta: _sha256(ruta) for ruta in pdfs}
+    # 0.7.0: lecturas cuyo PDF ya no esta (borrado o movido): marcadas en el indice, fuera del Excel y de N=5.
+    informe["pdf_retirados"] = marcar_retirados(indice, set(shas.values()))
+    if not solo_seleccion:
+        _escribir_json(salida / "indice.json", indice)
     leidos = paginas = 0
     informe["resultado"] = "PASADA_OK"
     for ruta in pdfs:
-        sha = _sha256(ruta)
+        sha = shas[ruta]
         anterior = indice.get(sha, {})
         relectura = anterior.get("estado") == "LEIDO" and requiere_relectura(salida, sha)
         if anterior.get("estado") in ESTADOS_FINALES and not relectura:
@@ -630,12 +640,14 @@ def leer_confirmaciones(salida: Path) -> dict:
 def _facturas_de_lecturas(salida: Path) -> dict[tuple[str, str, str], list[tuple[str, dict]]]:
     """(SHA12, Factura, Leído) tal como salen en el Excel -> [(clave, datos de la factura)]."""
     por_fila: dict[tuple[str, str, str], list[tuple[str, dict]]] = {}
+    destinatarios = leer_destinatarios(salida)
     for ruta in sorted((salida / "lecturas").glob("*.json")):
         d = json.loads(ruta.read_text(encoding="utf-8"))
         for f in d["facturas"]:
             fila = (d["sha256"][:12], _txt(f.get("numero")), _txt(d["leido_at"]))
             por_fila.setdefault(fila, []).append((clave_lectura(d["sha256"], f.get("numero"), d["leido_at"]), {
-                "emisor_cif": f.get("emisor_cif"), "resultado": resultado_en_excel(f, None)[0]}))
+                "emisor_cif": f.get("emisor_cif"),
+                "resultado": resultado_en_excel(f, None, (destinatarios.get(d["sha256"]) or {}).get("decision"))[0]}))
     return por_fila
 
 
@@ -715,15 +727,16 @@ def registrar_confirmaciones(salida: Path, ahora: dt.datetime) -> dict:
     return informe
 
 
-def contar_confirmaciones(guardadas: dict) -> dict[str, dict]:
+def contar_confirmaciones(guardadas: dict, excluidos: set[str] | frozenset[str] = frozenset()) -> dict[str, dict]:
     """Por proveedor (CIF del emisor), en el orden en que Pio marco (``registrado``; dentro de una pasada, por
     ``leido_at``): un NO pone el contador a cero; cada SÍ sobre una lectura AUTO_OK suma uno; un SÍ sobre una lectura en
     REVISION ni suma ni pone a cero. ``alcanza`` = al menos N SÍ seguidos despues del ultimo NO y de al menos 2 PDF
-    (regla N = 5 de Pio del 2026-11-29). Los emisores sin CIF o persona fisica no se cuentan. EN SOMBRA: alcanzar N no da autoridad a nada."""
+    (regla N = 5 de Pio del 2026-11-29). Los emisores sin CIF o persona fisica no se cuentan. 0.7.0: tampoco las marcas
+    de las lecturas de ``excluidos`` (sha256 de RITA, APARTAR o PDF retirado). EN SOMBRA: alcanzar N no da autoridad a nada."""
     eventos: dict[str, list] = {}
     for clave, c in guardadas.items():
         cif = c.get("emisor_cif")
-        if cif and cif != "PERSONA_FISICA":
+        if cif and cif != "PERSONA_FISICA" and clave.split("|", 1)[0] not in excluidos:
             eventos.setdefault(cif, []).append((c["registrado"], clave.rsplit("|", 1)[-1], c, clave))
     cuenta = {}
     for cif, xs in sorted(eventos.items()):
@@ -835,12 +848,17 @@ def texto_vencimiento(e: dict, n_facturas: int = 0) -> str:
     return " · ".join(partes + [procedencia])
 
 
-def resultado_en_excel(factura: dict, marca: str | None) -> tuple[str, list[str]]:
+def resultado_en_excel(factura: dict, marca: str | None, decision: str | None = None) -> tuple[str, list[str]]:
     """(resultado, causas) de la fila: (B) AUTO_OK sin ningun vencimiento con fecha e importe -> REVISION con
-    ``VENCIMIENTO_SIN_FECHA_O_IMPORTE``; marca NO de Pio -> REVISION con ``RECHAZADA_POR_PIO``. La lectura guardada
-    no cambia."""
+    ``VENCIMIENTO_SIN_FECHA_O_IMPORTE``; marca NO de Pio -> REVISION con ``RECHAZADA_POR_PIO``. 0.7.0: con la decision
+    de Pio PIO o PIO_POR_CUENTA_DE_RITA (``destinatario_pio.json``) se quitan las causas ``DESTINATARIO:*`` y el
+    resultado se recalcula con las demas (la comprobacion B y la marca se aplican despues). La lectura guardada no
+    cambia."""
     val = factura["validacion"]
     resultado, causas = val["resultado"], list(val["causas"])
+    if decision in DESTINATARIO_DE_PIO:
+        causas = [c for c in causas if not c.startswith(PREFIJO_CAUSA_DESTINATARIO)]
+        resultado = "REVISION" if causas else "AUTO_OK"
     if resultado == "AUTO_OK" and not any(_completo(e) for e in vencimientos_excel(factura, val)):
         resultado, causas = "REVISION", causas + [CAUSA_SIN_VENCIMIENTO]
     if marca == "NO":
@@ -851,24 +869,31 @@ def resultado_en_excel(factura: dict, marca: str | None) -> tuple[str, list[str]
 def filas_excel(salida: Path) -> list[tuple]:
     """Una fila por factura leida. 0.5.0: con la marca de Pio; una marcada NO sale como REVISION con la causa
     ``RECHAZADA_POR_PIO`` (la lectura guardada no se toca). 0.6.0: vencimientos leidos y derivados en su columna,
-    comprobacion (B) y el comentario de Pio en la ultima columna."""
+    comprobacion (B) y el comentario de Pio en la ultima columna. 0.7.0: con la decision de destinatario de Pio; las
+    lecturas fuera del Excel (RITA, APARTAR, PDF retirado: ``fuera_del_excel``) no salen."""
     confirmaciones = leer_confirmaciones(salida)
     comentarios = leer_comentarios(salida)
+    destinatarios = leer_destinatarios(salida)
+    fuera = fuera_del_excel(salida)
     filas = []
     for ruta in sorted((salida / "lecturas").glob("*.json")):
         d = json.loads(ruta.read_text(encoding="utf-8"))
+        if d["sha256"] in fuera:
+            continue
+        decision = destinatarios.get(d["sha256"])
         n_comun = {(g["fecha"], g["importe"], g["sentido"]): len(g["facturas"])
                    for g in _agrupar_vencimientos(d, solo_auto_ok=False) if g["procedencia"] == PROCEDENCIA_COMUN}
         for f in d["facturas"]:
             val = f["validacion"]
             clave = clave_lectura(d["sha256"], f.get("numero"), d["leido_at"])
             marca = (confirmaciones.get(clave) or {}).get("valor")
-            resultado, causas = resultado_en_excel(f, marca)
+            resultado, causas = resultado_en_excel(f, marca, decision and decision["decision"])
             vencs = " | ".join(texto_vencimiento(e, n_comun.get((e["fecha"], e["importe"], _sentido(e, f)), 0))
                                for e in vencimientos_excel(f, val)) or None
             filas.append((resultado, "; ".join(causas), d["ruta"], d["sha256"][:12], f.get("numero"),
                           f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
-                          f.get("destinatario_clasificacion"), f.get("tipo_documento_literal"), f.get("total_factura"),
+                          texto_destinatario(f.get("destinatario_clasificacion"), decision),
+                          f.get("tipo_documento_literal"), f.get("total_factura"),
                           f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
                           f.get("condiciones_pago"), vencs,
                           ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
@@ -1001,6 +1026,62 @@ def registrar_comentarios(salida: Path, ahora: dt.datetime) -> dict:
     return informe
 
 
+# ------------------------------------ 0.7.0: destinatario decidido por Pio y PDF retirado (DECISIONES DE PIO, 2026-12-11)
+
+DESTINATARIOS = "destinatario_pio.json"
+DECISIONES_DESTINATARIO = ("PIO", "PIO_POR_CUENTA_DE_RITA", "RITA", "APARTAR")
+DESTINATARIO_DE_PIO = ("PIO", "PIO_POR_CUENTA_DE_RITA")  # quitan las causas DESTINATARIO:*
+DESTINATARIO_FUERA = ("RITA", "APARTAR")  # fuera del Excel y de los contadores de N=5
+PREFIJO_CAUSA_DESTINATARIO = "DESTINATARIO:"
+MARCA_RETIRADO = "pdf_retirado"
+
+
+def leer_destinatarios(salida: Path) -> dict:
+    """sha256 del PDF -> {"decision", "fecha", ...}. Sin fichero: {}. Un fichero que no se entiende (clave que no es
+    un sha256, decision fuera de la lista cerrada o sin fecha) lanza: falla cerrado, como las marcas."""
+    ruta = salida / DESTINATARIOS
+    if not ruta.exists():
+        return {}
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not all(
+            isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(c, dict)
+            and c.get("decision") in DECISIONES_DESTINATARIO and re.fullmatch(r"\d{4}-\d{2}-\d{2}", _txt(c.get("fecha")))
+            for k, c in d.items()):
+        raise ValueError("DESTINATARIOS_INVALIDOS")
+    return d
+
+
+def fuera_del_excel(salida: Path) -> dict[str, str]:
+    """sha256 -> motivo (RITA, APARTAR o PDF_RETIRADO) de las lecturas que no salen en la hoja Facturas ni cuentan para
+    N=5. Sus marcas y comentarios guardados se conservan."""
+    fuera = {sha: "PDF_RETIRADO" for sha, e in leer_indice(salida).items() if e.get(MARCA_RETIRADO)}
+    for sha, c in leer_destinatarios(salida).items():
+        if c["decision"] in DESTINATARIO_FUERA:
+            fuera.setdefault(sha, c["decision"])
+    return fuera
+
+
+def texto_destinatario(clasificacion: Any, decision: dict | None) -> Any:
+    """La clasificacion leida y, si Pio decidio, «OTRO → PIO (Pio 2026-12-11)»."""
+    if not decision:
+        return clasificacion
+    return f"{_txt(clasificacion) or '?'} → {decision['decision']} (Pio {decision['fecha']})"
+
+
+def marcar_retirados(indice: dict, presentes: set[str]) -> int:
+    """Marca ``pdf_retirado`` en las entradas LEIDO del indice cuyo PDF ya no esta en la seleccion de FACTURES PIO
+    (borrado o movido, p. ej. a RITA) y la quita si el PDF vuelve. Devuelve cuantas quedan marcadas. Falla cerrado: sin
+    ningun PDF presente (Drive sin montar) no marca nada."""
+    if not presentes:
+        return sum(bool(e.get(MARCA_RETIRADO)) for e in indice.values())
+    for sha, e in indice.items():
+        if e.get("estado") == "LEIDO" and sha not in presentes:
+            e[MARCA_RETIRADO] = True
+        else:
+            e.pop(MARCA_RETIRADO, None)
+    return sum(bool(e.get(MARCA_RETIRADO)) for e in indice.values())
+
+
 def escribir_excel(salida: Path) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -1009,6 +1090,7 @@ def escribir_excel(salida: Path) -> Path:
 
     filas = filas_excel(salida)
     indice = leer_indice(salida)
+    fuera = fuera_del_excel(salida)
     wb = Workbook()
     ws = wb.active
     ws.title = "Facturas"
@@ -1031,10 +1113,10 @@ def escribir_excel(salida: Path) -> Path:
     ws.add_data_validation(lista)
     lista.add(f"{columna}2:{columna}{len(filas) + 1 if filas else 2}")
     docs = wb.create_sheet("Documentos")
-    docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado"))
+    docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado", "Fuera del Excel"))
     for sha, e in sorted(indice.items(), key=lambda x: (x[1].get("estado") or "", x[1].get("ruta") or "")):
         docs.append((e.get("estado"), e.get("ruta"), sha[:12], e.get("paginas"), e.get("lector"), e.get("motivo"),
-                     e.get("leido_at"), e.get("actualizado")))
+                     e.get("leido_at"), e.get("actualizado"), fuera.get(sha)))
     resumen = wb.create_sheet("Resumen", 0)
     resumen.append(("Lector genérico con IA, EN SOMBRA: sin autoridad. Nada de esto está en producción.",))
     resumen.append(("AUTO_OK = todos los validadores en OK. REVISION = alguno falla (columna Causas).",))
@@ -1047,6 +1129,10 @@ def escribir_excel(salida: Path) -> Path:
     for k, n in sorted(Counter(e.get("estado") for e in indice.values()).items()):
         resumen.append((k, n))
     resumen.append(())
+    resumen.append(("Documentos fuera de la hoja Facturas y de N (decisión de Pio o PDF retirado)", "Total"))
+    for k, n in sorted(Counter(fuera.values()).items()):
+        resumen.append((k, n))
+    resumen.append(())
     resumen.append(("Causas de REVISION", "Facturas"))
     for k, n in Counter(c.strip() for f in filas if f[0] == "REVISION" for c in f[1].split(";")).most_common():
         resumen.append((k, n))
@@ -1055,7 +1141,7 @@ def escribir_excel(salida: Path) -> Path:
                     "EN SOMBRA, sin autoridad)",))
     resumen.append(("CIF emisor", "SÍ seguidos tras el último NO", "PDF distintos", "NO",
                     f"Alcanza N={N_CONFIRMACIONES} (de {N_MIN_PDF} PDF o más)"))
-    for cif, c in contar_confirmaciones(leer_confirmaciones(salida)).items():
+    for cif, c in contar_confirmaciones(leer_confirmaciones(salida), set(fuera)).items():
         resumen.append((cif, c["seguidos"], c["pdf"], c["noes"], "SÍ" if c["alcanza"] else "NO"))
     ruta = salida / "revision_ia.xlsx"
     tmp = salida / "revision_ia.xlsx.tmp"
@@ -1066,7 +1152,7 @@ def escribir_excel(salida: Path) -> Path:
 
 def escribir_sumas(salida: Path) -> None:
     ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", salida / CONFIRMACIONES,
-                            salida / COMENTARIOS,
+                            salida / COMENTARIOS, salida / DESTINATARIOS,
                             *sorted((salida / "lecturas").glob(
         "*.json")), *sorted((salida / "lecturas_anteriores").glob("*.json")),
         *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
@@ -1089,14 +1175,15 @@ def main(argv: list[str] | None = None) -> int:
     if not (0 < a.max_pdf <= MAX_PDF and 0 < a.max_paginas <= MAX_PAGINAS and 0 < a.timeout <= TIMEOUT_SEGUNDOS):
         p.error(f"limites: como mucho {MAX_PDF} PDF y {MAX_PAGINAS} paginas por pasada y {TIMEOUT_SEGUNDOS} s por PDF")
     salida = a.salida.resolve()
-    if salida != SALIDA_POR_DEFECTO and SALIDA_POR_DEFECTO not in salida.parents:
-        p.error(f"--salida tiene que estar dentro de {SALIDA_POR_DEFECTO}")
+    if salida != SALIDA_POR_DEFECTO:  # 0.7.0: la carpeta exacta, sin subcarpetas (como la carga de comentarios)
+        p.error(f"--salida tiene que ser {SALIDA_POR_DEFECTO}")
     informe = pasada(salida, max_pdf=a.max_pdf, max_paginas=a.max_paginas, timeout=a.timeout,
                      solo_seleccion=a.solo_seleccion)
     resumen = {"resultado": informe["resultado"], "puerta": informe["puerta"],
                "estados": dict(Counter(d["estado"] for d in informe["documentos"])),
                "confirmaciones": (informe.get("confirmaciones") or {}).get("estado"),
-               "comentarios": (informe.get("comentarios") or {}).get("estado")}
+               "comentarios": (informe.get("comentarios") or {}).get("estado"),
+               "pdf_retirados": informe.get("pdf_retirados")}
     print(json.dumps(resumen, ensure_ascii=False))
     return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)
 

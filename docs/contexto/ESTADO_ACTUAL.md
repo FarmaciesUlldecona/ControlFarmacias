@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
+Actualizado: 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
+declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
+2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
 vencimiento con fecha e importe, columna «COMENTARIO DE PIO», notas al comentario, vencimiento común una vez por
 documento; pasada de las 10:30 con los 26 SÍ de Pio guardados); 2026-12-10 (ventana de Fedefarma: las 5 de la primera tanda NORMALIZADA y CONCILIADA por la ruta
 manual con `fedefarma-local` 1.3.2, todas las tandas `TANDA_OK`; PIO con 123 CONCILIADA y 3 PENDIENTE_CONCILIAR;
@@ -529,6 +531,24 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   vencimiento visible (35 leídos, 32 R14, 12 declarados por Pio), 0 pasan a `REVISION` por la comprobación nueva;
   la carga del CSV casa 26 de 26 (sin aplicar).
 - **Tests:** `tests/facturas/lector_ia/test_orquestador_staging.py`.
+
+### Lector IA 0.7.0 y validadores IA 2.4.0: destinatario decidido por Pio (2026-12-11, en sombra)
+
+- **Decisiones de Pio (2026-12-11)** sobre las 33 facturas de la IA con destinatario `OTRO`
+  (`C:\ControlFarmacias\estrategia_facturas\ia\PROPUESTA_DESTINATARIO_NIF_1112.md`, aprobada): 12 eran de PIO con el
+  prefijo «ES» delante del NIF; Neovital (2), SB Farmaconsultores (3) y Sant Lluc 34 + Dictator (12, una SL que
+  paga PIO; la SL titular, pendiente de que Pio la confirme) son de PIO; Fenie Energía (2) es la luz de RITA pagada
+  desde PIO (`PIO_POR_CUENTA_DE_RITA`, cuenta para el saldo PIO↔RITA); Pierre Fabre SIF1510434 es de RITA, movida;
+  una Neovital duplicada la borró Pio. El sistema no guarda ningún NIF de RITA (la barrera solo conoce a PIO).
+- **Código:** validadores 2.4.0 (NIF normalizado, `TITULARES_DECLARADOS_PIO` por pareja con la pareja de Fenie);
+  orquestador 0.7.0 (`destinatario_pio.json`, `pdf_retirado`, fuera de la hoja y de N, `--salida` exacta también en
+  `sembrar_comentarios`); `requirements.txt` con `xlrd==2.0.1` (la instala Pio). Reglas en REGLAS_CRITICAS, «N = 5».
+- **Staging:** `destinatario_pio.json` sembrado con 32 decisiones (29 `PIO`, 2 `PIO_POR_CUENTA_DE_RITA`, 1 `RITA`).
+  Ensayo READ_ONLY: de las 31 filas decididas que quedan en la hoja, 20 pasan a `AUTO_OK` y 11 siguen en `REVISION`
+  por otras causas (vencimientos, suma de tramos, campos); la Neovital borrada y la Pierre Fabre movida se marcan como
+  PDF retirado en la pasada siguiente.
+- **Pendiente:** saldo PIO↔RITA (1.664,94 € a favor de PIO del 15/06 al 19/10, si no hay compensaciones) con el
+  importador del extracto del banco.
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 
