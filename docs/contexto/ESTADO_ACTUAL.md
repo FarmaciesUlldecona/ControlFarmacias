@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
+Actualizado: 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
+0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
 declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
 2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
 vencimiento con fecha e importe, columna «COMENTARIO DE PIO», notas al comentario, vencimiento común una vez por
@@ -547,8 +548,15 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   Ensayo READ_ONLY: de las 31 filas decididas que quedan en la hoja, 20 pasan a `AUTO_OK` y 11 siguen en `REVISION`
   por otras causas (vencimientos, suma de tramos, campos); la Neovital borrada y la Pierre Fabre movida se marcan como
   PDF retirado en la pasada siguiente.
+- **Pasada de las 16:00 (0.7.0):** 126 filas (97 `AUTO_OK`, 29 `REVISION`), 31 con la decisión de Pio en la columna
+  Destinatario, 26 SÍ y 26 comentarios conservados, 2 PDF retirados fuera de la hoja y de N.
+- **Validadores 2.5.0 (decisión de Pio, 2026-12-11):** Pio confirma la SL titular de Sant Lluc 34, que paga PIO;
+  dada de alta por pareja (`SL_SANT_LLUC`) con Endesa, Comercializadora Regulada, Aguas de Barcelona y Dictator
+  (la misma SL en los 12 PDF). Vale para las facturas nuevas; las 12 ya leídas siguen por `destinatario_pio.json`.
 - **Pendiente:** saldo PIO↔RITA (1.664,94 € a favor de PIO del 15/06 al 19/10, si no hay compensaciones) con el
   importador del extracto del banco.
+- **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
+  de farmacias. Hoy no se añade.
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 

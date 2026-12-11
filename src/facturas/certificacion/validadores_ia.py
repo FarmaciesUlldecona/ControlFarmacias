@@ -57,6 +57,12 @@ separacion por tipo de documento de la 2.2.0 (devolucion de Ecoceutics / puntos 
 - ``DECLARADO_PIO:<etiqueta>``: titulares que paga PIO, en una tabla cerrada por PAREJA (CIF del emisor, huella del NIF
   del titular), solo con el OK de Pio (``TITULARES_DECLARADOS_PIO``). El NIF del titular no esta en el codigo: solo su
   sha256 normalizado. Cuenta como destinatario valido (``OK_DECLARADO_PIO``). Nada da autoridad.
+
+2.5.0 (DECISION DE PIO, 2026-12-11): la SL titular de Sant Lluc 34, que paga PIO, entra en
+``TITULARES_DECLARADOS_PIO`` (etiqueta ``SL_SANT_LLUC``) solo con los 4 emisores aprobados ese dia: Endesa (luz),
+Comercializadora Regulada (gas), Aguas de Barcelona (agua) y Dictator. Con otro emisor sigue ``OTRO``. La
+clasificacion se calcula al leer: las lecturas ya guardadas no cambian (las 12 de ese dia van por la decision de Pio
+del staging).
 """
 from __future__ import annotations
 
@@ -71,7 +77,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -163,6 +169,11 @@ PREFIJO_DECLARADO_PIO = "DECLARADO_PIO:"
 TITULARES_DECLARADOS_PIO: dict[tuple[str, str], tuple[str, str]] = {
     # Fenie Energia, luz de RITA pagada desde PIO (cuenta para el saldo PIO-RITA).
     ("A85908036", "53ca1038ed59ea04f7fcbfb22be20002d4315b947cbf412a4366c9e0b44a1761"): ("POR_CUENTA_DE_RITA", "2026-12-11"),
+    # 2.5.0: SL titular de Sant Lluc 34, pagada por PIO (luz, gas, agua y Dictator).
+    ("A08000234", "08930bebf7598a98a06b5d8d018428c081e15fae58fd2a361cb08bce116d1444"): ("SL_SANT_LLUC", "2026-12-11"),  # Aguas de Barcelona
+    ("A08326977", "08930bebf7598a98a06b5d8d018428c081e15fae58fd2a361cb08bce116d1444"): ("SL_SANT_LLUC", "2026-12-11"),  # Dictator
+    ("A65067332", "08930bebf7598a98a06b5d8d018428c081e15fae58fd2a361cb08bce116d1444"): ("SL_SANT_LLUC", "2026-12-11"),  # gas
+    ("A81948077", "08930bebf7598a98a06b5d8d018428c081e15fae58fd2a361cb08bce116d1444"): ("SL_SANT_LLUC", "2026-12-11"),  # Endesa
 }
 
 

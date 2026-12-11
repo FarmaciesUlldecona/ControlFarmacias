@@ -145,8 +145,8 @@ DNI_FICTICIO = "12345678Z"
 EMISOR_FICTICIO = "B00000000"
 
 
-def test_version_240():
-    assert v.VERSION == "2.4.0"
+def test_version_250():
+    assert v.VERSION == "2.5.0"
 
 
 def test_prefijo_es_se_quita_solo_si_queda_un_nif_valido():
@@ -196,6 +196,17 @@ def test_tabla_de_titulares_declarados_bien_formada():
     for (emisor, huella), (etiqueta, fecha) in v.TITULARES_DECLARADOS_PIO.items():
         assert v.cif_valido(emisor) and re.fullmatch(r"[0-9a-f]{64}", huella)
         assert re.fullmatch(r"[A-Z_]+", etiqueta) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha)
+
+
+def test_250_sl_de_sant_lluc_solo_con_sus_4_emisores():
+    """2.5.0 (Pio, 2026-12-11): la misma huella (la SL) con exactamente 4 emisores; con otro emisor, OTRO."""
+    sl = {(e, h) for (e, h), (etiqueta, _) in v.TITULARES_DECLARADOS_PIO.items() if etiqueta == "SL_SANT_LLUC"}
+    assert len(sl) == 4 and len({h for _, h in sl}) == 1 and len({e for e, _ in sl}) == 4
+    assert {etiqueta for etiqueta, _ in v.TITULARES_DECLARADOS_PIO.values()} == {"POR_CUENTA_DE_RITA", "SL_SANT_LLUC"}
+    [huella] = {h for _, h in sl}
+    assert ("F08173395", huella) not in v.TITULARES_DECLARADOS_PIO
+    for e, _ in sl:  # nunca con la huella de otro titular
+        assert all(h == huella for (e2, h) in v.TITULARES_DECLARADOS_PIO if e2 == e)
 
 
 def test_dudas_lectura_bloquean_y_notas_no():

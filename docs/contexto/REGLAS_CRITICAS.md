@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-11 (lector IA en sombra, validadores 2.4.0 y orquestador 0.7.0: prefijo «ES» del NIF solo con
+Actualizado: 2026-12-11 (validadores IA 2.5.0: la SL titular de Sant Lluc 34 por pareja con sus 4 emisores;
+decisión de Pio); 2026-12-11 (lector IA en sombra, validadores 2.4.0 y orquestador 0.7.0: prefijo «ES» del NIF solo con
 NIF válido detrás, titulares declarados por pareja emisor + huella del titular, `destinatario_pio.json` con la
 decisión de Pio por PDF, PDF retirado fuera del Excel y de N, `--salida` exacta; decisiones de Pio); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual: `fedefarma-local` 1.3.2 en el registro,
 contrato siempre `BLOQUEANTE` (D-A), identidad = id 1 de Farmatic (D-F1) e importe de albaranes y movimientos
@@ -429,7 +430,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         - titulares que paga PIO declarados **por pareja** (CIF del emisor + huella sha256 del NIF del titular, nunca
           el NIF en claro) en la tabla cerrada `TITULARES_DECLARADOS_PIO`: clasificación `DECLARADO_PIO:<etiqueta>`
           y validador `OK_DECLARADO_PIO`. Solo se amplía con el OK de Pio, pareja a pareja. La misma persona con otro
-          emisor no pasa (falla cerrado). Hoy: la luz de RITA de Fenie Energía, `POR_CUENTA_DE_RITA`;
+          emisor no pasa (falla cerrado). Hoy: la luz de RITA de Fenie Energía, `POR_CUENTA_DE_RITA`; y desde la
+          2.5.0 la SL titular de Sant Lluc 34, que paga PIO, `SL_SANT_LLUC`, solo con Endesa (luz), Comercializadora
+          Regulada (gas), Aguas de Barcelona (agua) y Dictator. La clasificación se calcula al leer: las lecturas ya
+          guardadas no cambian;
         - `destinatario_pio.json` guarda la decisión de Pio por PDF (sha256): `PIO` o `PIO_POR_CUENTA_DE_RITA` quitan
           las causas `DESTINATARIO:*` de la fila y el resultado se recalcula con las demás (la comprobación del
           vencimiento sigue); `RITA` y `APARTAR` sacan el documento de la hoja Facturas y de los contadores de N.
