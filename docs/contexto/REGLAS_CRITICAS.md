@@ -296,7 +296,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         rechaza otra `--salida` y un tiempo por documento mayor de 900 s): una
         lectura saneada por documento, el índice, el informe de la pasada, `revision_ia.xlsx` para Pio (`AUTO_OK` /
         `REVISION`, con la causa), desde la 0.5.0 `confirmaciones_pio.json` (las marcas de la columna «CONFIRMADO POR
-        PIO»; si el Excel cambia durante la pasada, no se reescribe) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
+        PIO»; si el Excel cambia durante la pasada, no se reescribe), desde la 0.6.0 `comentarios_pio.json` (la
+        columna «COMENTARIO DE PIO»; ver abajo) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
         persona física como `PERSONA_FISICA` y sin el texto de las dudas ni de las notas;
       - ninguna lectura tiene autoridad (`autoridad: false`); la promoción sigue sin aprobar;
     - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
@@ -404,6 +405,21 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         pone el contador a cero y saca esa lectura en el Excel como `REVISION` con la causa `RECHAZADA_POR_PIO`; hacen
         falta 5 SÍ seguidos, sobre lecturas `AUTO_OK`, después del último NO (un SÍ sobre una lectura en `REVISION` ni
         suma ni pone a cero). Alcanzar N no da autoridad a nada;
+        **Desde el 2026-12-10/11 (DECISIONES DE PIO, punto 4, opción (b), D1–D3; orquestador 0.6.0, en sombra;
+        diseño en `C:\ControlFarmacias\estrategia_facturas\ia\DISENO_EXCEL_VENCIMIENTOS_COMENTARIOS.md`):**
+        - la columna «Vencimientos (fecha · importe · procedencia)» sustituye a «Vencimiento derivado» y enseña
+          también los vencimientos leídos (`LEÍDO`, `DERIVADO:R14`, `LEÍDO_COMÚN_DEL_DOCUMENTO`, `DERIVADO:PLAZO`,
+          `DECLARADO:PIO`);
+        - `AUTO_OK` exige al menos un vencimiento con fecha e importe, leído o derivado: si no, la fila sale como
+          `REVISION` con la causa `VENCIMIENTO_SIN_FECHA_O_IMPORTE` (la lectura guardada no se toca);
+        - D1: un vencimiento común a varias facturas de un documento cuenta, pero entra en el cashflow **una sola
+          vez por documento** (`vencimientos_para_cashflow`);
+        - columna «COMENTARIO DE PIO», guardada en cada pasada en `comentarios_pio.json` (clave
+          `sha256|numero|leido_at`); vaciar la celda la borra; D2: una relectura no hereda el comentario;
+        - D3: las notas insertadas y el texto que no es SÍ/NO en «CONFIRMADO POR PIO» pasan al comentario de su fila;
+          el Excel reescrito no lleva notas. Si no se pueden leer los comentarios, el Excel no se reescribe;
+        - la carga única de los textos y notas del 2026-12-10 (`sembrar_comentarios`) falla cerrado si el Excel ya
+          tiene la columna «COMENTARIO DE PIO»;
       - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
         lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y

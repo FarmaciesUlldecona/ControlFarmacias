@@ -215,6 +215,11 @@ Son los de `scripts/validar_lecturas_v2.py`, llevados a `src/` con tests:
 - **Después del arranque (`PROPUESTA`):** las AUTO_OK se promueven solas, de día, por la misma ruta de persistencia
   que un lector (contrato en `BLOQUEANTE` para ellas). La noche solo las concilia.
 - **Mientras Pio no decida la promoción automática:** todo se promueve con su confirmación.
+- **Vencimiento común de un documento con varias facturas (CONDICIÓN DE PIO D1, 2026-12-10):** cuenta como
+  vencimiento «con fecha e importe» para `AUTO_OK`, pero **entra en el cashflow una sola vez por documento, no una
+  por factura**. En sombra lo calcula `orquestador_staging.vencimientos_para_cashflow` (0.6.0: clave fecha + importe
+  + sentido, con la lista de facturas que lo comparten); cualquier promoción que escriba vencimientos tiene que
+  respetarlo.
 
 ## 6. Coste medido y límites del plan
 

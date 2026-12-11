@@ -47,12 +47,13 @@ import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.5.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.6.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -65,6 +66,14 @@ VERSION = "0.5.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # sale en el Excel como REVISION con la causa ``RECHAZADA_POR_PIO``; el Resumen cuenta por proveedor las confirmaciones
 # hacia N=5: un NO pone el contador a cero y hacen falta 5 SÍ seguidos (sobre lecturas AUTO_OK) despues del ultimo NO.
 # Nada de esto da autoridad: la promocion automatica sigue sin aprobar.
+# 0.6.0 (DECISION DE PIO, 2026-12-10; diseno en estrategia_facturas\ia\DISENO_EXCEL_VENCIMIENTOS_COMENTARIOS.md),
+# EN SOMBRA: (A) la columna «Vencimientos (fecha · importe · procedencia)» sustituye a «Vencimiento derivado» y ensena
+# tambien los vencimientos leidos (``vencimientos_excel``); (B) una fila AUTO_OK sin ningun vencimiento con fecha e
+# importe sale como REVISION con la causa ``VENCIMIENTO_SIN_FECHA_O_IMPORTE`` (la lectura guardada no se toca);
+# (C) columna «COMENTARIO DE PIO», guardada en ``comentarios_pio.json`` en cada pasada (``registrar_comentarios``);
+# (D3) las notas insertadas y el texto que no es SÍ/NO en «CONFIRMADO POR PIO» pasan al comentario de su fila; el
+# Excel reescrito no lleva notas; (D1) un vencimiento comun a varias facturas de un documento cuenta una sola vez
+# (``vencimientos_para_cashflow``).
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -454,6 +463,8 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
             excel = salida / "revision_ia.xlsx"
             huella_excel = _huella(excel)
             informe["confirmaciones"] = None if solo_seleccion else registrar_confirmaciones(salida, dep.ahora())
+            # 0.6.0: los comentarios, las notas y el texto libre, tambien antes de releer nada.
+            informe["comentarios"] = None if solo_seleccion else registrar_comentarios(salida, dep.ahora())
             _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
     except PuertaCerrada as e:
         informe |= {"puerta": str(e), "resultado": "PUERTA_CERRADA"}
@@ -461,9 +472,12 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
     informe["fin"] = dep.ahora().isoformat()
     if not solo_seleccion:
         # Falla cerrado: si las marcas de Pio no se pudieron leer, o si el Excel cambio durante la pasada (Pio marcaba
-        # mientras tanto), el Excel no se reescribe: sus marcas se leen en la pasada siguiente.
+        # mientras tanto), el Excel no se reescribe: sus marcas se leen en la pasada siguiente. 0.6.0: lo mismo si no
+        # se pudieron leer los comentarios (se perderian al reescribir).
         if informe["confirmaciones"]["estado"] != "NO_LEIDAS":
-            if _huella(excel) != huella_excel:
+            if informe["comentarios"]["estado"] == "NO_LEIDOS":
+                informe["confirmaciones"]["excel"] = "NO_REESCRITO:COMENTARIOS_NO_LEIDOS"
+            elif _huella(excel) != huella_excel:
                 informe["confirmaciones"]["excel"] = "CAMBIADO_DURANTE_LA_PASADA"
             else:
                 informe["confirmaciones"]["excel"] = "REESCRITO"
@@ -563,10 +577,12 @@ def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
 
 
 COLUMNA_CONFIRMACION = "CONFIRMADO POR PIO"
+COLUMNA_VENCIMIENTOS = "Vencimientos (fecha · importe · procedencia)"
+COLUMNA_COMENTARIO = "COMENTARIO DE PIO"
 COLUMNAS_FACTURAS = ("Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
                      "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Condiciones de pago",
-                     "Vencimiento derivado", "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores",
-                     COLUMNA_CONFIRMACION)
+                     COLUMNA_VENCIMIENTOS, "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores",
+                     COLUMNA_CONFIRMACION, COLUMNA_COMENTARIO)
 
 
 # ------------------------------------------------------------ 0.5.0: confirmaciones de Pio (DECISION DE PIO, 2026-12-10)
@@ -619,7 +635,7 @@ def _facturas_de_lecturas(salida: Path) -> dict[tuple[str, str, str], list[tuple
         for f in d["facturas"]:
             fila = (d["sha256"][:12], _txt(f.get("numero")), _txt(d["leido_at"]))
             por_fila.setdefault(fila, []).append((clave_lectura(d["sha256"], f.get("numero"), d["leido_at"]), {
-                "emisor_cif": f.get("emisor_cif"), "resultado": f["validacion"]["resultado"]}))
+                "emisor_cif": f.get("emisor_cif"), "resultado": resultado_en_excel(f, None)[0]}))
     return por_fila
 
 
@@ -723,35 +739,266 @@ def contar_confirmaciones(guardadas: dict) -> dict[str, dict]:
     return cuenta
 
 
-def texto_vencimiento_derivado(d: dict | None) -> str | None:
-    """«2026-12-25 PAGO 240.63 DECLARADO:PIO (aviso 2026-12-25 a 2026-12-30)»; None si no hay."""
-    if not d:
-        return None
-    m = d.get("margen") or {}
-    return f"{d['fecha']} {d['sentido']} {d['importe']} {d['procedencia']} (aviso {m.get('desde')} a {m.get('hasta')})"
+# ------------------------------------------- 0.6.0: vencimientos visibles y comprobacion al escribir (Pio, 2026-12-10)
+
+PROCEDENCIA_LEIDO = "LEÍDO"
+PROCEDENCIA_R14 = "DERIVADO:R14"
+PROCEDENCIA_COMUN = "LEÍDO_COMÚN_DEL_DOCUMENTO"
+CAUSA_SIN_VENCIMIENTO = "VENCIMIENTO_SIN_FECHA_O_IMPORTE"
+
+
+def _fecha_vencimiento(s: Any) -> str | None:
+    """Fecha leida -> ISO (una ya ISO se deja tal cual: ``v.fecha`` la leeria como dd-mm-aa)."""
+    t = _txt(s)
+    return t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) else v.fecha(t)
+
+
+def _importe_vencimiento(s: Any) -> str | None:
+    n = v.num(s)
+    return None if n is None else f"{abs(n):.2f}"
+
+
+def vencimientos_excel(factura: dict, validacion: dict) -> list[dict]:
+    """Los vencimientos de una factura como los ve Pio: ``fecha`` (ISO), ``importe`` (positivo, dos decimales) y
+    ``procedencia`` (LEÍDO, DERIVADO:R14, LEÍDO_COMÚN_DEL_DOCUMENTO, DERIVADO:PLAZO o DECLARADO:PIO; los dos ultimos
+    con ``sentido`` y ``aviso``). Una fecha o un importe que no se leen quedan en None. Pura."""
+    derivado = validacion.get("vencimiento_derivado")
+    if derivado:
+        m = derivado.get("margen") or {}
+        importe = derivado.get("importe")
+        return [{"fecha": derivado.get("fecha"),
+                 "importe": None if importe is None else f"{abs(Decimal(str(importe))):.2f}",
+                 "procedencia": derivado.get("procedencia"), "sentido": derivado.get("sentido"),
+                 "aviso": (m.get("desde"), m.get("hasta"))}]
+    resultado = (validacion.get("validadores") or {}).get("VENCIMIENTOS")
+    leidos = [x for x in factura.get("vencimientos") or [] if isinstance(x, dict)]
+    if resultado == "OK_R14" and len(leidos) == 1 and v.num(leidos[0].get("importe")) is None:
+        return [{"fecha": _fecha_vencimiento(leidos[0].get("fecha")),
+                 "importe": _importe_vencimiento(factura.get("total_factura")), "procedencia": PROCEDENCIA_R14}]
+    procedencia = PROCEDENCIA_COMUN if resultado == "OK_VENCIMIENTO_COMUN" else PROCEDENCIA_LEIDO
+    return [{"fecha": _fecha_vencimiento(x.get("fecha")), "importe": _importe_vencimiento(x.get("importe")),
+             "procedencia": procedencia} for x in leidos]
+
+
+def _completo(e: dict) -> bool:
+    return bool(e.get("fecha") and e.get("importe"))
+
+
+def _sentido(e: dict, factura: dict) -> str | None:
+    return e.get("sentido") or v.sentido_por_documento(factura)
+
+
+def _agrupar_vencimientos(lectura: dict, solo_auto_ok: bool) -> list[dict]:
+    entradas: list[dict] = []
+    comunes: dict[tuple, dict] = {}
+    for f in lectura.get("facturas") or []:
+        val = f.get("validacion") or {}
+        if solo_auto_ok and resultado_en_excel(f, None)[0] != "AUTO_OK":
+            continue
+        numero = _txt(f.get("numero"))
+        for e in vencimientos_excel(f, val):
+            if not _completo(e):
+                continue
+            sentido = _sentido(e, f)
+            if e["procedencia"] != PROCEDENCIA_COMUN:
+                entradas.append({"fecha": e["fecha"], "importe": e["importe"], "sentido": sentido,
+                                 "procedencia": e["procedencia"], "facturas": [numero]})
+                continue
+            k = (e["fecha"], e["importe"], sentido)
+            if k not in comunes:
+                comunes[k] = {"fecha": e["fecha"], "importe": e["importe"], "sentido": sentido,
+                              "procedencia": PROCEDENCIA_COMUN, "facturas": []}
+                entradas.append(comunes[k])
+            if numero not in comunes[k]["facturas"]:
+                comunes[k]["facturas"].append(numero)
+    return entradas
+
+
+def vencimientos_para_cashflow(lectura: dict) -> list[dict]:
+    """D1 (CONDICION DE PIO, 2026-12-10): los vencimientos de un documento que entrarian en el cashflow, de sus
+    facturas AUTO_OK y con fecha e importe. Un vencimiento comun a varias facturas del documento
+    (``OK_VENCIMIENTO_COMUN``) sale UNA sola vez (clave fecha + importe + sentido) con la lista de facturas que lo
+    comparten; los demas, uno por factura. Pura. EN SOMBRA: hoy nada escribe esto en el cashflow."""
+    return _agrupar_vencimientos(lectura, solo_auto_ok=True)
+
+
+def texto_vencimiento(e: dict, n_facturas: int = 0) -> str:
+    """«2026-07-11 · 89.31 · LEÍDO»; «2026-09-25 · 11.97 · COBRO · DECLARADO:PIO (aviso … a …)»."""
+    partes = [e.get("fecha") or "SIN_FECHA", e.get("importe") or "SIN_IMPORTE"]
+    if e.get("sentido"):
+        partes.append(e["sentido"])
+    procedencia = e.get("procedencia") or "?"
+    if e.get("aviso"):
+        procedencia += f" (aviso {e['aviso'][0]} a {e['aviso'][1]})"
+    if procedencia == PROCEDENCIA_COMUN and n_facturas:
+        procedencia += f" ({n_facturas} facturas, una vez en el cashflow)"
+    return " · ".join(partes + [procedencia])
+
+
+def resultado_en_excel(factura: dict, marca: str | None) -> tuple[str, list[str]]:
+    """(resultado, causas) de la fila: (B) AUTO_OK sin ningun vencimiento con fecha e importe -> REVISION con
+    ``VENCIMIENTO_SIN_FECHA_O_IMPORTE``; marca NO de Pio -> REVISION con ``RECHAZADA_POR_PIO``. La lectura guardada
+    no cambia."""
+    val = factura["validacion"]
+    resultado, causas = val["resultado"], list(val["causas"])
+    if resultado == "AUTO_OK" and not any(_completo(e) for e in vencimientos_excel(factura, val)):
+        resultado, causas = "REVISION", causas + [CAUSA_SIN_VENCIMIENTO]
+    if marca == "NO":
+        resultado, causas = "REVISION", causas + [CAUSA_RECHAZADA]
+    return resultado, causas
 
 
 def filas_excel(salida: Path) -> list[tuple]:
-    """Una fila por factura leida. 0.5.0: con la marca de Pio en la ultima columna; una marcada NO sale como REVISION
-    con la causa ``RECHAZADA_POR_PIO`` (la lectura guardada no se toca)."""
+    """Una fila por factura leida. 0.5.0: con la marca de Pio; una marcada NO sale como REVISION con la causa
+    ``RECHAZADA_POR_PIO`` (la lectura guardada no se toca). 0.6.0: vencimientos leidos y derivados en su columna,
+    comprobacion (B) y el comentario de Pio en la ultima columna."""
     confirmaciones = leer_confirmaciones(salida)
+    comentarios = leer_comentarios(salida)
     filas = []
     for ruta in sorted((salida / "lecturas").glob("*.json")):
         d = json.loads(ruta.read_text(encoding="utf-8"))
+        n_comun = {(g["fecha"], g["importe"], g["sentido"]): len(g["facturas"])
+                   for g in _agrupar_vencimientos(d, solo_auto_ok=False) if g["procedencia"] == PROCEDENCIA_COMUN}
         for f in d["facturas"]:
             val = f["validacion"]
-            marca = (confirmaciones.get(clave_lectura(d["sha256"], f.get("numero"), d["leido_at"])) or {}).get("valor")
-            resultado, causas = val["resultado"], list(val["causas"])
-            if marca == "NO":
-                resultado, causas = "REVISION", causas + [CAUSA_RECHAZADA]
+            clave = clave_lectura(d["sha256"], f.get("numero"), d["leido_at"])
+            marca = (confirmaciones.get(clave) or {}).get("valor")
+            resultado, causas = resultado_en_excel(f, marca)
+            vencs = " | ".join(texto_vencimiento(e, n_comun.get((e["fecha"], e["importe"], _sentido(e, f)), 0))
+                               for e in vencimientos_excel(f, val)) or None
             filas.append((resultado, "; ".join(causas), d["ruta"], d["sha256"][:12], f.get("numero"),
                           f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
                           f.get("destinatario_clasificacion"), f.get("tipo_documento_literal"), f.get("total_factura"),
                           f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
-                          f.get("condiciones_pago"), texto_vencimiento_derivado(val.get("vencimiento_derivado")),
+                          f.get("condiciones_pago"), vencs,
                           ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
-                          d["prompt"], d["validadores"], MARCA_EXCEL.get(marca)))
+                          d["prompt"], d["validadores"], MARCA_EXCEL.get(marca),
+                          (comentarios.get(clave) or {}).get("texto")))
     return sorted(filas, key=lambda x: (x[0] != "REVISION", x[2], str(x[4])))
+
+
+# ------------------------------------------------- 0.6.0: comentarios de Pio y notas insertadas (Pio, 2026-12-10, D3)
+
+COMENTARIOS = "comentarios_pio.json"
+SEPARADOR_COMENTARIO = " | "
+
+
+def _texto_libre(x: Any) -> str:
+    return " ".join(str(x).split()) if x is not None else ""
+
+
+def leer_comentarios(salida: Path) -> dict:
+    """Los comentarios guardados. Sin fichero: {}. Un fichero que no se entiende lanza (falla cerrado)."""
+    ruta = salida / COMENTARIOS
+    if not ruta.exists():
+        return {}
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not all(isinstance(c, dict) and isinstance(c.get("texto"), str) and c["texto"]
+                                          for c in d.values()):
+        raise ValueError("COMENTARIOS_INVALIDOS")
+    return d
+
+
+def componer_comentario(base: str, extras: list[str]) -> str:
+    """El comentario de la fila mas cada texto pasado (nota, texto libre en CONFIRMADO) que aun no contiene: asi una
+    pasada que relee lo mismo no lo duplica."""
+    texto = _texto_libre(base)
+    for extra in extras:
+        cuerpo = extra.split("] ", 1)[-1]
+        if cuerpo and cuerpo not in texto:
+            texto = f"{texto}{SEPARADOR_COMENTARIO}{extra}" if texto else extra
+    return texto
+
+
+def _comentarios_del_excel(ruta: Path) -> tuple[bool, list[tuple[int, tuple[str, str, str], str, list[str]]]]:
+    """(tiene la columna, [(fila, (SHA12, Factura, Leído), texto de la celda, textos pasados)]). Los textos pasados
+    son las notas insertadas de la fila (``[nota en <columna>] texto``) y el texto que no es SÍ/NO en «CONFIRMADO POR
+    PIO» (``[texto en CONFIRMADO POR PIO] texto``). Sin ``read_only``: el modo de solo lectura no carga las notas."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(ruta, data_only=True)
+    try:
+        ws = wb["Facturas"]
+        cab = [_txt(c.value) for c in ws[1]]
+        if not {"SHA", "Factura", "Leído"} <= set(cab):
+            raise ValueError("EXCEL_SIN_CABECERA")
+        i_sha, i_num, i_leido = (cab.index(k) for k in ("SHA", "Factura", "Leído"))
+        i_conf = cab.index(COLUMNA_CONFIRMACION) if COLUMNA_CONFIRMACION in cab else None
+        i_com = cab.index(COLUMNA_COMENTARIO) if COLUMNA_COMENTARIO in cab else None
+        filas = []
+        for n, celdas in enumerate(ws.iter_rows(min_row=2), start=2):
+            celdas = list(celdas)
+            valor = {i: c.value for i, c in enumerate(celdas)}
+            extras = []
+            if i_conf is not None:
+                try:
+                    normalizar_marca(valor.get(i_conf))
+                except ValueError:
+                    extras.append(f"[texto en {COLUMNA_CONFIRMACION}] {_texto_libre(valor.get(i_conf))}")
+            for i, c in enumerate(celdas):
+                if c.comment is not None and _texto_libre(c.comment.text):
+                    columna = cab[i] if i < len(cab) and cab[i] else c.column_letter
+                    extras.append(f"[nota en {columna}] {_texto_libre(c.comment.text)}")
+            filas.append((n, (_txt(valor.get(i_sha)), _txt(valor.get(i_num)), _txt(valor.get(i_leido))),
+                          _texto_libre(valor.get(i_com)) if i_com is not None else "", extras))
+        return i_com is not None, filas
+    finally:
+        wb.close()
+
+
+def registrar_comentarios(salida: Path, ahora: dt.datetime) -> dict:
+    """Lee la columna «COMENTARIO DE PIO», las notas insertadas y el texto libre de «CONFIRMADO POR PIO» del Excel que
+    dejo la pasada anterior y los guarda en ``comentarios_pio.json`` (clave sha256|numero|leido_at, como las marcas):
+    texto nuevo o cambiado se guarda con la hora; la celda vaciada (sin notas ni texto libre) borra el comentario. Una
+    relectura (otro ``leido_at``) no hereda el comentario (D2). Un Excel sin la columna (0.5.0): ``SIN_COLUMNA``; las
+    notas y el texto libre se anaden al comentario guardado y nada se borra. Se ignoran, y se informan, las filas
+    ambiguas y las que ya no tienen lectura. Si el Excel o los comentarios guardados no se pueden leer:
+    ``NO_LEIDOS``, no se cambia nada y la pasada no reescribe el Excel."""
+    excel = salida / "revision_ia.xlsx"
+    informe: dict[str, Any] = {"estado": "LEIDOS", "nuevos": 0, "cambiados": 0, "borrados": 0, "de_notas": 0,
+                               "de_confirmado": 0, "ambiguos": 0, "sin_lectura": 0}
+    try:
+        guardados = leer_comentarios(salida)
+        if not excel.exists():
+            return informe | {"estado": "SIN_EXCEL"}
+        tiene_columna, filas = _comentarios_del_excel(excel)
+        lecturas = _facturas_de_lecturas(salida)
+    except Exception as e:  # noqa: BLE001 - falla cerrado: sin comentarios no se toca nada
+        return {"estado": "NO_LEIDOS", "detalle": type(e).__name__}
+    if not tiene_columna:
+        informe["estado"] = "SIN_COLUMNA"
+    por_fila: dict[tuple[str, str, str], list[tuple[str, list[str]]]] = {}
+    for _, fila, texto, extras in filas:
+        por_fila.setdefault(fila, []).append((texto, extras))
+    cambio = False
+    for fila, contenidos in por_fila.items():
+        destino = lecturas.get(fila, [])
+        if len(destino) > 1 or len({(t, tuple(x)) for t, x in contenidos}) > 1:
+            informe["ambiguos"] += 1
+            continue
+        texto, extras = contenidos[0]
+        if not destino:
+            informe["sin_lectura"] += bool(texto or extras)
+            continue
+        clave = destino[0][0]
+        previo = (guardados.get(clave) or {}).get("texto")
+        base = _texto_libre(texto if tiene_columna else previo or "")
+        nuevo = componer_comentario(base, extras)
+        anadidos = [x for x in extras if x.split("] ", 1)[-1] not in base]
+        informe["de_notas"] += sum(x.startswith("[nota en ") for x in anadidos)
+        informe["de_confirmado"] += sum(x.startswith("[texto en ") for x in anadidos)
+        if not nuevo:
+            if previo is not None and tiene_columna:
+                del guardados[clave]
+                informe["borrados"] += 1
+                cambio = True
+        elif nuevo != previo:
+            informe["nuevos" if previo is None else "cambiados"] += 1
+            guardados[clave] = {"texto": nuevo, "registrado": ahora.isoformat()}
+            cambio = True
+    if cambio:
+        _escribir_json(salida / COMENTARIOS, guardados)
+    return informe
 
 
 def escribir_excel(salida: Path) -> Path:
@@ -773,8 +1020,13 @@ def escribir_excel(salida: Path) -> Path:
         celda.font = Font(bold=True)
     for fila in ws.iter_rows(min_row=2):
         fila[0].fill = verde if fila[0].value == "AUTO_OK" else rojo
+    i_comentario = COLUMNAS_FACTURAS.index(COLUMNA_COMENTARIO) + 1
+    for fila in ws.iter_rows(min_row=2, min_col=i_comentario, max_col=i_comentario):
+        if isinstance(fila[0].value, str) and fila[0].value.startswith("="):
+            fila[0].data_type = "s"  # un comentario que empieza por «=» es texto, no una formula
+    ws.column_dimensions[get_column_letter(i_comentario)].width = 60
     ws.freeze_panes = "A2"
-    columna = get_column_letter(len(COLUMNAS_FACTURAS))
+    columna = get_column_letter(COLUMNAS_FACTURAS.index(COLUMNA_CONFIRMACION) + 1)
     lista = DataValidation(type="list", formula1='"SÍ,NO"', allow_blank=True)
     ws.add_data_validation(lista)
     lista.add(f"{columna}2:{columna}{len(filas) + 1 if filas else 2}")
@@ -814,6 +1066,7 @@ def escribir_excel(salida: Path) -> Path:
 
 def escribir_sumas(salida: Path) -> None:
     ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", salida / CONFIRMACIONES,
+                            salida / COMENTARIOS,
                             *sorted((salida / "lecturas").glob(
         "*.json")), *sorted((salida / "lecturas_anteriores").glob("*.json")),
         *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
@@ -842,7 +1095,8 @@ def main(argv: list[str] | None = None) -> int:
                      solo_seleccion=a.solo_seleccion)
     resumen = {"resultado": informe["resultado"], "puerta": informe["puerta"],
                "estados": dict(Counter(d["estado"] for d in informe["documentos"])),
-               "confirmaciones": (informe.get("confirmaciones") or {}).get("estado")}
+               "confirmaciones": (informe.get("confirmaciones") or {}).get("estado"),
+               "comentarios": (informe.get("comentarios") or {}).get("estado")}
     print(json.dumps(resumen, ensure_ascii=False))
     return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -498,9 +499,9 @@ def test_pasada_con_plazo_y_con_condicion_declarada_de_pio(tmp_path):
     ws = load_workbook(e.salida / "revision_ia.xlsx")["Facturas"]
     cab = [c.value for c in ws[1]]
     filas = [dict(zip(cab, f)) for f in ws.iter_rows(min_row=2, values_only=True)]
-    derivados = sorted(f["Vencimiento derivado"] for f in filas if f["Vencimiento derivado"])
-    assert derivados == ["2027-01-25 PAGO 104.50 DECLARADO:PIO (aviso 2027-01-25 a 2027-01-30)",
-                         "2027-01-30 PAGO 104.50 DERIVADO:PLAZO (aviso 2027-01-30 a 2027-01-30)"]
+    derivados = sorted(f[o.COLUMNA_VENCIMIENTOS] for f in filas if f[o.COLUMNA_VENCIMIENTOS])
+    assert derivados == ["2027-01-25 · 104.50 · PAGO · DECLARADO:PIO (aviso 2027-01-25 a 2027-01-30)",
+                         "2027-01-30 · 104.50 · PAGO · DERIVADO:PLAZO (aviso 2027-01-30 a 2027-01-30)"]
     assert {f["Condiciones de pago"] for f in filas} == {"60 días fecha factura", None, "Domiciliación [CUENTA]"}
 
 
@@ -512,7 +513,7 @@ def test_excel_con_lecturas_anteriores_sin_vencimiento_derivado(tmp_path):
         "ruta": "a.pdf", "sha256": "0" * 64, "leido_at": "t", "prompt": "v2-2026-12-04", "validadores": "2.1.0",
         "facturas": [{"numero": "1", "validacion": val}]}), encoding="utf-8")
     [fila] = o.filas_excel(tmp_path)
-    assert fila[o.COLUMNAS_FACTURAS.index("Vencimiento derivado")] is None
+    assert fila[o.COLUMNAS_FACTURAS.index(o.COLUMNA_VENCIMIENTOS)] is None
 
 
 # ------------------------------------- 0.4.0: relectura de las que quedaron solo por «sin vencimientos» (Pio, 2026-12-08)
@@ -694,7 +695,8 @@ def test_excel_con_columna_de_confirmacion_y_lista_si_no(tmp_path):
     from openpyxl import load_workbook
 
     ws = load_workbook(e.salida / "revision_ia.xlsx")["Facturas"]
-    assert ws.cell(1, len(o.COLUMNAS_FACTURAS)).value == o.COLUMNA_CONFIRMACION == "CONFIRMADO POR PIO"
+    assert ws.cell(1, len(o.COLUMNAS_FACTURAS) - 1).value == o.COLUMNA_CONFIRMACION == "CONFIRMADO POR PIO"
+    assert ws.cell(1, len(o.COLUMNAS_FACTURAS)).value == o.COLUMNA_COMENTARIO == "COMENTARIO DE PIO"
     [lista] = ws.data_validations.dataValidation
     assert lista.type == "list" and lista.formula1 == '"SÍ,NO"' and lista.allow_blank
     assert str(lista.sqref) == "U2:U3"
@@ -856,11 +858,12 @@ def test_excel_de_la_041_sin_columna(tmp_path):
 
     wb = Workbook()
     wb.active.title = "Facturas"
-    wb.active.append(o.COLUMNAS_FACTURAS[:-1])
+    wb.active.append(o.COLUMNAS_FACTURAS[:-2])
     wb.save(e.salida / "revision_ia.xlsx")
-    assert _otra_pasada(e, 60)["confirmaciones"]["estado"] == "SIN_COLUMNA"
+    informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"]["estado"] == "SIN_COLUMNA" and informe["comentarios"]["estado"] == "SIN_COLUMNA"
     cab, filas = _hoja(e.salida)
-    assert cab[-1] == o.COLUMNA_CONFIRMACION and len(filas) == 2
+    assert cab[-2:] == [o.COLUMNA_CONFIRMACION, o.COLUMNA_COMENTARIO] and len(filas) == 2
 
 
 def test_primera_pasada_sin_excel(tmp_path):
@@ -876,8 +879,9 @@ def test_filas_ambiguas_se_ignoran(tmp_path):
     wb = load_workbook(e.salida / "revision_ia.xlsx")
     ws = wb["Facturas"]
     fila = [c.value for c in ws[2]]
-    ws.append(fila[:-1] + ["NO"])  # la misma factura dos veces con marcas distintas
-    ws.cell(2, len(o.COLUMNAS_FACTURAS)).value = "SÍ"
+    j = o.COLUMNAS_FACTURAS.index(o.COLUMNA_CONFIRMACION)
+    ws.append(fila[:j] + ["NO"] + fila[j + 1:])  # la misma factura dos veces con marcas distintas
+    ws.cell(2, j + 1).value = "SÍ"
     wb.save(e.salida / "revision_ia.xlsx")
     informe = _otra_pasada(e, 60)["confirmaciones"]
     assert informe["ambiguas"] == 1 and informe["nuevas"] == 0
@@ -896,3 +900,314 @@ def test_la_relectura_no_hereda_la_marca(tmp_path, monkeypatch):
     [guardada] = json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8")).values()
     assert guardada["valor"] == "NO"
     assert o.contar_confirmaciones(o.leer_confirmaciones(e.salida))["A50004324"]["noes"] == 1
+
+
+# --------------- 0.6.0: vencimientos visibles, comprobacion al escribir, COMENTARIO DE PIO y notas (Pio, 2026-12-10)
+
+
+def _validada(*facturas: dict, texto: str = "") -> list[dict]:
+    return o.validar_y_sanear({"facturas": list(facturas)}, texto)
+
+
+def test_vencimientos_excel_leido_dos_y_abono_en_positivo():
+    [f] = _validada(factura(vencimientos=[{"fecha": "11/07/2026", "importe": "89,31"},
+                                          {"fecha": "2026-08-11", "importe": "15,19"}], total_a_pagar="104,50"))
+    assert o.vencimientos_excel(f, f["validacion"]) == [
+        {"fecha": "2026-07-11", "importe": "89.31", "procedencia": "LEÍDO"},
+        {"fecha": "2026-08-11", "importe": "15.19", "procedencia": "LEÍDO"}]
+    abono = {"vencimientos": [{"fecha": "10/12/2026", "importe": "-12,50"}]}
+    assert o.vencimientos_excel(abono, {"validadores": {"VENCIMIENTOS": "OK"}})[0]["importe"] == "12.50"
+
+
+def test_vencimientos_excel_r14_importe_igual_al_total():
+    [f] = _validada(factura(total_factura="104,50", vencimientos=[{"fecha": "07/08/2026", "importe": None}]))
+    assert f["validacion"]["validadores"]["VENCIMIENTOS"] == "OK_R14"
+    assert o.vencimientos_excel(f, f["validacion"]) == [
+        {"fecha": "2026-08-07", "importe": "104.50", "procedencia": "DERIVADO:R14"}]
+    assert o.texto_vencimiento(o.vencimientos_excel(f, f["validacion"])[0]) == "2026-08-07 · 104.50 · DERIVADO:R14"
+
+
+def test_vencimientos_excel_plazo_y_declarado_pio():
+    [plazo] = _validada(factura(condiciones_pago="60 días fecha factura", **SIN_VENC))
+    [e] = o.vencimientos_excel(plazo, plazo["validacion"])
+    assert (e["fecha"], e["importe"], e["procedencia"], e["sentido"]) == ("2027-01-30", "104.50", "DERIVADO:PLAZO",
+                                                                         "PAGO")
+    [guimera] = _validada(factura(emisor="E12943437", tipo_documento_literal="Factura", **SIN_VENC))
+    assert o.texto_vencimiento(o.vencimientos_excel(guimera, guimera["validacion"])[0]) == (
+        "2027-01-25 · 104.50 · PAGO · DECLARADO:PIO (aviso 2027-01-25 a 2027-01-30)")
+
+
+def test_vencimientos_excel_incompletos_se_ven_como_tales():
+    f = {"vencimientos": [{"fecha": None, "importe": "10,00"}, {"fecha": "01/01/2027", "importe": None}]}
+    es = o.vencimientos_excel(f, {"validadores": {"VENCIMIENTOS": "IMPORTE_ILEGIBLE"}})
+    assert [o.texto_vencimiento(x) for x in es] == ["SIN_FECHA · 10.00 · LEÍDO", "2027-01-01 · SIN_IMPORTE · LEÍDO"]
+
+
+TEXTO_TRES = "FACTURA F-1 F-2 F-3 01/12/2026"
+
+
+def _tres_con_comun(*vencimientos) -> list[dict]:
+    vs = [{"fecha": fch, "importe": imp} for fch, imp in vencimientos]
+    return [factura(numero=n, vencimientos=vs, total_a_pagar=None) for n in ("F-1", "F-2", "F-3")]
+
+
+def test_d1_vencimiento_comun_entra_una_sola_vez_en_el_cashflow():
+    """CONDICION DE PIO (D1, 2026-12-10): 3 facturas de un documento con un vencimiento comun dan UNA entrada con las
+    3 facturas, y la suma de importes es la del vencimiento, no el triple."""
+    facturas = _validada(*_tres_con_comun(("10/12/2026", "313,50")), texto=TEXTO_TRES)
+    assert {f["validacion"]["validadores"]["VENCIMIENTOS"] for f in facturas} == {"OK_VENCIMIENTO_COMUN"}
+    assert {f["validacion"]["resultado"] for f in facturas} == {"AUTO_OK"}
+    [entrada] = o.vencimientos_para_cashflow({"facturas": facturas})
+    assert entrada == {"fecha": "2026-12-10", "importe": "313.50", "sentido": "PAGO",
+                       "procedencia": "LEÍDO_COMÚN_DEL_DOCUMENTO", "facturas": ["F-1", "F-2", "F-3"]}
+    assert sum(Decimal(x["importe"]) for x in o.vencimientos_para_cashflow({"facturas": facturas})) == Decimal("313.50")
+
+
+def test_d1_dos_vencimientos_comunes_distintos_dan_dos_entradas():
+    facturas = _validada(*_tres_con_comun(("10/12/2026", "200,00"), ("10/01/2027", "113,50")), texto=TEXTO_TRES)
+    entradas = o.vencimientos_para_cashflow({"facturas": facturas})
+    assert [(x["fecha"], x["importe"], len(x["facturas"])) for x in entradas] == [
+        ("2026-12-10", "200.00", 3), ("2027-01-10", "113.50", 3)]
+
+
+def test_d1_vencimientos_propios_iguales_de_dos_facturas_no_se_juntan():
+    """Solo se junta lo comun: dos facturas con su propio vencimiento del mismo dia e importe son dos entradas."""
+    facturas = _validada(factura(numero="F-1"), factura(numero="F-2"), texto="FACTURA F-1 F-2 01/12/2026")
+    assert [x["facturas"] for x in o.vencimientos_para_cashflow({"facturas": facturas})] == [["F-1"], ["F-2"]]
+
+
+def test_d1_solo_facturas_auto_ok_y_con_fecha_e_importe():
+    facturas = _validada(factura(numero="F-1"), factura(numero="F-2", destinatario=NIF_OTRA_TITULAR),
+                         texto="FACTURA F-1 F-2 01/12/2026")
+    assert [x["facturas"] for x in o.vencimientos_para_cashflow({"facturas": facturas})] == [["F-1"]]
+
+
+def test_excel_columna_vencimientos_con_el_comun_del_documento(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("tres.pdf", respuesta=respuesta_ok(*_tres_con_comun(("10/12/2026", "313,50"))), texto=TEXTO_TRES)
+    e.pdf("una.pdf", respuesta=respuesta_ok(factura(numero="A-1")), texto="FACTURA A-1 01/12/2026")
+    o.pasada(e.salida, e.dep())
+    filas = {f["Factura"]: f[o.COLUMNA_VENCIMIENTOS] for f in _hoja(e.salida)[1]}
+    assert filas["A-1"] == "2026-12-10 · 104.50 · LEÍDO"
+    assert {filas[n] for n in ("F-1", "F-2", "F-3")} == {
+        "2026-12-10 · 313.50 · LEÍDO_COMÚN_DEL_DOCUMENTO (3 facturas, una vez en el cashflow)"}
+
+
+def _lectura_a_mano(salida: Path, facturas: list[dict], sha: str = "a" * 64) -> Path:
+    ruta = salida / "lecturas" / f"{sha}.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"ruta": "x.pdf", "sha256": sha, "leido_at": "2026-12-11T10:30:00+01:00",
+                                "prompt": o.PROMPT_VERSION, "validadores": "2.3.0", "facturas": facturas}),
+                    encoding="utf-8")
+    return ruta
+
+
+@pytest.mark.parametrize("vencimientos", [[], [{"fecha": None, "importe": "104,50"}],
+                                          [{"fecha": "10/12/2026", "importe": None}, {"fecha": "x", "importe": None}]])
+def test_b_auto_ok_sin_vencimiento_con_fecha_e_importe_sale_en_revision(tmp_path, vencimientos):
+    val = {"resultado": "AUTO_OK", "causas": [], "procedencia": [], "derivado_tipo": [],
+           "validadores": {"VENCIMIENTOS": "OK"}, "vencimiento_derivado": None}
+    ruta = _lectura_a_mano(tmp_path, [{"numero": "F-1", "vencimientos": vencimientos, "validacion": val}])
+    antes = ruta.read_bytes()
+    [fila] = o.filas_excel(tmp_path)
+    assert (fila[0], fila[1]) == ("REVISION", "VENCIMIENTO_SIN_FECHA_O_IMPORTE")
+    assert ruta.read_bytes() == antes  # la lectura guardada no se toca
+    # Una marca guardada sobre esa fila cuenta como REVISION (no suma hacia N=5).
+    assert o._facturas_de_lecturas(tmp_path)[("a" * 12, "F-1", "2026-12-11T10:30:00+01:00")][0][1]["resultado"] == (
+        "REVISION")
+
+
+def test_b_auto_ok_con_vencimiento_completo_sigue_auto_ok(tmp_path):
+    val = {"resultado": "AUTO_OK", "causas": [], "procedencia": [], "derivado_tipo": [],
+           "validadores": {"VENCIMIENTOS": "OK"}, "vencimiento_derivado": None}
+    _lectura_a_mano(tmp_path, [{"numero": "F-1", "vencimientos": [{"fecha": "10/12/2026", "importe": "1,00"}],
+                                "validacion": val}])
+    assert o.filas_excel(tmp_path)[0][:2] == ("AUTO_OK", "")
+
+
+def _escribir_en(salida: Path, columna: str, valores: dict, notas: dict | None = None) -> None:
+    from openpyxl import load_workbook
+    from openpyxl.comments import Comment
+
+    wb = load_workbook(salida / "revision_ia.xlsx")
+    ws = wb["Facturas"]
+    cab = [c.value for c in ws[1]]
+    i, j = cab.index("Factura"), cab.index(columna)
+    for fila in ws.iter_rows(min_row=2):
+        if fila[i].value in valores:
+            fila[j].value = valores[fila[i].value]
+        if notas and fila[i].value in notas:
+            fila[j].comment = Comment(notas[fila[i].value], "Pio")
+    wb.save(salida / "revision_ia.xlsx")
+
+
+def _comentarios(salida: Path) -> dict:
+    ruta = salida / o.COMENTARIOS
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
+
+
+def test_comentario_nuevo_cambiado_y_borrado_se_conserva_entre_pasadas(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "vencimiento real 11/7/26"})
+    informe = _otra_pasada(e, 60)
+    assert (informe["comentarios"]["estado"], informe["comentarios"]["nuevos"]) == ("LEIDOS", 1)
+    assert informe["confirmaciones"]["excel"] == "REESCRITO"
+    filas = {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}
+    assert filas == {"A-1": "vencimiento real 11/7/26", "B-2": None}
+    [guardado] = _comentarios(e.salida).values()
+    assert guardado == {"texto": "vencimiento real 11/7/26", "registrado": e.hora.isoformat()}
+    assert f"*{o.COMENTARIOS}\n" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    # Sin cambios, la pasada siguiente no registra nada y la hora se conserva.
+    assert _otra_pasada(e, 60)["comentarios"]["nuevos"] == 0
+    assert list(_comentarios(e.salida).values()) == [guardado]
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "otro texto"})
+    assert _otra_pasada(e, 60)["comentarios"]["cambiados"] == 1
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": None})
+    assert _otra_pasada(e, 60)["comentarios"]["borrados"] == 1
+    assert _comentarios(e.salida) == {}
+    assert {f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]} == {None}
+
+
+def test_d3_nota_pasa_al_comentario_y_no_vuelve_como_nota(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "texto de Pio"},
+                 notas={"A-1": "nota uno", "B-2": "nota  dos\ncon salto"})
+    informe = _otra_pasada(e, 60)["comentarios"]
+    assert (informe["nuevos"], informe["de_notas"]) == (2, 2)
+    filas = {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}
+    assert filas == {"A-1": "texto de Pio | [nota en COMENTARIO DE PIO] nota uno",
+                     "B-2": "[nota en COMENTARIO DE PIO] nota dos con salto"}
+    from openpyxl import load_workbook
+
+    ws = load_workbook(e.salida / "revision_ia.xlsx")["Facturas"]
+    assert not [c for fila in ws.iter_rows() for c in fila if c.comment is not None]
+    # La pasada siguiente lee el comentario ya compuesto: nada cambia ni se duplica.
+    siguiente = _otra_pasada(e, 60)["comentarios"]
+    assert (siguiente["nuevos"], siguiente["cambiados"], siguiente["de_notas"]) == (0, 0, 0)
+    assert {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]} == filas
+
+
+def test_texto_libre_en_confirmado_pasa_al_comentario_y_no_es_marca(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SIN VENCIMIENTO, PAGO EN CONDICION", "B-2": "SÍ"})
+    informe = _otra_pasada(e, 60)
+    assert len(informe["confirmaciones"]["invalidas"]) == 1 and informe["confirmaciones"]["nuevas"] == 1
+    assert informe["comentarios"]["de_confirmado"] == 1
+    filas = {f["Factura"]: f for f in _hoja(e.salida)[1]}
+    assert filas["A-1"][o.COLUMNA_CONFIRMACION] is None
+    assert filas["A-1"][o.COLUMNA_COMENTARIO] == "[texto en CONFIRMADO POR PIO] SIN VENCIMIENTO, PAGO EN CONDICION"
+    assert filas["B-2"][o.COLUMNA_CONFIRMACION] == "SÍ"
+
+
+def test_la_relectura_no_hereda_el_comentario(tmp_path, monkeypatch):
+    """D2: el comentario queda en el JSON con la clave de la lectura anterior; la fila nueva sale sin comentario."""
+    e, d, sha, _ = _relectura_preparada(tmp_path, monkeypatch)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"F-1": "de la lectura anterior"})
+    e.hora = e.hora + dt.timedelta(hours=1)
+    informe = o.pasada(e.salida, d)
+    assert informe["comentarios"]["nuevos"] == 1 and informe["documentos"][0]["relectura"] is True
+    [fila] = _hoja(e.salida)[1]
+    assert fila[o.COLUMNA_COMENTARIO] is None
+    [(clave, guardado)] = _comentarios(e.salida).items()
+    assert clave.startswith(sha) and guardado["texto"] == "de la lectura anterior"
+
+
+def test_comentarios_en_filas_ambiguas_se_ignoran(tmp_path):
+    e = _dos_leidas(tmp_path)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    ws = wb["Facturas"]
+    fila = [c.value for c in ws[2]]
+    ws.append(fila[:-1] + ["uno"])
+    ws.cell(2, len(o.COLUMNAS_FACTURAS)).value = "otro"
+    wb.save(e.salida / "revision_ia.xlsx")
+    informe = _otra_pasada(e, 60)["comentarios"]
+    assert informe["ambiguos"] == 1 and informe["nuevos"] == 0
+    assert _comentarios(e.salida) == {}
+
+
+def test_excel_sin_columna_de_comentario_recoge_notas_y_no_borra(tmp_path):
+    """Excel de la 0.5.0: SIN_COLUMNA; los comentarios guardados se conservan y las notas se anaden."""
+    e = _dos_leidas(tmp_path)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "guardado"})
+    _otra_pasada(e, 60)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    ws = wb["Facturas"]
+    ws.delete_cols(len(o.COLUMNAS_FACTURAS))
+    wb.save(e.salida / "revision_ia.xlsx")
+    _escribir_en(e.salida, "Causas", {}, notas={"B-2": "nota en la 0.5.0"})
+    informe = _otra_pasada(e, 60)["comentarios"]
+    assert informe["estado"] == "SIN_COLUMNA" and informe["borrados"] == 0 and informe["nuevos"] == 1
+    filas = {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}
+    assert filas == {"A-1": "guardado", "B-2": "[nota en Causas] nota en la 0.5.0"}
+
+
+def test_comentarios_guardados_ilegibles_no_se_reescribe_el_excel(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "algo"})
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    (e.salida / o.COMENTARIOS).write_text(json.dumps({"x": {"texto": ""}}), encoding="utf-8")
+    informe = _otra_pasada(e, 60)
+    assert informe["comentarios"]["estado"] == "NO_LEIDOS"
+    assert informe["confirmaciones"]["excel"] == "NO_REESCRITO:COMENTARIOS_NO_LEIDOS"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+
+
+def test_comentario_que_empieza_por_igual_es_texto(tmp_path):
+    e = _dos_leidas(tmp_path)
+    _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"A-1": "revisar"})
+    _otra_pasada(e, 60)
+    (clave, _), = _comentarios(e.salida).items()
+    o._escribir_json(e.salida / o.COMENTARIOS, {clave: {"texto": "=SUMA(A1)", "registrado": "t"}})
+    o.escribir_excel(e.salida)
+    assert {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}["A-1"] == "=SUMA(A1)"
+    assert _otra_pasada(e, 60)["comentarios"]["cambiados"] == 0
+
+
+# ---------------------------------------------- 0.6.0 (F): carga unica de los comentarios del 2026-12-10
+
+
+def _csv(salida: Path, filas: list[tuple]) -> Path:
+    ruta = salida.parent / "comentarios.csv"
+    lineas = [";".join(("Fila (Excel del 2026-12-10)", "Laboratorio", "Factura", "SHA", "Leído", "Dónde",
+                        "Texto de Pio"))]
+    lineas += [";".join(f) for f in filas]
+    ruta.write_text("\n".join(lineas) + "\n", encoding="utf-8-sig")
+    return ruta
+
+
+def test_sembrar_comentarios_casa_por_sha_factura_y_leido(tmp_path):
+    from src.facturas.lector_ia import sembrar_comentarios as s
+
+    e = _dos_leidas(tmp_path)
+    filas = {f["Factura"]: f for f in _hoja(e.salida)[1]}
+    a, b = filas["A-1"], filas["B-2"]
+    ruta = _csv(e.salida, [
+        ("2", "LAB", "A-1", a["SHA"], a["Leído"], "TEXTO_EN_U", "texto de Pio"),
+        ("2", "LAB", "A-1", a["SHA"], a["Leído"], "NOTA_INSERTADA_EN_U", "su nota"),
+        ("3", "LAB", "B-2", b["SHA"], "2026-01-01T00:00:00+01:00", "TEXTO_EN_U", "sin lectura")])
+    # Con el Excel de la 0.6.0 (con la columna) no se carga: la pasada leeria la celda vacia como «borrado».
+    with pytest.raises(ValueError, match="EXCEL_YA_CON_COLUMNA_DE_COMENTARIO"):
+        s.sembrar(e.salida, s.leer_csv(ruta), e.hora, aplicar=True)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    wb["Facturas"].delete_cols(len(o.COLUMNAS_FACTURAS))  # el Excel de la 0.5.0, como el del 2026-12-11
+    wb.save(e.salida / "revision_ia.xlsx")
+    prueba = s.sembrar(e.salida, s.leer_csv(ruta), e.hora, aplicar=False)
+    assert (prueba["cargadas"], prueba["nuevos"], prueba["aplicado"]) == (2, 1, False)
+    assert prueba["no_cargadas"] == [{"fila": "3", "factura": "B-2", "motivo": "SIN_LECTURA"}]
+    assert not (e.salida / o.COMENTARIOS).exists()
+    s.sembrar(e.salida, s.leer_csv(ruta), e.hora, aplicar=True)
+    [guardado] = _comentarios(e.salida).values()
+    assert guardado["texto"] == ("[texto en CONFIRMADO POR PIO] texto de Pio | "
+                                 "[nota en CONFIRMADO POR PIO] su nota")
+    assert f"*{o.COMENTARIOS}\n" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    # Repetirla no duplica; la pasada siguiente lleva el comentario al Excel (aunque el Excel no tenga la columna).
+    assert s.sembrar(e.salida, s.leer_csv(ruta), e.hora, aplicar=True)["sin_cambio"] == 1
+    _otra_pasada(e, 60)
+    assert {f["Factura"]: f[o.COLUMNA_COMENTARIO] for f in _hoja(e.salida)[1]}["A-1"] == guardado["texto"]
+    assert list(_comentarios(e.salida).values()) == [guardado]

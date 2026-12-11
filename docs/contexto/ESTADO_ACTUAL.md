@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-10 (ventana de Fedefarma: las 5 de la primera tanda NORMALIZADA y CONCILIADA por la ruta
+Actualizado: 2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
+vencimiento con fecha e importe, columna «COMENTARIO DE PIO», notas al comentario, vencimiento común una vez por
+documento; pasada de las 10:30 con los 26 SÍ de Pio guardados); 2026-12-10 (ventana de Fedefarma: las 5 de la primera tanda NORMALIZADA y CONCILIADA por la ruta
 manual con `fedefarma-local` 1.3.2, todas las tandas `TANDA_OK`; PIO con 123 CONCILIADA y 3 PENDIENTE_CONCILIAR;
 flags encendidos por Pio; `da9aa33` en origin); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual, `fedefarma-local` 1.3.2, contrato
 `BLOQUEANTE`, D-F1 id 1 y D-F2 `DERIVADO:IVA_RE`; simulación READ_ONLY: 18 de 81 conciliarían, las 5 de la tanda
@@ -511,6 +513,22 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Orquestador 0.4.1 (Pio, 2026-12-08, `ec2ed37`):** en la relectura se escribe primero la lectura nueva entera
   (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
   cualquiera de los dos pasos deja la anterior en su sitio.
+
+### Lector IA 0.6.0: vencimientos visibles y comentarios de Pio (2026-12-11, en sombra)
+
+- **Pasada de las 10:30 del 2026-12-11 (orquestador 0.5.0):** `PASADA_OK`; las 26 marcas SÍ que Pio puso el
+  2026-12-10 se registraron (`nuevas: 26`, 0 inválidas, 0 ambiguas) en `confirmaciones_pio.json` y el Excel se
+  reescribió con ellas. Contadores hacia N=5 (en sombra, sin autoridad): Dermofarm (A08283624) 11 SÍ de 11 PDF,
+  Hygie31/Ecoceutics (B17733601) 9 de 9 y Pierre Fabre Ibérica (A08008724) 6 de 6; los tres alcanzan N=5. Los
+  textos y notas de Pio del 2026-12-10 están en `comentarios_pio_revision_ia_2026-12-10.csv` (26 filas).
+- **Orquestador 0.6.0 (DECISIONES DE PIO del 2026-12-10, punto 4, opción (b), D1–D3; reglas en REGLAS_CRITICAS,
+  «N = 5»):** columna «Vencimientos (fecha · importe · procedencia)»; `AUTO_OK` sin vencimiento con fecha e importe
+  → `REVISION` `VENCIMIENTO_SIN_FECHA_O_IMPORTE`; columna «COMENTARIO DE PIO» en `comentarios_pio.json`; notas y
+  texto libre de «CONFIRMADO POR PIO» al comentario; `vencimientos_para_cashflow` (D1); carga única
+  `sembrar_comentarios` del CSV. Ensayo READ_ONLY sobre el staging: de 128 facturas, 77 `AUTO_OK` y las 77 con
+  vencimiento visible (35 leídos, 32 R14, 12 declarados por Pio), 0 pasan a `REVISION` por la comprobación nueva;
+  la carga del CSV casa 26 de 26 (sin aplicar).
+- **Tests:** `tests/facturas/lector_ia/test_orquestador_staging.py`.
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 
