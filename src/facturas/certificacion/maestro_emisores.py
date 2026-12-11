@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-VERSION = "1.8.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02); 1.4.0: alliance-local 1.3.4 certificado (Pio, 2026-12-02); 1.5.0: alliance-local 1.3.5 certificado (Pio, 2026-12-07); 1.6.0: cofares-local 2.2.1 certificado (Pio, 2026-12-09); 1.7.0: cofares-local 2.2.2 certificado (Pio, 2026-12-10); 1.8.0: fedefarma-local 1.3.2 (Pio, 2026-12-10)
+VERSION = "1.9.0"  # 1.1.0: A80904576 (Cofares), orden de Pio del 2026-11-29; 1.2.0: suavinex-local 1.2.0 (Pio, 2026-11-30); 1.3.0: cofares-local 2.2.1 (Pio, 2026-12-02); 1.4.0: alliance-local 1.3.4 certificado (Pio, 2026-12-02); 1.5.0: alliance-local 1.3.5 certificado (Pio, 2026-12-07); 1.6.0: cofares-local 2.2.1 certificado (Pio, 2026-12-09); 1.7.0: cofares-local 2.2.2 certificado (Pio, 2026-12-10); 1.8.0: fedefarma-local 1.3.2 (Pio, 2026-12-10); 1.9.0: fedefarma-local 1.3.2 certificado (Pio, 2026-12-11)
 
 CERTIFICADO = "CERTIFICADO"
 SOMBRA = "SOMBRA"
@@ -47,8 +47,9 @@ MAESTRO_EMISORES = MappingProxyType(dict([
     # 2.2.1 (Pio, 2026-12-02), certificado (Pio, 2026-12-09); 2.2.2 la sustituye, certificada (Pio, 2026-12-10).
     _e("A80904576", "COFARES", "cofares-local", "2.2.2", CERTIFICADO),
     _e("B03074093", "SUAVINEX", "suavinex-local", "1.2.0", SOMBRA),
-    # 1.3.2 en el registro, con autoridad solo en la ruta manual (Pio, 2026-12-10): SOMBRA (CERTIFICADO = automatica).
-    _e("F08173395", "FEDEFARMA", "fedefarma-local", "1.3.2", SOMBRA),
+    # 1.3.2 en el registro, con autoridad solo en la ruta manual (Pio, 2026-12-10); certificada para la noche (Pio,
+    # 2026-12-11: N1 lee y concilia, F2 (a) sin documentos con facturas de servicio).
+    _e("F08173395", "FEDEFARMA", "fedefarma-local", "1.3.2", CERTIFICADO),
     _e("B30462451", "HPLUS CONSUMO", "hplus-consumo-local", None, SOMBRA),
     _e("B55688410", "EPORTS", "eports-local", None, SOMBRA),
     _e("A61674347", "LOGISTA PHARMA", "logista-pharma-local", None, SOMBRA),

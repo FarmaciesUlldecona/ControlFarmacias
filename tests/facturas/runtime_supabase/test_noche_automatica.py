@@ -276,10 +276,12 @@ def test_es_alliance_con_el_criterio_de_la_conciliacion(nombre, alliance):
     ("ALLIANCE HEALTHCARE ESPANA", None, True), ("CENCORA", None, True), ("COFARES", None, True),
     (None, "GRUPO COFARES", True), ("7.- COFARES", None, True),
     (None, "COFARES CATALUNA Y ARAGON", False),  # fuera de la lista cerrada de alias: falla cerrado
-    ("3.- HEFAME", None, False), ("FEDEFARMA", None, False),
+    ("3.- HEFAME", None, False), ("FEDEFARMA", None, True), ("2.- FEDERACIO FARMACEUTICA S C", None, True),
+    ("FEDEFARMA NORTE", None, False),  # fuera de la lista cerrada de alias: falla cerrado
     (None, None, False)])
 def test_concilia_de_noche_alliance_o_cofares(nombre, literal, concilia):
-    # DECISION DE PIO del 2026-12-09 (N1): la noche concilia Alliance y Cofares; los demas siguen con NO_ALLIANCE (N2).
+    # DECISION DE PIO del 2026-12-09 (N1): la noche concilia Alliance y Cofares; Fedefarma desde el 2026-12-11 (N1); los
+    # demas siguen con NO_ALLIANCE (N2).
     assert na.concilia_de_noche({"proveedor_nombre": nombre, "proveedor_literal": literal}) is concilia
 
 
@@ -294,8 +296,9 @@ def test_numeros_de_un_cambio_r18():
 
 
 def test_autoridad_automatica_alliance_y_cofares_certificadas():
-    # Cofares desde el 2026-12-09 (DECISION DE PIO, N1).
-    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.2")}
+    # Cofares desde el 2026-12-09 y Fedefarma desde el 2026-12-11 (DECISIONES DE PIO, N1).
+    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.2"),
+                                                             ("fedefarma-local", "1.3.2")}
     assert autoridad_automatica_habilitada("alliance-local", "1.3.5") is True
     # Pio, 2026-12-07: la 1.3.5 sustituye a la 1.3.4, que deja de estar certificada para la ruta automatica.
     assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is False

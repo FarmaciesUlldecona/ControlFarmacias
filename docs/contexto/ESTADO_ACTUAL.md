@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
+Actualizado: 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
+corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
 0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
 declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
 2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
@@ -557,6 +558,25 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   importador del extracto del banco.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
+
+### Fedefarma: autoridad nocturna (2026-12-11)
+
+- **Decisiones de Pio (2026-12-11):** N1 la noche lee y concilia Fedefarma; F2 (a) los documentos con alguna factura
+  de servicio no se persisten de noche (`FACTURA_SERVICIO_SIN_REGLA`, a `REVISION`) hasta la regla de factura de
+  servicio; F3 tope de apartadas 20; N2 `NO_ALLIANCE` sin cambios; N5 tandas de reprocesado de Pio (mañana antes de
+  las 20:00: primero las que concilian, después las de albarán ausente; las de servicio, con la regla).
+- **Código:** `fedefarma-local` 1.3.2 en `AUTORIDAD_COMPOSITOR_AUTOMATICO` con el filtro de servicio
+  (`compositor_automatico.tiene_factura_de_servicio`), Fedefarma en `PROVEEDORES_CONCILIACION_NOCTURNA`, motivo en
+  la lista de defectos del documento y maestro de emisores 1.9.0 (F08173395 `CERTIFICADO`). Sin migración.
+- **Preflight READ_ONLY del 2026-12-11** (`C:\ControlFarmacias\estrategia_facturas\fedefarma_nocturna_ventana_1112\`):
+  flags `t | t | f | {PIO}`, sin locks ni claims, función de la 46 presente, 0 reprocesados solicitados y **cola de
+  conciliación `APTA` vacía**: las 3 `PENDIENTE_CONCILIAR` (08005254, 08006123, 0563834757) son `NO_APTA` y no
+  llegan a la cola ni al tope. Simulación repetida, igual que la de las 12:20. Con F2 (a), de los 29 documentos de la
+  cola se persistirían 13: 8 facturas concilian, 4 se apartan (albarán ausente en Farmatic; 4 de 20) y 1 mixta queda
+  `NO_APTA`; los otros 16 documentos llevan alguna factura de servicio (17 de servicio, el abono CF y 5 que
+  conciliarían: VN2605-0003301, -0004082, -0005656, -0008095, -0008902) y esperan a la regla.
+- **Corrección de la propuesta de las 12:20:** las facturas de servicio no se apartan cada noche (son `NO_APTA` y el
+  selector solo toma `APTA`); se quedarían `PENDIENTE_CONCILIAR` sin que nadie las mire.
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 

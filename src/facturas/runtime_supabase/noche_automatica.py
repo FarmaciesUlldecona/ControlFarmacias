@@ -36,7 +36,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
-from .conciliacion import PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES, canonicalizar_proveedor
+from .conciliacion import (PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES, PROVEEDOR_CANONICO_FEDEFARMA,
+                           canonicalizar_proveedor)
 from .lectura_readonly import (
     SQL_COLA_NORMALIZACION,
     SQL_SELECTOR_CONCILIACION,
@@ -248,13 +249,15 @@ def es_alliance(simulacion: dict) -> bool:
                for k in ("proveedor_nombre", "proveedor_literal"))
 
 
-# Proveedores que la noche concilia (lista cerrada). Cofares desde el 2026-12-09 (DECISION DE PIO, N1); el motivo de
-# los demas sigue siendo ``NO_ALLIANCE`` (N2, por compatibilidad de los informes).
-PROVEEDORES_CONCILIACION_NOCTURNA = frozenset({PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES})
+# Proveedores que la noche concilia (lista cerrada). Cofares desde el 2026-12-09 (DECISION DE PIO, N1); Fedefarma
+# desde el 2026-12-11 (DECISION DE PIO, N1; tope de apartadas sin cambios, F3); el motivo de los demas sigue siendo
+# ``NO_ALLIANCE`` (N2, por compatibilidad de los informes).
+PROVEEDORES_CONCILIACION_NOCTURNA = frozenset({PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES,
+                                               PROVEEDOR_CANONICO_FEDEFARMA})
 
 
 def concilia_de_noche(simulacion: dict) -> bool:
-    """Alliance o Cofares, con el mismo criterio de identidad que la conciliacion."""
+    """Alliance, Cofares o Fedefarma, con el mismo criterio de identidad que la conciliacion."""
     return any(canonicalizar_proveedor(simulacion.get(k)) in PROVEEDORES_CONCILIACION_NOCTURNA
                for k in ("proveedor_nombre", "proveedor_literal"))
 

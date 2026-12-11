@@ -1,6 +1,7 @@
 """Compositor productivo de la ruta AUTOMATICA (Hito AUTO-A, decision D1 de Pio, 2026-11-12).
 
-Autoridad de extraccion SOLO para Alliance y Cofares, y SOLO en su version certificada: Cofares ``cofares-local`` 2.2.2
+Autoridad de extraccion SOLO para Alliance, Cofares y Fedefarma (``fedefarma-local`` 1.3.2 desde el 2026-12-11,
+DECISIONES DE PIO: N1 y F2 (a), sin documentos con facturas de servicio), y SOLO en su version certificada: Cofares ``cofares-local`` 2.2.2
 desde el 2026-12-10 (antes 2.2.1 desde el 2026-12-09; DECISIONES DE PIO); Alliance (``alliance-local`` 1.3.5 desde el
 2026-12-07, DECISION DE PIO del 2026-12-04: DIRECTO en ABONOS = abono sin albaran, banco de 183 con 183 en el contrato y
 183 en literalidad, solo cambia 08014334; antes 1.3.4 desde el 2026-12-02, DECISION DE PIO: tipos de pedido no certificados de la 1.3.3, banco de 179 con 179 en el contrato y 179 en
@@ -25,6 +26,7 @@ from typing import Any, Callable, Mapping
 from src.facturas.motor_local.catalogo import ProveedorLocal
 
 from .compositor_manual import (
+    CAMPO_DOCUMENTO,
     CAMPOS_REQUERIDOS_MANUAL,
     LAYOUTS_CON_PUENTE_CERTIFICADO,
     ExtractorDocumentalAutorizado,
@@ -50,7 +52,25 @@ from .worker_normalizacion import WorkerNormalizacion
 AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = MappingProxyType({
     ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
     ProveedorLocal.COFARES: ("cofares-local", "2.2.2"),
+    # Fedefarma nocturno (DECISIONES DE PIO del 2026-12-11: N1 lee y concilia, F2 (a)): ``fedefarma-local`` 1.3.2,
+    # contrato siempre BLOQUEANTE (D-A), y solo documentos sin facturas de servicio (``MOTIVO_SERVICIO_SIN_REGLA``).
+    ProveedorLocal.FEDEFARMA: ("fedefarma-local", "1.3.2"),
 })
+# F2 (a) (DECISION DE PIO del 2026-12-11): de noche, un documento de Fedefarma con alguna factura de servicio (sin
+# albaranes) no se persiste y va a REVISION en el primer fallo (defecto del documento, sin reintentos) hasta que haya
+# una regla de factura de servicio aprobada por Pio. El documento entero, porque la persistencia es por documento.
+LAYOUTS_SIN_SERVICIO_AUTOMATICO = frozenset({"fedefarma-local"})
+MOTIVO_SERVICIO_SIN_REGLA = "FACTURA_SERVICIO_SIN_REGLA"
+
+
+def tiene_factura_de_servicio(documento: Any) -> bool:
+    """Alguna factura del documento normalizado con naturaleza SERVICIOS (sin albaranes). Sin facturas legibles,
+    True: falla cerrado."""
+    facturas = documento.get("facturas") if isinstance(documento, Mapping) else None
+    if not isinstance(facturas, list) or not facturas:
+        return True
+    return any(not isinstance(f, Mapping) or f.get("naturaleza_principal") not in ("MERCANCIA", "MIXTA")
+               for f in facturas)
 
 
 def lectores_autorizados_automatico() -> dict[str, dict]:
@@ -108,6 +128,10 @@ class ExtractorDocumentalAutorizadoAutomatico(ExtractorDocumentalAutorizado):
         resultado = ExtractorDocumentalAutorizado(crear_motor=lambda: motor).extraer(ruta_pdf, campos_pendientes)
         if layout is None:
             return resultado
+        if (layout in LAYOUTS_SIN_SERVICIO_AUTOMATICO and CAMPO_DOCUMENTO in resultado.valores
+                and tiene_factura_de_servicio(resultado.valores[CAMPO_DOCUMENTO])):
+            return ResultadoEtapa(provenance={**resultado.provenance, "layout_version": version,
+                                              "motivo": MOTIVO_SERVICIO_SIN_REGLA})
         return ResultadoEtapa(valores=resultado.valores,
                               provenance={**resultado.provenance, "layout_version": version},
                               uso_ocr=resultado.uso_ocr)

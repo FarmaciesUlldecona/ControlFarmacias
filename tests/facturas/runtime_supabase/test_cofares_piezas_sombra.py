@@ -31,15 +31,18 @@ FEDEFARMA = {"adaptador": "fedefarma-local", "version_adaptador": "1.3.2"}
 
 def test_hoy_alliance_y_cofares_en_las_dos_rutas():
     # DECISION DE PIO: Cofares en la ruta manual desde el 2026-12-08 y en la automatica desde el 2026-12-09.
-    assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE, "cofares-local": COFARES}
+    # Fedefarma tambien en la automatica desde el 2026-12-11 (DECISION DE PIO, N1).
+    assert ca.lectores_autorizados_automatico() == {"alliance-local": ALLIANCE, "cofares-local": COFARES,
+                                                    "fedefarma-local": FEDEFARMA}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         ca.lector_autorizado_automatico()
-    # Fedefarma, solo en la ruta manual desde el 2026-12-10 (DECISION DE PIO).
+    # Fedefarma en la ruta manual desde el 2026-12-10 (DECISION DE PIO).
     assert cm.lectores_autorizados_manual() == {"alliance-local": ALLIANCE, "cofares-local": COFARES,
                                                 "fedefarma-local": FEDEFARMA}
     with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
         cm.lector_autorizado_manual()
-    assert ProveedorLocal.FEDEFARMA not in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
+    assert ca.AUTORIDAD_COMPOSITOR_AUTOMATICO[ProveedorLocal.FEDEFARMA] == ("fedefarma-local", "1.3.2")
+    assert ca.autoridad_automatica_habilitada("fedefarma-local", "1.3.1") is False
     assert ProveedorLocal.COFARES in ca.AUTORIDAD_COMPOSITOR_AUTOMATICO
     assert ProveedorLocal.COFARES in cm.AUTORIDAD_COMPOSITOR_MANUAL
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True

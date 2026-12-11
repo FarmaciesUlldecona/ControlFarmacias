@@ -113,9 +113,10 @@ def test_cofares_con_autoridad_en_las_dos_rutas():
     for otro in ("hefame-local", "suavinex-local", None):
         assert cm.autoridad_manual_habilitada(otro) is False
     from src.facturas.runtime_supabase import compositor_automatico as ca
-    # Ruta automatica desde el 2026-12-09 (DECISION DE PIO, N1); sin Fedefarma.
+    # Ruta automatica desde el 2026-12-09 (DECISION DE PIO, N1); Fedefarma desde el 2026-12-11 (N1).
     assert dict(ca.AUTORIDAD_COMPOSITOR_AUTOMATICO) == {ProveedorLocal.ALLIANCE: ("alliance-local", "1.3.5"),
-                                                         ProveedorLocal.COFARES: ("cofares-local", "2.2.2")}
+                                                         ProveedorLocal.COFARES: ("cofares-local", "2.2.2"),
+                                                         ProveedorLocal.FEDEFARMA: ("fedefarma-local", "1.3.2")}
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.2") is True
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.0") is False
     assert ca.autoridad_automatica_habilitada("cofares-local", "2.2.1") is False  # sustituida por la 2.2.2 (2026-12-10)

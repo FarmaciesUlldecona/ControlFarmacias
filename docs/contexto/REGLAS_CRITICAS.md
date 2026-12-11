@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-11 (validadores IA 2.5.0: la SL titular de Sant Lluc 34 por pareja con sus 4 emisores;
+Actualizado: 2026-12-11 (Fedefarma con autoridad nocturna: N1 la noche lee y concilia `fedefarma-local` 1.3.2, F2 (a)
+documentos con factura de servicio a `REVISION` con `FACTURA_SERVICIO_SIN_REGLA`, F3 tope 20, N2 sin cambios, N5 por
+tandas de Pio; maestro 1.9.0; decisiones de Pio); 2026-12-11 (validadores IA 2.5.0: la SL titular de Sant Lluc 34 por pareja con sus 4 emisores;
 decisión de Pio); 2026-12-11 (lector IA en sombra, validadores 2.4.0 y orquestador 0.7.0: prefijo «ES» del NIF solo con
 NIF válido detrás, titulares declarados por pareja emisor + huella del titular, `destinatario_pio.json` con la
 decisión de Pio por PDF, PDF retirado fuera del Excel y de N, `--salida` exacta; decisiones de Pio); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual: `fedefarma-local` 1.3.2 en el registro,
@@ -1117,6 +1119,15 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   (ni lectura ni conciliación). Primera tanda de 5 aprobada por Pio (VN2605-0003814, -0004330, -0004590, -0005381,
   -0006736), 2BJ y 2BP el mismo día antes de las 20:00, con reprocesado y flags de Pio; la VN2605-0006519, de otra
   titular, fuera.
+  **Desde el 2026-12-11 (DECISIONES DE PIO), también en la ruta automática:** `AUTORIDAD_COMPOSITOR_AUTOMATICO` con
+  `fedefarma-local` 1.3.2 y maestro de emisores 1.9.0 con F08173395 `CERTIFICADO`. **N1:** la noche lee y concilia
+  Fedefarma (`noche_automatica.PROVEEDORES_CONCILIACION_NOCTURNA`). **F2 (a):** de noche, un documento de Fedefarma
+  con alguna factura de servicio (naturaleza `SERVICIOS`, sin albaranes) no se persiste: motivo
+  `FACTURA_SERVICIO_SIN_REGLA`, defecto del documento, a `REVISION` en el primer fallo y sin reintentos; el documento
+  entero, porque la persistencia es por documento. La ruta manual no cambia. Hasta que Pio apruebe la regla de
+  factura de servicio. **F3:** tope de apartadas 20, sin cambios. **N2:** el motivo de los proveedores sin conciliación
+  nocturna sigue siendo `NO_ALLIANCE`. **N5:** los documentos de Fedefarma de la cola vuelven solo por reprocesado
+  de Pio, por tandas (primero los que concilian), no la noche del commit.
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de

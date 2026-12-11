@@ -60,6 +60,8 @@ MOTIVOS_DEFECTO_DOCUMENTO = frozenset({
     "TOTAL_DOCUMENTAL_NO_EXPLICADO",
     "TOTAL_DOCUMENTAL_NO_EVALUABLE",
     "DESTINATARIO_NO_ES_PIO",  # contrato 1.1.0 (orden de Pio del 2026-11-29)
+    # F2 (a) de Fedefarma nocturno (DECISION DE PIO del 2026-12-11): documento con factura de servicio sin regla.
+    "FACTURA_SERVICIO_SIN_REGLA",
 })
 
 # Lista C (almacenamiento, D1 y D5): TRANSITORIO, con reintentos y espera (R3).

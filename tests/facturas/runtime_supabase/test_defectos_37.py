@@ -45,7 +45,8 @@ def test_listas_de_la_decision_d5():
     # listas A y B: un PDF no cambia al reintentar.
     from src.facturas.certificacion.contrato import CODIGOS_FALLO
 
-    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO
+    # F2 (a) de Fedefarma nocturno (DECISION DE PIO, 2026-12-11): documento con factura de servicio sin regla.
+    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO | {"FACTURA_SERVICIO_SIN_REGLA"}
     assert len(CODIGOS_FALLO) == 9  # contrato 1.1.0: DESTINATARIO_NO_ES_PIO (orden de Pio del 2026-11-29)
     assert cf.MOTIVOS_ALMACENAMIENTO == frozenset(LISTA_C)
     assert len(LISTA_A) == 15 and len(LISTA_B) == 2 and len(LISTA_C) == 6
