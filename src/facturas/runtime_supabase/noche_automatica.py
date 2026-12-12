@@ -32,7 +32,7 @@ import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
@@ -152,6 +152,20 @@ class Noche:
             "defectos": sum(d["clase"] == "DEFECTO" for d in self.documentos),
             "conciliadas": len(self.conciliaciones),
         }
+
+    def servicio(self) -> dict:
+        """Migracion 48: facturas de servicio guardadas sin conciliacion esta noche. Solo para informe.json y
+        resumen.txt: la fila de cf_noches_automaticas tiene columnas fijas (32) y no lo lleva."""
+        marcadas = [d["servicio"] for d in self.documentos
+                    if d.get("clase") == "ALLIANCE" and isinstance(d.get("servicio"), dict)]
+        importes = [m.get("importe") for m in marcadas]
+        try:
+            importe = str(sum((Decimal(str(i)) for i in importes), Decimal("0")))
+        except (InvalidOperation, TypeError, ValueError):
+            importe = None
+        return {"facturas": sum(int(m.get("facturas") or 0) for m in marcadas), "importe": importe,
+                "por_documento": [{"documento_id": d["documento_id"], **d["servicio"]} for d in self.documentos
+                                  if d.get("clase") == "ALLIANCE" and isinstance(d.get("servicio"), dict)]}
 
 
 # --------------------------------------------------------------------------- lecturas
@@ -529,6 +543,8 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
             antes = _documento(lector, previsto)
         if repositorio is not None and hasattr(repositorio, "ultimo_contrato"):
             repositorio.ultimo_contrato = None
+        if repositorio is not None and hasattr(repositorio, "ultimo_servicio"):
+            repositorio.ultimo_servicio = None
         _exigir_contrato_determinable(repositorio, antes_de_reclamar=True)
         reclamado = worker.normalizacion.ejecutar_una()
         _exigir_contrato_determinable(repositorio, antes_de_reclamar=False)
@@ -555,6 +571,10 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
         contrato = getattr(repositorio, "ultimo_contrato", None)
         if contrato is not None:
             registro["contrato_minimo"] = contrato
+        # Migracion 48: facturas de servicio marcadas en este documento (solo si se persistio).
+        servicio = getattr(repositorio, "ultimo_servicio", None)
+        if clase == "ALLIANCE" and isinstance(servicio, dict) and servicio.get("facturas"):
+            registro["servicio"] = servicio
         noche.documentos.append(registro)
         if clase == "DEFECTO":
             noche.para_revisar.append({"tipo": "DEFECTO", "documento_id": previsto, "estado": estado,
@@ -679,6 +699,8 @@ def _escribir_informe(entorno: Entorno, noche: Noche) -> str:
         "puertas": noche.puertas, "contadores": noche.contadores(), "documentos": noche.documentos,
         "conciliaciones": noche.conciliaciones, "para_revisar": noche.para_revisar, "sombra": noche.sombra,
         "postcheck": noche.postcheck, "cola_restante": noche.cola_restante,
+        # Migracion 48: fuera de contadores() (la fila de cf_noches_automaticas tiene columnas fijas).
+        "servicio": noche.servicio(),
     }
     ruta = carpeta / "informe.json"
     ruta.write_text(json.dumps(informe, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
@@ -688,6 +710,7 @@ def _escribir_informe(entorno: Entorno, noche: Noche) -> str:
         f"Documentos: {c['documentos_reclamados']} (Alliance {c['alliance_persistidos']}, facturas "
         f"{c['facturas_creadas']}; no soportados {c['no_soportados']}; defectos {c['defectos']})",
         f"Conciliadas: {c['conciliadas']}",
+        f"Facturas de servicio sin conciliacion: {noche.servicio()['facturas']}",
         f"Para revisar: {len(noche.para_revisar)}",
         *(f"  - {p['tipo']}: {p.get('numero_factura') or p.get('documento_id')}" for p in noche.para_revisar),
         # Migracion 42 (DISENO de FACTURAS-0 §4): una linea propia por cada emisor nuevo.
@@ -905,6 +928,14 @@ def _37_en_bd(conexion) -> bool:
         return defectos_37_en_bd(lector)
 
 
+def _48_en_bd(conexion) -> bool:
+    """Migracion 48 (FACTURA DE SERVICIO): la funcion que valida la marca ``servicio`` presente."""
+    from .lectura_readonly import servicio_48_en_bd, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return servicio_48_en_bd(lector)
+
+
 def _contrato_en_bd(conexion) -> str:
     """Migracion 42 (FACTURAS-0): modo del contrato minimo; sin la 42, APAGADO."""
     from .lectura_readonly import modo_contrato_minimo, sesion_lectura
@@ -945,7 +976,9 @@ def main(argv: list[str]) -> int:
                 cliente, cfg, WORKER_BASE, trabajo, r20_habilitada=lambda: _r20_en_bd(conexion),
                 defectos_37=lambda: _37_en_bd(conexion), r21_habilitada=lambda: _r21_en_bd(conexion),
                 # Migracion 42: contrato minimo y aviso PROVEEDOR_SIN_LECTOR (sin la 42: APAGADO y sin aviso).
-                contrato_minimo=lambda: _contrato_en_bd(conexion), aviso_sin_lector=lambda: _aviso_en_bd(conexion)),
+                contrato_minimo=lambda: _contrato_en_bd(conexion), aviso_sin_lector=lambda: _aviso_en_bd(conexion),
+                # Migracion 48: regla FACTURA DE SERVICIO (sin la 48, F2 (a) y ninguna marca).
+                servicio_48=lambda: _48_en_bd(conexion)),
             directorio_informes=directorio,
         )
         return ejecutar_noche(argv[0], entorno)

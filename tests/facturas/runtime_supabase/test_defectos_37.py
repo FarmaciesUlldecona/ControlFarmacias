@@ -44,9 +44,14 @@ def test_listas_de_la_decision_d5():
     # Migracion 42 (FACTURAS-0): los fallos del contrato minimo (solo con contrato_minimo = BLOQUEANTE) se suman a las
     # listas A y B: un PDF no cambia al reintentar.
     from src.facturas.certificacion.contrato import CODIGOS_FALLO
+    from src.facturas.certificacion.servicio_pio import MOTIVOS_REVISION
 
     # F2 (a) de Fedefarma nocturno (DECISION DE PIO, 2026-12-11): documento con factura de servicio sin regla.
-    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO | {"FACTURA_SERVICIO_SIN_REGLA"}
+    # Regla FACTURA DE SERVICIO (servicio_pio 1.1.0, migracion 48): los 9 motivos de REVISION del clasificador y la
+    # marca invalida rechazada por el servidor tambien son defecto del documento.
+    assert len(MOTIVOS_REVISION) == 9
+    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == (frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO | {"FACTURA_SERVICIO_SIN_REGLA"}
+                                            | frozenset(MOTIVOS_REVISION) | {"MARCA_SERVICIO_INVALIDA"})
     assert len(CODIGOS_FALLO) == 9  # contrato 1.1.0: DESTINATARIO_NO_ES_PIO (orden de Pio del 2026-11-29)
     assert cf.MOTIVOS_ALMACENAMIENTO == frozenset(LISTA_C)
     assert len(LISTA_A) == 15 and len(LISTA_B) == 2 and len(LISTA_C) == 6

@@ -266,6 +266,17 @@ def defectos_37_en_bd(lector: Any) -> bool:
     return lector.valor(SQL_MIGRACION_37) is True
 
 
+FIRMA_MARCA_48 = "public.cf_marca_servicio_valida(jsonb)"
+SQL_MIGRACION_48 = f"select to_regprocedure('{FIRMA_MARCA_48}') is not null"
+
+
+def servicio_48_en_bd(lector: Any) -> bool:
+    """Migracion 48 (FACTURA DE SERVICIO, DECISIONES DE PIO del 2026-12-11): la funcion que valida la marca
+    ``servicio`` presente. Solo catalogo (``to_regprocedure``, nunca falla). Sin la 48, ninguna factura se marca y
+    Fedefarma de noche sigue con F2 (a)."""
+    return lector.valor(SQL_MIGRACION_48) is True
+
+
 def simular_conciliacion(lector: LectorReadOnly, factura_id: str, disparador: str = "AUTOMATICO") -> dict[str, Any]:
     """Camino de ``WorkerConciliacion._procesar`` sin claim ni escrituras (copia del 2AT con ``disparador``)."""
     from src.facturas.completitud_documental import validar_documento_antes_de_persistir

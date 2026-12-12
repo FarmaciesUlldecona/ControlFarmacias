@@ -1,5 +1,6 @@
-"""Regla FACTURA DE SERVICIO (DECISIONES DE PIO, 2026-12-11): clasificador puro, sin conectar. Lista cerrada de
-conceptos por proveedor (Fedefarma S1-S4; S5 a REVISION), mixta a conciliacion, desconocido a REVISION. Espejo local
+"""Regla FACTURA DE SERVICIO (DECISIONES DE PIO, 2026-12-11): clasificador puro. Lista cerrada de conceptos por
+proveedor (Fedefarma S1-S4; S5 a REVISION), mixta a conciliacion, desconocido a REVISION; 1.1.0: tipo, naturaleza,
+incidencias, cuadre fiscal y vencimientos, y la marca que valida la migracion 48 (espejo de sus listas). Espejo local
 para un PDF real. Sin produccion ni Farmatic. Sin datos de personas."""
 from __future__ import annotations
 
@@ -18,20 +19,32 @@ S4_RET = "Retenciones intereses capital socios -213,73 -19,00 40,61"
 S5 = "30/11/2025: ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ"
 
 
-def factura(*lineas, emisor=FEDEFARMA, albaranes=0):
-    return {"proveedor": {"nif": {"valor": emisor}}, "albaranes": [{}] * albaranes,
-            "movimientos_comerciales": [{"descripcion_literal": {"valor": d}, "importe": {"valor": i}}
-                                        for d, i in lineas]}
+def factura(*lineas, emisor=FEDEFARMA, albaranes=0, **cambios):
+    """Factura normalizada coherente: base = suma de las lineas, sin IVA, un vencimiento por el total."""
+    from decimal import Decimal
+
+    total = str(sum((Decimal(i) for _, i in lineas), Decimal("0")))
+    f = {"proveedor": {"nif": {"valor": emisor}}, "albaranes": [{}] * albaranes,
+         "tipo_documento": {"valor": "FACTURA"}, "naturaleza_principal": "MIXTA" if albaranes else "SERVICIOS",
+         "requiere_conciliacion_albaranes": bool(albaranes), "incidencias": [],
+         "totales": {"base_imponible": {"valor": total}, "iva": {"valor": "0"}, "total": {"valor": total}},
+         "vencimientos": [{"fecha": {"valor": {"iso": "2026-12-15", "literal": "15-12-2026"}},
+                           "importe": {"valor": total}}],
+         "movimientos_comerciales": [{"descripcion_literal": {"valor": d}, "importe": {"valor": i}}
+                                     for d, i in lineas]}
+    f.update(cambios)
+    return f
 
 
-def test_no_conectado_y_version():
+def test_version_y_conexion_solo_en_la_persistencia():
     import pathlib
 
     raiz = pathlib.Path(s.__file__).resolve().parents[3]
-    usos = [p for p in (raiz / "src").rglob("*.py") if "servicio_pio" in p.read_text(encoding="utf-8")
-            and p.name != "servicio_pio.py"]
-    assert usos == []  # sin conectar a ninguna ruta (decision de Pio, 2026-12-11)
-    assert s.VERSION == "1.0.0" and s.PROVEEDORES_SERVICIO_PIO == {}
+    usos = sorted(p.name for p in (raiz / "src").rglob("*.py") if "servicio_pio" in p.read_text(encoding="utf-8")
+                  and p.name != "servicio_pio.py")
+    # 1.1.0: solo la persistencia (con la 48 detectada); los demas, en comentarios.
+    assert usos == ["clasificacion_fallos.py", "compositor_automatico.py", "repositorios.py"]
+    assert s.VERSION == "1.1.0" and s.PROVEEDORES_SERVICIO_PIO == {}
 
 
 @pytest.mark.parametrize("literal, codigo", [
@@ -103,3 +116,80 @@ def test_pdf_real_de_fedefarma_con_mixta_y_servicios():
         "VN2605-0003301": s.CONCILIACION, "SI26-02933": s.SERVICIO, "VN26-0010071": s.SERVICIO}
     assert por_numero["SI26-02933"][2] == ("S1_SOPORTE_TECNOLOGICO_MOVISTAR",)
     assert por_numero["VN26-0010071"][2] == ("S2_CUOTA_SERVICIOS_COOPERATIVOS",)
+
+
+# --------------------------------------------------------------------------- 1.1.0
+
+
+@pytest.mark.parametrize("cambios, motivo", [
+    ({"tipo_documento": {"valor": "FACTURA_RECTIFICATIVA"}}, s.TIPO_NO_ADMITIDO),
+    ({"tipo_documento": None}, s.TIPO_NO_ADMITIDO),
+    ({"naturaleza_principal": "MIXTA"}, s.NATURALEZA_NO_SERVICIOS),
+    ({"requiere_conciliacion_albaranes": True}, s.NATURALEZA_NO_SERVICIOS),
+    ({"incidencias": [{"codigo": "X", "bloqueante": True}]}, s.INCIDENCIA_BLOQUEANTE),
+    ({"totales": {"base_imponible": {"valor": "255.00"}, "iva": {"valor": "53.55"}, "total": {"valor": "300.00"}}},
+     s.CUADRE_FISCAL_NO_CUADRA),
+    ({"totales": {"total": {"valor": "255.00"}}}, s.CUADRE_FISCAL_NO_CUADRA),
+    ({"vencimientos": []}, s.VENCIMIENTOS_NO_CUADRAN),
+    ({"vencimientos": [{"fecha": {"valor": {"iso": "2026-12-15"}}, "importe": {"valor": "250.00"}}]},
+     s.VENCIMIENTOS_NO_CUADRAN),
+    ({"vencimientos": [{"fecha": None, "importe": {"valor": "255.00"}}]}, s.VENCIMIENTOS_NO_CUADRAN),
+    ({"vencimientos": [{"fecha": {"valor": {"iso": "2026-12-15"}}, "importe": None}]}, s.VENCIMIENTOS_NO_CUADRAN),
+])
+def test_110_tipo_naturaleza_cuadre_y_vencimientos_a_revision(cambios, motivo):
+    assert s.clasificar_factura(factura((S2, "255.00"), **cambios))[:2] == (s.REVISION, motivo)
+    assert motivo in s.MOTIVOS_REVISION
+
+
+def test_110_cuadre_con_iva_otros_tolerancia_y_varios_vencimientos():
+    # S2 real: 255 + 21 % = 308,55; S4 (CF26-005132): -213,73 + 40,61 en «otros» = -173,12 (decision 10).
+    s2 = factura((S2, "255.00"), totales={"base_imponible": {"valor": "255.00"}, "iva": {"valor": "53.55"},
+                                          "total": {"valor": "308.55"}},
+                 vencimientos=[{"fecha": {"valor": {"iso": "2026-12-15"}}, "importe": {"valor": "308.55"}}])
+    assert s.clasificar_factura(s2)[0] == s.SERVICIO
+    s4 = factura((S4_INT, "-213.73"), (S4_RET, "40.61"), tipo_documento={"valor": "ABONO"},
+                 totales={"base_imponible": {"valor": "-213.73"}, "iva": {"valor": "0.0"},
+                          "otros": {"valor": "40.61"}, "total": {"valor": "-173.12"}},
+                 vencimientos=[{"fecha": {"valor": {"iso": "2026-07-05"}}, "importe": {"valor": "-173.12"}}])
+    assert s.clasificar_factura(s4)[0] == s.SERVICIO
+    # Tolerancia R16 (suelo 0,05) en el cuadre; vencimientos a 0,01 y repartidos.
+    casi = factura((S2, "255.00"), totales={"base_imponible": {"valor": "255.00"}, "total": {"valor": "255.04"}},
+                   vencimientos=[{"fecha": {"valor": {"iso": "2026-12-15"}}, "importe": {"valor": "100.00"}},
+                                 {"fecha": {"valor": {"iso": "2027-01-15"}}, "importe": {"valor": "155.04"}}])
+    assert s.clasificar_factura(casi)[0] == s.SERVICIO
+    fuera = factura((S2, "255.00"), totales={"base_imponible": {"valor": "255.00"}, "total": {"valor": "255.06"}},
+                    vencimientos=[{"fecha": {"valor": {"iso": "2026-12-15"}}, "importe": {"valor": "255.06"}}])
+    assert s.clasificar_factura(fuera)[:2] == (s.REVISION, s.CUADRE_FISCAL_NO_CUADRA)
+
+
+def test_110_marca():
+    f = factura((S4_INT, "-213.73"), (S4_RET, "40.61"))
+    resultado, _, conceptos = s.clasificar_factura(f)
+    assert resultado == s.SERVICIO
+    assert s.marca(f, conceptos) == {
+        "regla": "FACTURA_SERVICIO_PIO", "version": "1.1.0", "camino": "LISTA_CONCEPTOS", "emisor_cif": FEDEFARMA,
+        "conceptos": ["S4_INTERESES_CAPITAL_SOCIAL", "S4_RETENCION_INTERESES_CAPITAL"]}
+
+
+def test_110_listas_cerradas_tienen_su_espejo_en_la_migracion_48():
+    import pathlib
+    import re
+
+    raiz = pathlib.Path(s.__file__).resolve().parents[3]
+    sql = (raiz / "sql/migrations/48_cf_factura_servicio_sin_conciliacion.sql").read_text(encoding="utf-8")
+    cuerpo = sql[sql.index("create or replace function public.cf_marca_servicio_valida"):]
+    cuerpo = cuerpo[:cuerpo.index("\n$$;")]
+    for codigo in {c for por in s.CONCEPTOS_SERVICIO_PIO.values() for c in por}:
+        assert f"'{codigo}'" in cuerpo
+    assert set(re.findall(r"'(S\d_[A-Z_]+)'", cuerpo)) == {c for por in s.CONCEPTOS_SERVICIO_PIO.values() for c in por}
+    for emisor in s.CONCEPTOS_SERVICIO_PIO:
+        assert f"'{emisor}'" in cuerpo
+    assert f"not in ('{s.VERSION}')" in cuerpo and f"'{s.REGLA}'" in cuerpo and f"'{s.CAMINO_LISTA}'" in cuerpo
+    assert "'FACTURA', 'FACTURA_DUPLICADO', 'ABONO'" in cuerpo
+
+
+def test_110_motivos_de_revision_son_defecto_del_documento():
+    from src.facturas.runtime_supabase.clasificacion_fallos import DEFECTO_DOCUMENTO, clasificar_fallo
+
+    for motivo in s.MOTIVOS_REVISION:
+        assert clasificar_fallo("ValueError", motivo) == DEFECTO_DOCUMENTO

@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
+Actualizado: 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
+48 detectada y migración 48 PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
 0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
 declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
@@ -559,6 +560,26 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
+### Noche 11→12/12 y migración 48 preparada (2026-12-12)
+
+- **Noche 11→12 (READ_ONLY, `C:\ControlFarmacias\evidencias_noche_1112\`):** `NOCHE_OK` con `f9e5026`, sin errores
+  ni noches en curso, flags `t | t | f | {PIO}`, las 5 tareas en Ready con resultado 0. Primera noche con autoridad
+  nocturna de Fedefarma sin trabajo: 0 documentos (ningún PDF nuevo), 0 conciliadas, 0 apartadas (0 de 20) y cola
+  vacía. Alliance y Cofares sin facturas nuevas; PIO 124 `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (08005254, 08006123 y
+  0563834757, `NO_APTA`). Los 29 documentos de Fedefarma siguen en `REVISION` hasta su reprocesado.
+- **Cashflow de las 23:45:** `OK`, 5.274 filas, vigente, con el Excel corregido por Pio. Las tres celdas de Alliance
+  pedidas cuadran al céntimo con la base: DK41 (01–10/01/27) 35.022,98; DN41 (01–10/02/27) 40.529,37; DO41
+  (11–20/02/27) 457,86.
+- **Regla FACTURA DE SERVICIO conectada y migración 48 PREPARADA SIN DESPLEGAR** (ver REGLAS_CRITICAS):
+  `servicio_pio` 1.1.0 (tipo, naturaleza, incidencias, cuadre fiscal y vencimientos; `marca()`), migración 48 y su
+  rollback generados por `pruebas/auditoria_48/generar_migracion_48.py`, `desplegar_48.py` y PG17
+  (`test_integracion_pg17_48.py`, con el worker manual real sobre un PDF de Fedefarma del espejo y el ensayo del
+  despliegue). Sobre todos los PDF de Fedefarma del Drive, la 1.1.0 da las mismas `SERVICIO` que la 1.0.0 (45 contando
+  repeticiones entre PDF), S5 a `REVISION` y la mercancía y la mixta a conciliación; ninguna cae por el cuadre ni por
+  los vencimientos. Sin la 48 en la BD el comportamiento es el de ayer (F2 (a) de noche, ninguna marca). Siguiente:
+  push de Pio, ventana con el patrón de la 46/47 y tandas (primero los 13 documentos sin servicio, después los 16 con
+  servicio). Aviso a la web del estado nuevo antes de la ventana.
+
 ### Fedefarma: autoridad nocturna (2026-12-11)
 
 - **Decisiones de Pio (2026-12-11):** N1 la noche lee y concilia Fedefarma; F2 (a) los documentos con alguna factura
@@ -580,8 +601,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Regla FACTURA DE SERVICIO (decisiones de Pio, 2026-12-11), sin conectar:** `certificacion/servicio_pio.py` 1.0.0
   con S1–S4 de Fedefarma aprobados y S5 a `REVISION`. Sobre el banco de Fedefarma (37 facturas sin albaranes o con
   servicio): 35 `SERVICIO`, la de S5 (CF25-016015) `REVISION` y la mixta VN2605-0003544-NVE a conciliación.
-  **Pendiente de Pio:** migración 48 (estado propio para guardar las de servicio sin conciliación ni tope) y
-  conectarlo en lugar de F2 (a).
+  El 2026-12-12, 1.1.0 conectada con la 48 detectada y migración 48 preparada (sección de arriba).
 
 ### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
 

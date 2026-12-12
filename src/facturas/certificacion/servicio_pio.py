@@ -10,9 +10,15 @@ DECISIONES DE PIO (2026-12-11; propuesta en ``C:\\ControlFarmacias\\estrategia_f
   del 2026-11-29: retencion = 19 % de los intereses con el signo contrario, 0,01 de tolerancia). S5 (abono por
   volumen de un laboratorio) NO: va a REVISION.
 
-Solo clasifica: no persiste, no concilia, no da autoridad y no esta conectado a ninguna ruta. Para que una factura de
-SERVICIO se persista sin ir a conciliacion ni contar para el tope de apartadas hace falta la migracion 48 (estado
-propio), pendiente de decision de Pio. Nunca por el nombre del archivo ni por la carpeta.
+1.1.0 (DECISIONES DE PIO, 2026-12-11, diseno de la migracion 48): ademas de las lineas, una factura de SERVICIO tiene
+que ser FACTURA, FACTURA_DUPLICADO o ABONO, de naturaleza SERVICIOS sin conciliacion de albaranes, sin incidencias
+bloqueantes, con el cuadre fiscal (base + IVA + RE + otros = total, tolerancia R16) y con al menos un vencimiento con
+fecha e importe cuya suma es el total (decision 10: medido en CF26-005132, la S4 tambien suma el total). Si no, a
+REVISION con su motivo. ``marca`` da la marca ``servicio`` que la migracion 48 valida en el servidor (V1-V8) antes de
+guardar la factura como NO_REQUIERE_CONCILIACION; las listas cerradas de aqui tienen su espejo en el SQL de la 48.
+
+Solo clasifica y marca: no persiste, no concilia y no da autoridad. Lo usa la persistencia solo con la 48 detectada en
+la BD. Nunca por el nombre del archivo ni por la carpeta.
 """
 from __future__ import annotations
 
@@ -22,7 +28,10 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+REGLA = "FACTURA_SERVICIO_PIO"
+CAMINO_LISTA = "LISTA_CONCEPTOS"
+CAMINO_DECLARADO = "PROVEEDOR_DECLARADO"
 
 SERVICIO = "SERVICIO"
 CONCILIACION = "CONCILIACION"
@@ -32,6 +41,22 @@ CONCEPTO_DESCONOCIDO = "CONCEPTO_SERVICIO_DESCONOCIDO"
 RETENCION_NO_CUADRA = "RETENCION_SERVICIO_NO_CUADRA"
 SIN_LINEAS = "SERVICIO_SIN_LINEAS"
 CONTRADICE_DECLARACION = "PROVEEDOR_DE_SERVICIOS_CON_ALBARANES"
+# 1.1.0: motivos nuevos, todos a REVISION (defecto del documento).
+TIPO_NO_ADMITIDO = "SERVICIO_TIPO_DOCUMENTO_NO_ADMITIDO"
+NATURALEZA_NO_SERVICIOS = "SERVICIO_NATURALEZA_NO_SERVICIOS"
+INCIDENCIA_BLOQUEANTE = "SERVICIO_INCIDENCIA_BLOQUEANTE"
+CUADRE_FISCAL_NO_CUADRA = "SERVICIO_CUADRE_FISCAL_NO_CUADRA"
+VENCIMIENTOS_NO_CUADRAN = "SERVICIO_VENCIMIENTOS_NO_CUADRAN"
+MOTIVOS_REVISION = (CONCEPTO_DESCONOCIDO, RETENCION_NO_CUADRA, SIN_LINEAS, CONTRADICE_DECLARACION, TIPO_NO_ADMITIDO,
+                    NATURALEZA_NO_SERVICIOS, INCIDENCIA_BLOQUEANTE, CUADRE_FISCAL_NO_CUADRA, VENCIMIENTOS_NO_CUADRAN)
+
+TIPOS_ADMITIDOS = ("FACTURA", "FACTURA_DUPLICADO", "ABONO")
+# Espejo de cf_configuracion (R16: suelo, por linea y tope; la 48 lee la configuracion en el servidor) y tolerancia de
+# la suma de vencimientos (la misma en la 48).
+TOLERANCIA_SUELO = Decimal("0.05")
+TOLERANCIA_POR_LINEA = Decimal("0.01")
+TOLERANCIA_TOPE = Decimal("0.50")
+TOLERANCIA_VENCIMIENTOS = Decimal("0.01")
 
 PCT_RETENCION = Decimal("19")
 TOLERANCIA_RETENCION = Decimal("0.01")
@@ -96,7 +121,10 @@ def clasificar_factura(factura: Mapping[str, Any]) -> tuple[str, str | None, tup
     albaranes = factura.get("albaranes") or []
     lineas = factura.get("movimientos_comerciales") or []
     if emisor in PROVEEDORES_SERVICIO_PIO:
-        return (REVISION, CONTRADICE_DECLARACION, ()) if albaranes else (SERVICIO, None, ("PROVEEDOR_DE_SERVICIOS",))
+        if albaranes:
+            return REVISION, CONTRADICE_DECLARACION, ()
+        motivo = _motivo_factura(factura, len(lineas))
+        return (REVISION, motivo, ()) if motivo else (SERVICIO, None, ("PROVEEDOR_DE_SERVICIOS",))
     if albaranes:
         return CONCILIACION, None, ()
     if emisor not in CONCEPTOS_SERVICIO_PIO:
@@ -109,7 +137,44 @@ def clasificar_factura(factura: Mapping[str, Any]) -> tuple[str, str | None, tup
     if S4_RETENCION in conceptos or S4_INTERESES in conceptos:
         if not _retencion_cuadra(lineas, conceptos):
             return REVISION, RETENCION_NO_CUADRA, ()
+    motivo = _motivo_factura(factura, len(lineas))
+    if motivo is not None:
+        return REVISION, motivo, ()
     return SERVICIO, None, conceptos
+
+
+def _motivo_factura(factura: Mapping[str, Any], n_lineas: int) -> str | None:
+    """1.1.0: tipo, naturaleza, incidencias, cuadre fiscal y vencimientos (V4, V6-V8 de la 48). None si todo cuadra."""
+    if str(_valor(factura.get("tipo_documento")) or "").strip().upper() not in TIPOS_ADMITIDOS:
+        return TIPO_NO_ADMITIDO
+    if factura.get("naturaleza_principal") != "SERVICIOS" or factura.get("requiere_conciliacion_albaranes") is not False:
+        return NATURALEZA_NO_SERVICIOS
+    if any(isinstance(i, Mapping) and i.get("bloqueante") is True for i in factura.get("incidencias") or []):
+        return INCIDENCIA_BLOQUEANTE
+    totales = factura.get("totales") or {}
+    total, base = _dinero(totales.get("total")), _dinero(totales.get("base_imponible"))
+    if total is None or base is None:
+        return CUADRE_FISCAL_NO_CUADRA
+    sumandos = [base] + [_dinero(totales.get(k)) or Decimal("0") for k in ("iva", "recargo_equivalencia", "otros")]
+    tolerancia = max(TOLERANCIA_SUELO, min(TOLERANCIA_POR_LINEA * n_lineas, TOLERANCIA_TOPE))
+    if abs(total - sum(sumandos)) > tolerancia:
+        return CUADRE_FISCAL_NO_CUADRA
+    vencimientos = factura.get("vencimientos") or []
+    importes = [_dinero(v.get("importe")) for v in vencimientos if isinstance(v, Mapping)]
+    fechas = [(_valor(v.get("fecha")) or {}).get("iso") if isinstance(_valor(v.get("fecha")), Mapping) else None
+              for v in vencimientos if isinstance(v, Mapping)]
+    if (not vencimientos or len(importes) != len(vencimientos) or any(i is None for i in importes)
+            or any(not f for f in fechas) or abs(sum(importes) - total) > TOLERANCIA_VENCIMIENTOS):
+        return VENCIMIENTOS_NO_CUADRAN
+    return None
+
+
+def marca(factura: Mapping[str, Any], conceptos: tuple[str, ...]) -> dict[str, Any]:
+    """Marca ``servicio`` de una factura clasificada SERVICIO, la que valida la 48 en el servidor (V1-V8)."""
+    emisor = _cif(_valor((factura.get("proveedor") or {}).get("nif")))
+    declarado = emisor in PROVEEDORES_SERVICIO_PIO
+    return {"regla": REGLA, "version": VERSION, "camino": CAMINO_DECLARADO if declarado else CAMINO_LISTA,
+            "emisor_cif": emisor, "conceptos": list(conceptos)}
 
 
 def _retencion_cuadra(lineas: list, conceptos: tuple) -> bool:

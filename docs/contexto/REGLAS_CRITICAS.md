@@ -1,6 +1,9 @@
 # Reglas críticas
 
-Actualizado: 2026-12-11 (regla FACTURA DE SERVICIO: clasificador puro sin conectar, Fedefarma S1–S4, S5 a
+Actualizado: 2026-12-12 (regla FACTURA DE SERVICIO conectada: `servicio_pio` 1.1.0 con cuadre fiscal y
+vencimientos, migración 48 PREPARADA SIN DESPLEGAR con el estado `NO_REQUIERE_CONCILIACION`, la marca validada en el
+servidor (V1–V8), la misma regla en la noche y en las tandas y F2 (a) solo sin la 48; decisiones de Pio); 2026-12-11
+(regla FACTURA DE SERVICIO: clasificador puro sin conectar, Fedefarma S1–S4, S5 a
 `REVISION`; decisiones de Pio); 2026-12-11 (Fedefarma con autoridad nocturna: N1 la noche lee y concilia `fedefarma-local` 1.3.2, F2 (a)
 documentos con factura de servicio a `REVISION` con `FACTURA_SERVICIO_SIN_REGLA`, F3 tope 20, N2 sin cambios, N5 por
 tandas de Pio; maestro 1.9.0; decisiones de Pio); 2026-12-11 (validadores IA 2.5.0: la SL titular de Sant Lluc 34 por pareja con sus 4 emisores;
@@ -1125,21 +1128,45 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   Fedefarma (`noche_automatica.PROVEEDORES_CONCILIACION_NOCTURNA`). **F2 (a):** de noche, un documento de Fedefarma
   con alguna factura de servicio (naturaleza `SERVICIOS`, sin albaranes) no se persiste: motivo
   `FACTURA_SERVICIO_SIN_REGLA`, defecto del documento, a `REVISION` en el primer fallo y sin reintentos; el documento
-  entero, porque la persistencia es por documento. La ruta manual no cambia. Hasta que Pio apruebe la regla de
-  factura de servicio. **F3:** tope de apartadas 20, sin cambios. **N2:** el motivo de los proveedores sin conciliación
+  entero, porque la persistencia es por documento. La ruta manual no cambia. Con la migración 48 detectada, F2 (a)
+  deja de aplicarse y decide la regla FACTURA DE SERVICIO al persistir (ver abajo); sin la 48, F2 (a). **F3:** tope de apartadas 20, sin cambios. **N2:** el motivo de los proveedores sin conciliación
   nocturna sigue siendo `NO_ALLIANCE`. **N5:** los documentos de Fedefarma de la cola vuelven solo por reprocesado
   de Pio, por tandas (primero los que concilian), no la noche del commit.
 - **Regla FACTURA DE SERVICIO (DECISIONES DE PIO, 2026-12-11; propuesta en
-  `C:\ControlFarmacias\estrategia_facturas\factura_servicio_1112\`): clasificador puro SIN CONECTAR**
-  (`certificacion/servicio_pio.py` 1.0.0). Una factura es `SERVICIO` solo si no tiene albaranes y **todas** sus líneas
+  `C:\ControlFarmacias\estrategia_facturas\factura_servicio_1112\`)** (`certificacion/servicio_pio.py` 1.1.0 desde el
+  2026-12-12; la 1.0.0 era un clasificador puro sin conectar). Una factura es `SERVICIO` solo si no tiene albaranes y **todas** sus líneas
   casan enteras con conceptos de la lista cerrada de su proveedor (`CONCEPTOS_SERVICIO_PIO`, por CIF del emisor, cada
   concepto aprobado por Pio) o si el proveedor está declarado entero de servicios (`PROVEEDORES_SERVICIO_PIO`, solo
   con OK de Pio; hoy ninguno). Con albaranes (mixta o mercancía): conciliación normal. Concepto desconocido:
   `REVISION`. Fedefarma (F08173395): S1 soporte tecnológico Movistar, S2 cuota mensual de servicios cooperativos, S3
   cuota de protección de datos (LOPD) y S4 intereses del capital social con su retención del 19 % (la regla de la
   retención CF; si no cuadra, `REVISION`). **S5, abono por volumen de un laboratorio: `REVISION`.** Nunca por el
-  nombre del archivo ni la carpeta. No persiste, no concilia ni da autoridad: para guardar las de servicio sin
-  conciliación ni tope hace falta la migración 48 (pendiente de Pio); hasta entonces manda F2 (a).
+  nombre del archivo ni la carpeta. **1.1.0 (2026-12-12):** además, `FACTURA`, `FACTURA_DUPLICADO` o `ABONO`;
+  naturaleza `SERVICIOS` con `requiere_conciliacion_albaranes` false; sin incidencias bloqueantes; cuadre fiscal
+  (base + IVA + RE + otros = total, tolerancia R16 por líneas); al menos un vencimiento, todos con fecha e importe, y su
+  suma = total (0,01; decisión 10: medido en CF26-005132, la S4 también suma el total). Si no, `REVISION` con su motivo
+  (`SERVICIO_*`). `marca()` da la marca `servicio` (regla `FACTURA_SERVICIO_PIO`, versión, camino `LISTA_CONCEPTOS`,
+  CIF del emisor y conceptos).
+  **Migración 48 (DECISIONES DE PIO del 2026-12-11, decisiones 1–11 de
+  `C:\ControlFarmacias\estrategia_facturas\migracion_48\DISENO_MIGRACION_48.md`; PREPARADA SIN DESPLEGAR, generada por
+  `pruebas/auditoria_48/generar_migracion_48.py`; despliegue con `pruebas/auditoria_48/desplegar_48.py` en ventana,
+  con preflight y confirmación de Pio):** estado nuevo `NO_REQUIERE_CONCILIACION` en `facturas.estado_conciliacion_cf`.
+  El núcleo de normalización (el de la 42) guarda en ese estado, con `requiere_conciliacion_albaranes` false y el evento
+  `FACTURA_SERVICIO_SIN_CONCILIACION`, solo la factura que llega con la marca `servicio` y la pasa en el servidor
+  (`cf_marca_servicio_valida`, V1–V8: formato y versión, emisor de la lista, sin albaranes, naturaleza, conceptos de la
+  lista, tipo y validación, cuadre fiscal y vencimientos; espejo de las listas de `servicio_pio`, comprobado por test).
+  Marca inválida → error `MARCA_SERVICIO_INVALIDA` y no se persiste nada del documento; sin la marca, como hoy. El
+  estado solo se elige al crear la factura (`on conflict` no lo cambia). Defensa doble: la elegibilidad da
+  `NO_APTA`/`FACTURA_SERVICIO` y el reintento manual la rechaza (`FACTURA_NO_REQUIERE_CONCILIACION`). Nunca entra en la
+  cola ni cuenta para el tope de apartadas. Solo esquema y funciones: ninguna factura ya guardada cambia de estado y
+  las conciliaciones no se tocan. Rollback literal a la 47, que falla cerrado con facturas de servicio guardadas
+  (`ROLLBACK_48_CON_FACTURAS_SERVICIO`). **Conexión (decisión 6):** con la 48 detectada en solo lectura
+  (`lectura_readonly.servicio_48_en_bd`), la persistencia (`RepositorioRuntimeSupabase._marcar_servicio`) clasifica
+  cada factura del documento, en la noche y en las tandas manuales: `SERVICIO` → marca (solo las autorizadas);
+  `REVISION` → el documento entero a `REVISION` (defecto del documento, sin reintentos). Sin la 48, o si la detección
+  falla, ninguna marca y, de noche, F2 (a) como hasta ahora. El recuento de servicio va al `informe.json` y al
+  `resumen.txt` de la noche, no a `cf_noches_automaticas` (columnas fijas de la 32). La web debe saber que existe el
+  estado nuevo antes de la ventana.
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de

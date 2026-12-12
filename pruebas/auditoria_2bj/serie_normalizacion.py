@@ -49,7 +49,8 @@ from auditoria_readonly import (  # noqa: E402
 from src.facturas.runtime_supabase import puerta_git as _puerta_git  # noqa: E402
 from src.facturas.runtime_supabase.clasificacion_fallos import (  # noqa: E402
     DEFECTO_DOCUMENTO, NO_SOPORTADO, clasificar_fallo)
-from src.facturas.runtime_supabase.lectura_readonly import SQL_MIGRACION_37, defectos_37_en_bd  # noqa: E402
+from src.facturas.runtime_supabase.lectura_readonly import (  # noqa: E402
+    SQL_MIGRACION_37, defectos_37_en_bd, servicio_48_en_bd)
 from src.facturas.runtime_supabase.noche_automatica import (  # noqa: E402
     TABLAS_CASHFLOW, TABLAS_PAGOS, TABLAS_TRABAJADORES)
 
@@ -369,9 +370,11 @@ def _ejecutar_una(cliente, directorio: Path):
 
     configuracion = RepositorioRuntimeSupabase(cliente).obtener_configuracion()
     # Migracion 37: la firma de 8 parametros solo si una sesion READ_ONLY la detecta (como R20 en el 2BP).
+    # Migracion 48 (decision 6 de Pio): la misma regla FACTURA DE SERVICIO que la noche, con deteccion READ_ONLY.
     return construir_worker_manual_productivo(
         cliente, configuracion, WORKER_BASE, directorio,
-        defectos_37=lambda: _ejecutar_lectura(lambda l: {"d": defectos_37_en_bd(l)})[1]["d"]).ejecutar_una_manual()
+        defectos_37=lambda: _ejecutar_lectura(lambda l: {"d": defectos_37_en_bd(l)})[1]["d"],
+        servicio_48=lambda: _ejecutar_lectura(lambda l: {"s": servicio_48_en_bd(l)})[1]["s"]).ejecutar_una_manual()
 
 
 # --------------------------------------------------------------------------- tanda

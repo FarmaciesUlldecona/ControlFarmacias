@@ -59,6 +59,8 @@ AUTORIDAD_COMPOSITOR_AUTOMATICO: Mapping[ProveedorLocal, tuple[str, str]] = Mapp
 # F2 (a) (DECISION DE PIO del 2026-12-11): de noche, un documento de Fedefarma con alguna factura de servicio (sin
 # albaranes) no se persiste y va a REVISION en el primer fallo (defecto del documento, sin reintentos) hasta que haya
 # una regla de factura de servicio aprobada por Pio. El documento entero, porque la persistencia es por documento.
+# Con la migracion 48 detectada (regla FACTURA DE SERVICIO, servicio_pio 1.1.0) F2 (a) deja de aplicarse: decide la
+# regla al persistir (``RepositorioRuntimeSupabase._marcar_servicio``); sin la 48, F2 (a) como hasta ahora.
 LAYOUTS_SIN_SERVICIO_AUTOMATICO = frozenset({"fedefarma-local"})
 MOTIVO_SERVICIO_SIN_REGLA = "FACTURA_SERVICIO_SIN_REGLA"
 
@@ -106,6 +108,16 @@ class ExtractorDocumentalAutorizadoAutomatico(ExtractorDocumentalAutorizado):
     """Igual que el extractor del compositor manual, mas la version certificada del adaptador."""
 
     codigo: str = "MOTOR_LOCAL_AUTORIZADO_AUTOMATICO"
+    # Migracion 48: deteccion de solo lectura; sin ella, o si falla, F2 (a) sigue aplicandose (falla cerrado).
+    servicio_48: Callable[[], bool] | None = None
+
+    def _servicio_48_activa(self) -> bool:
+        if self.servicio_48 is None:
+            return False
+        try:
+            return self.servicio_48() is True
+        except Exception:  # noqa: BLE001 - deteccion fallida = F2 (a)
+            return False
 
     def extraer(self, ruta_pdf: Path, campos_pendientes: frozenset[str]) -> ResultadoEtapa:
         if not CAMPOS_REQUERIDOS_MANUAL <= campos_pendientes:
@@ -129,7 +141,8 @@ class ExtractorDocumentalAutorizadoAutomatico(ExtractorDocumentalAutorizado):
         if layout is None:
             return resultado
         if (layout in LAYOUTS_SIN_SERVICIO_AUTOMATICO and CAMPO_DOCUMENTO in resultado.valores
-                and tiene_factura_de_servicio(resultado.valores[CAMPO_DOCUMENTO])):
+                and tiene_factura_de_servicio(resultado.valores[CAMPO_DOCUMENTO])
+                and not self._servicio_48_activa()):
             return ResultadoEtapa(provenance={**resultado.provenance, "layout_version": version,
                                               "motivo": MOTIVO_SERVICIO_SIN_REGLA})
         return ResultadoEtapa(valores=resultado.valores,
@@ -155,11 +168,13 @@ def construir_worker_automatico_productivo(
     r21_habilitada: Callable[[], bool] | None = None,
     contrato_minimo: Callable[[], str] | None = None,
     aviso_sin_lector: Callable[[], bool] | None = None,
+    servicio_48: Callable[[], bool] | None = None,
 ) -> WorkerAutomatico:
     """Compone el worker de la ruta AUTOMATICA. Solo lo invoca el orquestador nocturno.
 
     Migracion 42 (FACTURAS-0): ``contrato_minimo`` (modo del contrato) y ``aviso_sin_lector`` (emisor en los fallos no
     soportados) se detectan con una sesion de solo lectura; sin deteccion, APAGADO y sin aviso, como antes de la 42.
+    Migracion 48: ``servicio_48`` (regla FACTURA DE SERVICIO) igual; sin deteccion, F2 (a) y ninguna marca.
     """
     if configuracion.luna_habilitada:
         raise ValueError("LUNA_NO_AUTORIZADA_EN_COMPOSITOR_AUTOMATICO")
@@ -171,9 +186,10 @@ def construir_worker_automatico_productivo(
     # desactivadas y fallo con la firma de 7 parametros.
     repositorio = RepositorioRuntimeSupabase(cliente, r20_habilitada=r20_habilitada, defectos_37=defectos_37,
                                              r21_habilitada=r21_habilitada, contrato_minimo=contrato_minimo,
-                                             contrato_configurado=configuracion.contrato_minimo_configurado)
+                                             contrato_configurado=configuracion.contrato_minimo_configurado,
+                                             servicio_48=servicio_48)
     orquestador = OrquestadorExtraccionProductiva(
-        extractor_especifico=ExtractorDocumentalAutorizadoAutomatico(),
+        extractor_especifico=ExtractorDocumentalAutorizadoAutomatico(servicio_48=servicio_48),
         extractor_generico_local=None,
         extractor_ocr_local=None,
         extractor_luna=None,

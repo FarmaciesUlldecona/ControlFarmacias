@@ -280,8 +280,12 @@ def construir_worker_manual_productivo(
     r20_habilitada: Callable[[], bool] | None = None,
     defectos_37: Callable[[], bool] | None = None,
     r21_habilitada: Callable[[], bool] | None = None,
+    servicio_48: Callable[[], bool] | None = None,
 ) -> WorkerAutomatico:
-    """Compone el worker manual productivo. Solo debe invocarse ``ejecutar_una_manual``."""
+    """Compone el worker manual productivo. Solo debe invocarse ``ejecutar_una_manual``.
+
+    Migracion 48 (decision 6 de Pio, 2026-12-11): la misma regla FACTURA DE SERVICIO que la noche, con la misma
+    deteccion de solo lectura (``servicio_48``); sin ella, ninguna marca."""
     if configuracion.luna_habilitada:
         raise ValueError("LUNA_NO_AUTORIZADA_EN_COMPOSITOR_MANUAL")
     if configuracion.farmacias_habilitadas != ("PIO",):
@@ -291,7 +295,7 @@ def construir_worker_manual_productivo(
     # R20 (migracion 36), migracion 37 y R21 (39): deteccion con una sesion de solo lectura; sin ella, R20 y R21
     # desactivadas y fallo con la firma de 7 parametros.
     repositorio = RepositorioRuntimeSupabase(cliente, r20_habilitada=r20_habilitada, defectos_37=defectos_37,
-                                             r21_habilitada=r21_habilitada)
+                                             r21_habilitada=r21_habilitada, servicio_48=servicio_48)
     orquestador = OrquestadorExtraccionProductiva(
         extractor_especifico=ExtractorDocumentalAutorizado(),
         extractor_generico_local=None,

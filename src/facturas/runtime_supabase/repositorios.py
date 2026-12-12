@@ -140,8 +140,15 @@ class RepositorioRuntimeSupabase:
         r21_habilitada: Callable[[], bool] | None = None,
         contrato_minimo: Callable[[], str] | None = None,
         contrato_configurado: str | None = None,
+        servicio_48: Callable[[], bool] | None = None,
     ) -> None:
         self._cliente = cliente
+        # Migracion 48 (FACTURA DE SERVICIO, DECISIONES DE PIO del 2026-12-11): quien construye el repositorio detecta
+        # la 48 con una sesion de solo lectura (``lectura_readonly.servicio_48_en_bd``). Sin ella, o si falla, ninguna
+        # factura se marca (como antes de la 48). ``ultimo_servicio``: las facturas de servicio marcadas en la ultima
+        # persistencia, para el informe de la noche; nunca se escribe en la BD.
+        self._servicio_48 = servicio_48
+        self.ultimo_servicio: dict | None = None
         # Fallo cerrado (decision de Pio del 2026-11-28): el modo que la noche leyo en sus puertas. Con BLOQUEANTE, la
         # deteccion nunca vuelve a APAGADO en silencio (``modo_contrato``).
         self.contrato_configurado = contrato_configurado
@@ -170,6 +177,14 @@ class RepositorioRuntimeSupabase:
         try:
             return self._r20_habilitada() is True
         except Exception:  # noqa: BLE001 - deteccion fallida = R20 desactivada
+            return False
+
+    def servicio_48_activa(self) -> bool:
+        if self._servicio_48 is None:
+            return False
+        try:
+            return self._servicio_48() is True
+        except Exception:  # noqa: BLE001 - deteccion fallida = sin marca (como antes de la 48)
             return False
 
     def r21_habilitada(self) -> bool:
@@ -365,6 +380,7 @@ class RepositorioRuntimeSupabase:
         if not segmentos:
             raise ValueError("NINGUNA_FACTURA_AUTORIZABLE_AUTOMATICAMENTE")
         self._aplicar_contrato(inventario, segmentos)
+        self._marcar_servicio(inventario, segmentos)
         self._cliente.rpc("cf_persistir_documento_multifactura", {
             "p_documento_id": documento.documento_id,
             "p_worker_id": worker_id,
@@ -374,6 +390,39 @@ class RepositorioRuntimeSupabase:
             "p_segmentos_autorizados": segmentos,
             "p_disparador": disparador,
         }).execute()
+
+    def _marcar_servicio(self, inventario: dict, segmentos: list[str]) -> None:
+        """Regla FACTURA DE SERVICIO (servicio_pio 1.1.0) con la 48 detectada, en las dos rutas (noche y tandas
+        manuales; decision 6 de Pio, 2026-12-11), despues del contrato y antes de la RPC.
+
+        Cada factura del documento se clasifica: SERVICIO -> marca ``servicio`` (solo en las autorizadas; el servidor
+        la valida, V1-V8, y la guarda NO_REQUIERE_CONCILIACION); REVISION -> ``ValueError(<motivo>)`` y el documento
+        entero a REVISION (defecto del documento, sin reintentos); CONCILIACION o SIN_REGLA -> nada, como hoy. Sin la
+        48, nada."""
+        from decimal import Decimal, InvalidOperation
+
+        from src.facturas.certificacion import servicio_pio
+
+        self.ultimo_servicio = None
+        if not self.servicio_48_activa():
+            return
+        autorizados = set(segmentos)
+        marcadas: list[dict] = []
+        for factura in inventario["facturas"]:
+            resultado, motivo, conceptos = servicio_pio.clasificar_factura(factura)
+            if resultado == servicio_pio.REVISION:
+                raise ValueError(motivo)
+            if resultado == servicio_pio.SERVICIO and factura["provenance"]["segment_id"] in autorizados:
+                factura["servicio"] = servicio_pio.marca(factura, conceptos)
+                total = ((factura.get("totales") or {}).get("total") or {}).get("valor")
+                marcadas.append({"numero_factura": (factura.get("numero_factura") or {}).get("valor"),
+                                 "total": None if total is None else str(total), "conceptos": list(conceptos)})
+        try:
+            importe = str(sum((Decimal(m["total"]) for m in marcadas), Decimal("0")))
+        except (InvalidOperation, TypeError):
+            importe = None
+        self.ultimo_servicio = {"version": servicio_pio.VERSION, "facturas": len(marcadas), "importe": importe,
+                                "detalle": marcadas}
 
     def _aplicar_contrato(self, inventario: dict, segmentos: list[str]) -> None:
         """Contrato minimo (FACTURAS-0, migracion 42) sobre las facturas autorizadas, antes de la RPC.
