@@ -208,6 +208,16 @@
 .cf-terminados ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .cf-terminados li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 10px; border-radius: 8px; background: var(--gris-fondo); }
 .cf-terminado-cuenta { font-weight: 800; }
+/* H7-VENC-2: facturas que no coinciden con el Excel (naranja: revisión) y contador en paralelo (gris; verde si cumple). */
+.cf-facturas { border-top: 1px solid var(--borde-suave); padding-top: 10px; font-size: 14px; }
+.cf-facturas summary { cursor: pointer; font-weight: 700; color: var(--naranja-texto); min-height: 28px; }
+.cf-avisos .cf-facturas ul { margin: 8px 0 0; gap: 6px; }
+.cf-facturas li { padding: 6px 10px; border-radius: 8px; background: var(--naranja-fondo); color: var(--naranja-texto); overflow-wrap: anywhere; }
+.cf-facturas-sub { margin-top: 8px; }
+.cf-avisos .cf-paralelo { flex-direction: row; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.cf-paralelo li { padding: 4px 10px; border-radius: 999px; background: var(--gris-fondo); color: var(--gris-texto); font-weight: 600; }
+.cf-paralelo li.cumple { background: var(--verde-fondo); color: var(--verde-texto); }
+.cf-marca-rev { display: inline-block; padding: 0 3px; margin-right: 4px; border-radius: 4px; font-size: var(--cf-tam-min); line-height: 16px; font-weight: 800; color: #fff; background: var(--naranja); vertical-align: 1px; }
 .cf-enlace { border: 0; background: none; padding: 0; font: inherit; color: var(--azul-texto); text-decoration: underline; cursor: pointer; }
 .cf-enlace:disabled { color: var(--tenue); cursor: not-allowed; text-decoration: none; }
 .cf-cbtn:hover { background: var(--primario-fondo); }
@@ -226,6 +236,10 @@
 /* H7-REAL-10: estimación por el año anterior (modelos trimestrales y conceptos esporádicos): gris pizarra, distinta de «m» y «a». */
 .cf-marca-anio { display: inline-block; padding: 0 3px; margin-right: 4px; border-radius: 4px; font-size: var(--cf-tam-min); line-height: 16px; font-weight: 800; text-align: center; color: #fff; background: #5b6472; vertical-align: 1px; }
 .cf-marca-anio.estatico { margin: 0 2px 0 4px; }
+/* H7-VENC-3 (corrección 2): decena parcial (faltan facturas por llegar): «p» naranja claro (revisión suave, sin aviso). */
+.cf-marca-parcial { display: inline-block; min-width: 13px; padding: 0 3px; margin-right: 4px; border-radius: 4px; font-size: var(--cf-tam-min); line-height: 16px; font-weight: 800; text-align: center; color: var(--naranja-texto); background: var(--naranja-fondo); border: 1px solid #f0c99c; vertical-align: 1px; }
+.cf-marca-parcial.estatico { margin: 0 2px 0 4px; }
+.cf-parcial p { margin: 0 0 6px; }
 .cf-indicador-titulo[data-cf-operativo-titulo] { margin-left: 6px; }
 /* H7-REAL-4: indicador de control de la previsión, junto al gráfico. */
 .cf-indicador { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--gris-fondo); font-size: var(--cf-tam-indicador); }

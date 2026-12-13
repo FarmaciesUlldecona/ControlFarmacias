@@ -13,7 +13,11 @@ async function abrir(page: Page, cuenta?: 'PIO' | 'RITA', escala?: 'mes') {
   await entrar(page, '/cashflow');
   await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
   if (escala) await page.locator('[data-cf-escala="mes"]').click();
-  if (cuenta) await page.locator(`[data-cf-cuenta="${cuenta}"]`).click();
+  if (cuenta) {
+    await page.locator(`[data-cf-cuenta="${cuenta}"]`).click();
+    // H7-VENC-3: esperar a que se pinte la tabla de la cuenta (con carga, más de 5 s).
+    await expect(page.locator(`[data-cf-tabla="${cuenta}"]`)).toBeVisible({ timeout: 15000 });
+  }
 }
 async function desplegarTodo(page: Page) {
   const plegadas = page.locator('[data-cf-plegar][aria-expanded="false"]');
@@ -186,12 +190,12 @@ test.describe('PC 1440', () => {
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_consolidado_por_cuenta.png') });
   });
 
-  test('«posible duplicado o diferencia»: popup con Excel, facturas recibidas y diferencia; la leyenda lo explica', async ({ page }) => {
+  test('«posible duplicado o diferencia»: popup con factura, Excel y diferencia (H7-VENC-2: cuenta la factura); la leyenda lo explica', async ({ page }) => {
     await abrir(page, 'PIO');
-    await expect(page.locator('[data-cf-leyenda-dif]')).toHaveAttribute('title', 'Excel y facturas recibidas (vencimientos) distintos en la misma decena: posible duplicado o diferencia; se cuenta la mayor.');
-    await desplegar(page, 'RS Proveedores');
-    const m = celda(page, 'RS Proveedores|ALLIANCE|2026-11-11').locator('[data-cf-diferencia]');
-    await expect(m).toHaveAttribute('title', /^Excel 520,00\s€ · facturas recibidas \(vencimientos\) 472,22\s€ · diferencia 47,78\s€ · se cuenta la mayor$/);
+    await expect(page.locator('[data-cf-leyenda-dif]')).toHaveAttribute('title', 'Factura (vencimientos del sistema) y Excel distintos: importe con 0,10 € o más de diferencia, o el Excel la anota en la decena contigua. ALLIANCE, COFARES y FEDERACIÓ: cuenta la factura (decena cerrada; en una decena parcial, «p», la mayor y sin aviso); los demás conceptos: se cuenta la mayor.');
+    await desplegar(page, 'RS Pago mayorista');
+    const m = celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-11').locator('[data-cf-diferencia]');
+    await expect(m).toHaveAttribute('title', /^Factura ≠ Excel: factura 472,22\s€, Excel 520,00\s€ \(diferencia 47,78\s€\)\. Cuenta la factura\.$/);
     await m.hover();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_popup_posible_duplicado.png') });
@@ -240,6 +244,7 @@ for (const ancho of [1440, 1000]) {
     test.use({ viewport: { width: ancho, height: 900 } });
 
     test(`indicador en tabla (Consolidado y Operativo × Real y Previsto) sin saltos de línea; ninguna celda desborda (Decenas y Mes); marcas sin tapar la cifra`, async ({ page }) => {
+      test.slow(); // H7-VENC-3: recorre 2 escalas × 3 vistas con todo desplegado; con carga pasaba de 30 s.
       await abrir(page);
       const ind = page.locator('[data-cf-indicador]');
       await expect(ind.locator('tbody tr')).toHaveCount(2);
@@ -257,7 +262,8 @@ for (const ancho of [1440, 1000]) {
         await page.locator(`[data-cf-escala="${escala}"]`).click();
         for (const vista of ['PIO', 'RITA', 'CONSOLIDADO'] as const) {
           await page.locator(`[data-cf-cuenta="${vista}"]`).click();
-          await expect(page.locator(`[data-cf-tabla="${vista}"]`)).toBeVisible();
+          // H7-VENC-3: con carga, la tabla de la cuenta tarda más de 5 s en pintarse (todas las categorías desplegadas).
+          await expect(page.locator(`[data-cf-tabla="${vista}"]`)).toBeVisible({ timeout: 15000 });
           await desplegarTodo(page);
           const malos = await page.locator(`[data-cf-tabla="${vista}"]`).evaluate((tabla) => {
             const out: string[] = [];

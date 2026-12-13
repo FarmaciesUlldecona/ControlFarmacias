@@ -18,7 +18,11 @@ async function abrir(page: Page, cuenta?: 'PIO' | 'RITA', escala?: 'mes') {
   await entrar(page, '/cashflow');
   await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
   if (escala) await page.locator('[data-cf-escala="mes"]').click();
-  if (cuenta) await page.locator(`[data-cf-cuenta="${cuenta}"]`).click();
+  if (cuenta) {
+    await page.locator(`[data-cf-cuenta="${cuenta}"]`).click();
+    // H7-VENC-3: esperar a que se pinte la tabla de la cuenta (con carga, más de 5 s); antes se buscaba en el consolidado.
+    await expect(page.locator(`[data-cf-tabla="${cuenta}"]`)).toBeVisible({ timeout: 15000 });
+  }
 }
 async function desplegar(page: Page, categoria: string) {
   const b = page.locator(`[data-cf-plegar="${categoria}"]`);
@@ -175,7 +179,7 @@ test.describe('PC 1440', () => {
       const r = await route.fetch();
       const dto = await r.json() as CashflowDTO;
       dto.previsiones.apuntes = [...dto.previsiones.apuntes.map((a) => ({ ...a, sustituido_factura_id: null, sustituido_vencimiento_orden: null })), {
-        id: 'e7a00000-0000-4000-8000-0000000012e2', cuenta: 'PIO', farmacia: 'PIO', categoria: 'RS Proveedores', autor: 'Marc', creado_at: '2026-11-16T09:00:00.000Z',
+        id: 'e7a00000-0000-4000-8000-0000000012e2', cuenta: 'PIO', farmacia: 'PIO', categoria: 'RS Pago mayorista', autor: 'Marc', creado_at: '2026-11-16T09:00:00.000Z',
         anulado: false, anulado_por: null, anulado_at: null, motivo_anulacion: null, fecha: '2026-11-15', concepto: 'ALLIANCE', importe: 460,
         nota: 'Pedido Alliance (e2e-12)', recurrente_id: null, fecha_ocurrencia: null, sustituido_factura_id: null, sustituido_vencimiento_orden: null,
       }];
@@ -195,8 +199,8 @@ test.describe('PC 1440', () => {
     await page.evaluate(() => document.fonts.ready);
     await sec.screenshot({ path: join(CAPTURAS, 'pc1440_real12_apuntes_plegada.png') });
     // La sugerencia de sustitución, en el desglose de la celda (con la sección plegada).
-    await desplegar(page, 'RS Proveedores');
-    await pulsar(page, 'RS Proveedores|ALLIANCE|2026-11-11');
+    await desplegar(page, 'RS Pago mayorista');
+    await pulsar(page, 'RS Pago mayorista|ALLIANCE|2026-11-11');
     await expect(page.locator('[data-cf-desglose] [data-ap-sugerencia]')).toContainText('Sustituir apunte por factura AL-26-100577');
     await page.keyboard.press('Escape');
     // Desplegada: el cuerpo con el filtro y las listas; recordada al recargar.

@@ -63,9 +63,11 @@ describe('H7-VENC-1: diagnóstico de check:real (cashflow)', () => {
   test('destinos exhaustivos y excluyentes; incluidos con su neto; por tipo de la columna y del documento', () => {
     assert.deepEqual([d.vencimientos_futuros_disponible, d.vencimientos_futuros, d.vencimientos_sin_fecha], [true, 7, 1]);
     const destinos = DESTINOS_VENCIMIENTO_FUTURO.map((x) => d[x === 'incluidos' ? 'vencimientos_futuros_incluidos' : x === 'excluidos_por_tipo' ? 'vencimientos_excluidos_por_tipo' : `vencimientos_futuros_${x}`]);
-    assert.deepEqual(destinos, [3, 2, 1, 0, 1, 0]);
+    // H7-VENC-2: HEFAME está fuera de la lista blanca de «manda la factura»: con la regla de siempre (gana el mayor), su
+    // abono (v4) es un incluido (solo la lista blanca separa los «solo abono»).
+    assert.deepEqual(destinos, [3, 2, 1, 0, 1, 0, 0, 0]);
     assert.equal((destinos as number[]).reduce((a, x) => a + x, 0), d.vencimientos_futuros);
-    // Neto de los incluidos: 100 + 200 − 50 (abono).
+    // Neto de los incluidos: 100 + 200 − 50.
     assert.deepEqual([d.vencimientos_futuros_incluidos_eur, d.vencimientos_futuros_incluidos_negativa, d.vencimientos_futuros_incluidos_importe_null], [250, false, 0]);
     assert.deepEqual([d.vencimientos_futuros_incluidos_col_factura, d.vencimientos_futuros_incluidos_col_factura_eur], [1, 100]);
     assert.deepEqual([d.vencimientos_futuros_incluidos_col_vacio_o_null, d.vencimientos_futuros_incluidos_col_vacio_o_null_eur], [1, 200]);
@@ -78,6 +80,7 @@ describe('H7-VENC-1: diagnóstico de check:real (cashflow)', () => {
   test('por mayorista (nombre comercial): ALLIANCE y HEFAME', () => {
     assert.deepEqual([d.vencimientos_futuros_alliance_incluidos, d.vencimientos_futuros_alliance_incluidos_eur, d.vencimientos_futuros_alliance_excluidos_por_tipo,
       d.vencimientos_futuros_alliance_excluidos_otros], [2, 300, 2, 1]);
+    // HEFAME (fuera de la lista blanca, regla de siempre): su abono es un incluido, con neto negativo.
     assert.deepEqual([d.vencimientos_futuros_hefame_incluidos, d.vencimientos_futuros_hefame_incluidos_eur, d.vencimientos_futuros_hefame_incluidos_negativa], [1, 50, true]);
   });
 

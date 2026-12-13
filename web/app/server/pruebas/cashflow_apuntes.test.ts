@@ -12,7 +12,7 @@ import Fastify from 'fastify';
 import { CLAVE_FIXTURES, USUARIO } from '../acceso.ts';
 import { crearServidor, modulosEscritura } from '../index.ts';
 import type { Fila } from '../contrato.ts';
-import { calcularCashflow, finDecena, type ImporteCashflow, type SaldoCashflow, type VencimientoCashflow } from '../cashflow/cashflow.ts';
+import { CONCEPTOS_CON_CIF, calcularCashflow, finDecena, type ImporteCashflow, type SaldoCashflow, type VencimientoCashflow } from '../cashflow/cashflow.ts';
 import {
   apuntesMotor, calcularOcurrencias, candidatoDe, candidatosSustitucion, comprobarAlta, comprobarAnularOcurrencia, fechaOcurrencia, fechasRecurrente,
   grupoCategoria, limiteFuturo, listaApuntes, plantillaCuenta, previsionesVacias, validarAlta, validarMotivo, validarSustitucion, ventanaOcurrencias,
@@ -169,17 +169,19 @@ describe('H7-AP1: reglas del alta (mismos códigos que la BD)', () => {
   });
 });
 
-describe('H7-AP1: motor (el apunte manda; con vencimientos, el mayor en valor absoluto)', () => {
+describe('H7-AP1: motor (el apunte manda; H7-VENC-2: con factura, manda la factura)', () => {
+  // H7-VENC-3: los datos de esta prueba tienen ALLIANCE en «RS Proveedores»; la lista blanca, en esa categoría.
+  const tablaCif = CONCEPTOS_CON_CIF.map((e) => ({ ...e, categoria: 'RS Proveedores' }));
   const calcular = (p: PrevisionesCashflow, vencimientos: VencimientoCashflow[] = []) =>
-    calcularCashflow({ ...DATOS, hoy: '2026-11-16', vencimientos, apuntes_manuales: apuntesMotor(p) });
+    calcularCashflow({ ...DATOS, hoy: '2026-11-16', vencimientos, apuntes_manuales: apuntesMotor(p), tablas: { conceptos_cif: tablaCif } });
   const celdaPio = (r: ReturnType<typeof calcular>, concepto: string, d: string) => r.vistas.PIO.lineas.find((l) => l.concepto === concepto)?.celdas[d];
-  test('vencimiento mayor que el apunte: ganan los vencimientos; el apunte queda a la vista (comparado y en la celda)', () => {
+  test('apunte y factura en la misma decena: manda la factura (mayor o menor); el apunte no suma y queda a la vista (comparado y en la celda)', () => {
     const r = calcular(previsiones({ apuntes: [apunte({ id: U(1), importe: 400, nota: 'Pedido grande' })] }), [venc()]);
     const c = celdaPio(r, 'ALLIANCE', '2026-11-11');
-    assert.deepEqual([c?.fuente, c?.importe, c?.comparada], ['VENCIMIENTOS', -472.22, { fuente: 'MANUAL', importe: -400 }]);
+    assert.deepEqual([c?.fuente, c?.importe, c?.comparada, c?.factura?.apunte_no_suma], ['VENCIMIENTOS', -472.22, { fuente: 'MANUAL', importe: -400 }, -400]);
     assert.deepEqual(c?.apuntes.map((a) => [a.tipo, a.id, a.nota, a.autor, a.fecha]), [['SUELTO', U(1), 'Pedido grande', 'Marc', '2026-11-15']]);
     const m = celdaPio(calcular(previsiones({ apuntes: [apunte({ id: U(1), importe: 500 })] }), [venc()]), 'ALLIANCE', '2026-11-11');
-    assert.deepEqual([m?.fuente, m?.importe, m?.comparada], ['MANUAL', -500, { fuente: 'VENCIMIENTOS', importe: -472.22 }]);
+    assert.deepEqual([m?.fuente, m?.importe, m?.comparada, m?.factura?.apunte_no_suma], ['VENCIMIENTOS', -472.22, { fuente: 'MANUAL', importe: -500 }, -500]);
   });
   test('apunte en un concepto con media: manda el apunte (la media, a la vista sin sumar); apunte de entrada (RE) suma; ocurrencias como apuntes', () => {
     const r = calcular(previsiones({ apuntes: [apunte({ id: U(1), categoria: 'RE Cobro TPV', concepto: 'TPV', importe: 250, fecha: '2026-12-02' })] }));
@@ -514,9 +516,9 @@ describe('H7-AP1: API /api/cashflow/… (FIXTURES)', async () => {
 
   test('sustitución: solo si la factura es candidata (mismo concepto, decena, ±5 %); anula el apunte con el vencimiento; un vencimiento, una sola vez', async () => {
     const F2 = 'f0000000-0000-4000-8000-000000000002';
-    const lejos = (await post('/api/cashflow/apuntes', cuerpo({ categoria: 'RS Proveedores', concepto: 'ALLIANCE', importe: 300, fecha: '2026-11-15' }))).json().apunte;
+    const lejos = (await post('/api/cashflow/apuntes', cuerpo({ categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 300, fecha: '2026-11-15' }))).json().apunte;
     assert.equal((await post('/api/cashflow/sustituciones', { apunte_id: lejos.id, factura_id: F2, vencimiento_orden: 1 })).json().error, 'SUSTITUCION_NO_CANDIDATA');
-    const cerca = (await post('/api/cashflow/apuntes', cuerpo({ categoria: 'RS Proveedores', concepto: 'ALLIANCE', importe: 460, fecha: '2026-11-15' }))).json().apunte;
+    const cerca = (await post('/api/cashflow/apuntes', cuerpo({ categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 460, fecha: '2026-11-15' }))).json().apunte;
     const s = await post('/api/cashflow/sustituciones', { apunte_id: cerca.id, factura_id: F2, vencimiento_orden: 1 });
     assert.equal(s.statusCode, 201, s.body);
     assert.deepEqual([s.json().apunte.anulado, s.json().apunte.sustituido_factura_id, s.json().apunte.sustituido_vencimiento_orden], [true, F2, 1]);

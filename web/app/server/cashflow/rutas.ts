@@ -39,9 +39,18 @@ export const RUTA_SEMILLA_CASHFLOW = join(import.meta.dirname, '..', '..', '..',
 export const RUTA_SEMILLA_APUNTES = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'cashflow', 'apuntes.json');
 export const PREFIJO_CASHFLOW = '/api/cashflow/';
 
-export function leerSemillaCashflow(): DatosCashflow & { hoy: string } {
-  const { hoy, importaciones, cuentas, importes, saldos, otras_cuentas } = JSON.parse(readFileSync(RUTA_SEMILLA_CASHFLOW, 'utf8')) as DatosCashflow & { hoy: string };
-  return { hoy, importaciones, cuentas, importes, saldos, otras_cuentas };
+/**
+ * Semilla FIXTURES. H7-VENC-2: `vencimientos_cashflow`: vencimientos ficticios solo de Cashflow (casos de «manda la
+ * factura»), con la forma de VencimientoCashflow; se añaden a los de la pantalla H6 (que no cambian) solo en FIXTURES.
+ */
+export type SemillaCashflow = DatosCashflow & { hoy: string; vencimientos_cashflow?: VencimientoCashflow[] };
+export function leerSemillaCashflow(): SemillaCashflow & { vencimientos_cashflow: VencimientoCashflow[] } {
+  const { hoy, importaciones, cuentas, importes, saldos, otras_cuentas, vencimientos_cashflow } = JSON.parse(readFileSync(RUTA_SEMILLA_CASHFLOW, 'utf8')) as SemillaCashflow;
+  return { hoy, importaciones, cuentas, importes, saldos, otras_cuentas, vencimientos_cashflow: vencimientos_cashflow ?? [] };
+}
+/** Vencimientos de Cashflow: los de la pantalla H6 y, en FIXTURES, los de la semilla (H7-VENC-2). */
+export function vencimientosCashflow(p: PantallaVencimientosDTO, semilla: SemillaCashflow | null): VencimientoCashflow[] {
+  return [...p.filas.map(vencimientoCashflow), ...(semilla?.vencimientos_cashflow ?? [])];
 }
 export function leerSemillaApuntes(): SemillaApuntes {
   const { hoy, conceptos, recurrentes, apuntes } = JSON.parse(readFileSync(RUTA_SEMILLA_APUNTES, 'utf8')) as SemillaApuntes;
@@ -59,6 +68,12 @@ export function vencimientoCashflow(f: FilaVencimientoPago): VencimientoCashflow
     fecha_vencimiento: f.fecha_vencimiento, importe: f.importe, sentido: f.sentido, estado_pago: f.estado_pago,
     // H7-VENC-1: tipos de la columna y del documento, solo para el diagnóstico de check:real (el sentido no cambia).
     tipo_documento: f.tipo_documento, tipo_documento_documental: f.tipo_documento_documental,
+    // H7-VENC-2: factura en revisión de Pío = importe provisional.
+    estado_revision: f.estado_revision,
+    // H7-VENC-3: facturas de servicio (NO_REQUIERE_CONCILIACION), solo para el diagnóstico de check:real.
+    estado_conciliacion_cf: f.estado_conciliacion_cf,
+    // H7-VENC-3 (corrección 2): fecha de la factura, para el plazo de pago por proveedor (decena parcial / cerrada).
+    fecha_factura: f.fecha_factura ?? null,
     // H6-REAL: una marca «a revisar» (ya no coincide con el vencimiento) no cuenta como pagada.
     fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago : null, cargo_negativo: f.cargo_negativo,
   };
@@ -80,7 +95,7 @@ export interface OpcionesCashflow {
   /** Pantalla Vencimientos (H6): vencimientos de PIO con estado y marca. */
   pantallaPagos: () => Promise<PantallaVencimientosDTO>;
   /** FIXTURES: por defecto, la semilla. */
-  semilla?: DatosCashflow & { hoy: string };
+  semilla?: SemillaCashflow;
   /** REAL: lectura de las tablas cf_cashflow_* (obligatoria en REAL), con las previsiones de la migración 40. */
   leerReal?: () => Promise<DatosCashflow & { previsiones?: PrevisionesCashflow }>;
   /** REAL: fecha de referencia (por defecto, hoy en Europe/Madrid). */
@@ -129,7 +144,7 @@ export function registrarCashflow(app: FastifyInstance, opciones: OpcionesCashfl
       importaciones: datos.importaciones, cuentas: datos.cuentas, importes: datos.importes, saldos: datos.saldos,
       otras_cuentas: datos.otras_cuentas,
       // Solo PIO (la pantalla H6 es de PIO). RITA: solo datos bancarios.
-      vencimientos: p.filas.map(vencimientoCashflow),
+      vencimientos: vencimientosCashflow(p, semilla),
       pago: PAGO_SIN_DATOS,
       previsiones: datos.previsiones,
       escritura_cashflow: { habilitada: almacen.sinEscritura === null, codigo: almacen.sinEscritura?.codigo ?? null, mensaje: almacen.sinEscritura?.mensaje ?? null, autor: quien },
@@ -224,7 +239,7 @@ export function registrarCashflow(app: FastifyInstance, opciones: OpcionesCashfl
       return regla(reply, 'VENCIMIENTO_YA_SUSTITUYE', null);
     }
     // La web elige el candidato (mismo concepto, misma decena o la siguiente, ±5 %): se vuelve a comprobar ahora.
-    const vencimientos = (await opciones.pantallaPagos()).filas.map(vencimientoCashflow);
+    const vencimientos = vencimientosCashflow(await opciones.pantallaPagos(), semilla);
     const c = candidatoDe(candidatosSustitucion(ctx, vencimientos), s);
     if (c === null) return regla(reply, 'SUSTITUCION_NO_CANDIDATA', null);
     const sustitucion = { factura_id: c.vencimiento.factura_id, vencimiento_orden: c.vencimiento.vencimiento_orden };

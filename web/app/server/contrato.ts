@@ -794,6 +794,11 @@ export interface ConciliacionBandejaDTO extends Cabecera {
  */
 export interface VencimientoListado extends Vencimiento, NombreProveedor {
   proveedor_cif_comparable: string | null;
+  /**
+   * H7-VENC-3 (corrección 2): fecha de la factura (facturas.fecha_factura), solo para el plazo de pago por proveedor de
+   * Cashflow (vencimiento − fecha de factura). null = sin fecha. Ausente en DTO anteriores.
+   */
+  fecha_factura?: string | null;
 }
 
 export interface VencimientosDTO extends Cabecera {
@@ -1191,7 +1196,7 @@ select
     v.id as vencimiento_id, v.factura_id, f.numero_factura, f.tipo_documento,
     f.datos_extraidos #>> '{tipo_documento,valor}' as tipo_documento_documental,
     coalesce(p.nombre, f.proveedor_literal, f.proveedor_nombre) as proveedor,
-    v.orden, v.fecha_vencimiento, v.importe, v.literal,
+    v.orden, v.fecha_vencimiento, v.importe, v.literal, f.fecha_factura,
     f.importe_total as importe_factura,
     count(*) over (partition by v.factura_id) as vencimientos_factura,
     f.estado_normalizacion, f.estado_conciliacion_cf, f.estado_revision,
@@ -3307,7 +3312,9 @@ export const construir = {
       const base = aVencimiento(r);
       const fa = { proveedor_cif: texto(r.proveedor_cif), proveedor_nif_documental: texto(r.proveedor_nif_documental),
         proveedor_literal: texto(r.proveedor_literal), proveedor: base.proveedor };
-      return { ...base, ...nombreProveedorFactura(fa), proveedor_cif_comparable: cifFactura(fa.proveedor_cif, fa.proveedor_nif_documental) };
+      // H7-VENC-3 (corrección 2): fecha de la factura, para el plazo de pago de Cashflow.
+      return { ...base, ...nombreProveedorFactura(fa), proveedor_cif_comparable: cifFactura(fa.proveedor_cif, fa.proveedor_nif_documental),
+        fecha_factura: texto(r.fecha_factura) };
     });
     const cargos = sumaConocida(v.filter((x) => x.sentido === 'CARGO' && x.importe !== null).map((x) => x.importe));
     const abonos = sumaConocida(v.filter((x) => x.sentido === 'ABONO' && x.importe !== null).map((x) => x.importe));

@@ -49,10 +49,10 @@ import { leerSemillaPagos } from '../../app/server/pagos/rutas.ts';
 import { agregar as agregarCalendario, resumenAnio, sinFecha as sinFechaCalendario } from '../../app/server/pagos/calendario.ts';
 import { PESTANAS_VENCIMIENTOS, cumpleBusquedaLista } from '../../app/server/pagos/lista.ts';
 import {
-  CATEGORIAS_SIN_MEDIA, CONCEPTOS_DE_BAJA, CONFIG_CASHFLOW, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
+  CATEGORIAS_SIN_MEDIA, CITA_FEDERACIO, CITA_MANDA_FACTURA, CONCEPTOS_CON_CIF, ESTADO_NO_REQUIERE_CONCILIACION, CONCEPTOS_DE_BAJA, CONFIG_CASHFLOW, UMBRAL_PARALELO_DECENAS, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
 } from '../../app/server/cashflow/cashflow.ts';
 import { RUTA_SEMILLA_APUNTES, vencimientoCashflow } from '../../app/server/cashflow/rutas.ts';
-import { FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, RUTA_CASHFLOW, generarCashflow, serializarCashflow } from './gen_cashflow.mjs';
+import { ALLIANCE_PARCIAL, FEDERACIO_MANDA, FEDERACIO_SERVICIO, FILAS_EQUIVALENTES, PLAZOS_FIXTURE, FUERA_HORIZONTE, PAGO_HACE_8_MESES, PRESTAMO_ALLIANCE, RUTA_CASHFLOW, generarCashflow, serializarCashflow } from './gen_cashflow.mjs';
 import {
   apuntesMotor, calcularOcurrencias, candidatosSustitucion, inicioEsOcurrencia, limiteFuturo, plantillaCuenta, ventanaOcurrencias,
 } from '../../app/server/cashflow/apuntes.ts';
@@ -1561,7 +1561,8 @@ comprobar('H6-REAL: SQL de pagos: la web no envía fecha ni importe; ON CONFLICT
 
 // --- Casos H7: Cashflow (datos ficticios con la forma del contrato del circuito) -------------------------------------
 const cashflowSemilla = JSON.parse(readFileSync(RUTA_CASHFLOW, 'utf8'));
-const cashflowDatos = { ...cashflowSemilla, vencimientos: pantallaH6.filas.map(vencimientoCashflow) };
+// H7-VENC-2: más los vencimientos ficticios solo de Cashflow de la semilla (como rutas.ts en FIXTURES).
+const cashflowDatos = { ...cashflowSemilla, vencimientos: [...pantallaH6.filas.map(vencimientoCashflow), ...cashflowSemilla.vencimientos_cashflow] };
 const CATEGORIAS_OBLIGATORIAS = ['RE Cobro TPV', 'RE Cobro efectivo', 'RE Cobro SOE', 'RS Modelo 303', 'RS Modelo 111', 'RS Traspasos', 'RE Traspasos'];
 comprobar('H7: cashflow.json al día (idéntico a regenerarlo con gen_cashflow.mjs) y sin cashflow_semanas de H3a', () =>
   si(readFileSync(RUTA_CASHFLOW, 'utf8') === serializarCashflow(generarCashflow()) && !Object.values(FICHEROS_DTO).includes('cashflow_semanas.json'),
@@ -1614,8 +1615,8 @@ comprobar('H7-REAL-10: previsión por concepto y MES: media de 12 meses en su l�
   const nav = tpv.celdas['2026-12-21'];
   // RITA HEFAME: Excel 9.800 (1–10/12) frente a la media del mes (6.000): el Excel, sin media en diciembre.
   const hef = L('RITA', 'RS Proveedores', 'HEFAME').celdas;
-  // ALLIANCE noviembre: Excel 520 (> vencimientos 472,22) frente a la media de 11–30/11 (12.000): 11.480 en 21–30/11.
-  const all = L('PIO', 'RS Proveedores', 'ALLIANCE').celdas;
+  // ALLIANCE noviembre: H7-VENC-2, manda la factura (472,22; Excel 520) frente a la media de 11–30/11 (12.000): 11.527,78 en 21–30/11.
+  const all = L('PIO', 'RS Pago mayorista', 'ALLIANCE').celdas;
   // H7-REAL-12: COFARES de RITA, reclasificado a «RS Pago mayorista».
   const cof = L('RITA', 'RS Pago mayorista', 'COFARES').celdas['2026-12-01'];
   const soe = L('RITA', 'RE Cobro SOE', 'CatSalut receptes');
@@ -1623,11 +1624,11 @@ comprobar('H7-REAL-10: previsión por concepto y MES: media de 12 meses en su l�
     && nav.fuente === 'EXCEL' && nav.importe === 12500 && nav.mes?.gana === 'MEDIA' && nav.mes.media === 30000 && nav.mes.diferencia === 17500 && nav.mes.decena_diferencia === '2026-12-01'
     && tpv.celdas['2026-12-01'].importe === 17500 && tpv.celdas['2026-12-11'] === undefined
     && hef['2026-12-01'].fuente === 'EXCEL' && hef['2026-12-01'].importe === -9800 && hef['2026-12-01'].mes?.gana === 'CONOCIDO' && hef['2026-12-11'] === undefined && hef['2026-12-21'] === undefined
-    && all['2026-11-11'].fuente === 'EXCEL' && all['2026-11-11'].importe === -520 && all['2026-11-21'].fuente === 'MEDIA' && all['2026-11-21'].importe === -11480
+    && all['2026-11-11'].fuente === 'VENCIMIENTOS' && all['2026-11-11'].importe === -472.22 && all['2026-11-21'].fuente === 'MEDIA' && all['2026-11-21'].importe === -11527.78
     && cof.fuente === 'MEDIA' && cof.importe === -3000
     && soe.celdas['2026-11-21'].importe === 20000 && soe.celdas['2026-11-11'] === undefined
     && ['PIO', 'RITA', 'CONSOLIDADO'].every((v) => r.vistas[v].lineas.every((l) => !l.media && l.concepto !== 'Media calculada'))
-    && r.vistas.PIO.decenas['2026-11-11'].saldo === 27800.83 && !r.categorias_media.includes('RE Traspasos');
+    && r.vistas.PIO.decenas['2026-11-11'].saldo === 27848.61 && !r.categorias_media.includes('RE Traspasos');
   return si(ok, JSON.stringify({ nav: [nav.fuente, nav.mes], all: [all['2026-11-11']?.fuente, all['2026-11-21']?.importe], cof: [cof?.fuente, cof?.importe], s: r.vistas.PIO.decenas['2026-11-11'].saldo }));
 });
 comprobar('H7-REAL-10: CATEGORIAS_SIN_MEDIA: «no relacionadas» y traspasos externos sin media (alquiler, préstamo, retirada, FONDOS, SL): sin Excel ni apunte, nada previsto; con Excel (FONDOS 1–10/02/2027), el Excel', () => {
@@ -1658,10 +1659,10 @@ comprobar('H7-REAL-10: esporádicos por el año anterior (reparación de la cám
     && r.prevision.PIO.esporadicos.length === 4 && r.prevision.RITA.esporadicos.length === 4 && r.prevision.PIO.terminados.length === 1,
   JSON.stringify({ rep: rep['2027-03-21']?.importe, kenvue: L('PIO', 'KENVUE')['2027-03-11']?.importe, aviso: aviso?.texto }));
 });
-comprobar('H7-REAL-10: sin doble cómputo entre decenas (regla 4): PIO TPV de diciembre (3.500 evitados); RITA pagas extra de diciembre y junio (Excel 2.ª decena frente al año anterior en la 3.ª: 7.000 cada una) y HEFAME de diciembre (4.000)', () => {
+comprobar('H7-REAL-10: sin doble cómputo entre decenas (regla 4): PIO TPV de diciembre (3.500 evitados) y, con H7-VENC-2, ALLIANCE y COFARES de junio de 2027 (1.000 y 20,87; H7-VENC-3 corrección 2: FEDERACIÓ de 2027 en decenas parciales, como la regla anterior: nada evitado); RITA pagas extra de diciembre y junio (Excel 2.ª decena frente al año anterior en la 3.ª: 7.000 cada una) y HEFAME de diciembre (4.000)', () => {
   const r = calcularCashflow(cashflowDatos);
   const pr = r.vistas.RITA.lineas.find((l) => l.concepto === 'Paga extra').celdas;
-  return si(isDeepStrictEqual(r.prevision.PIO.doble_computo, { casos: 1, evitado: 3500 }) && isDeepStrictEqual(r.prevision.RITA.doble_computo, { casos: 3, evitado: 18000 })
+  return si(isDeepStrictEqual(r.prevision.PIO.doble_computo, { casos: 3, evitado: 4520.87 }) && isDeepStrictEqual(r.prevision.RITA.doble_computo, { casos: 3, evitado: 18000 })
     && pr['2026-12-11'].importe === -7000 && pr['2026-12-21'] === undefined && pr['2027-06-11'].importe === -7000 && pr['2027-06-21'] === undefined,
   JSON.stringify(r.prevision));
 });
@@ -1704,14 +1705,68 @@ comprobar('H7-REAL-2/4: traspasos internos sin media; los no compensados sin avi
     && ['PIO', 'RITA'].every((v) => r.vistas[v].lineas.every((l) => l.clase !== 'TRASPASO' || Object.values(l.celdas).every((c) => c.fuente !== 'MEDIA')))
     && ef !== undefined && ef.celdas['2026-11-01'].fuente === 'REAL' && ef.celdas['2026-11-11'].fuente === 'MEDIA' && ef.celdas['2026-11-11'].importe === 1200, JSON.stringify(nc));
 });
-comprobar('H7-REAL-10: ALLIANCE 11–20/11/2026: Excel (520) > vencimientos (F02, 472,22) en su decena («posible duplicado o diferencia»); la media del mes, en 21–30/11; RITA sin vencimientos; SL fuera', () => {
+comprobar('H7-VENC-2: ALLIANCE 11–20/11/2026: manda la factura (F02, 472,22) frente al Excel (520), con aviso de importe (47,78 €); la media del mes, en 21–30/11; RITA sin vencimientos; SL fuera', () => {
   const r = calcularCashflow(cashflowDatos);
   const c = r.vistas.PIO.lineas.find((l) => l.concepto === 'ALLIANCE').celdas['2026-11-11'];
   const rita = r.vistas.RITA.lineas.every((l) => Object.values(l.celdas).every((x) => x.fuente !== 'VENCIMIENTOS' && x.vencimientos === null));
-  return si(c.fuente === 'EXCEL' && c.importe === -520 && c.vencimientos.neto === 472.22 && c.excel === -520 && c.diferencia && c.vencimientos.incluidos[0].factura_id === F(2)
-    && isDeepStrictEqual(c.comparada, { fuente: 'VENCIMIENTOS', importe: -472.22 }) && c.media?.base.length === 12
+  return si(c.fuente === 'VENCIMIENTOS' && c.importe === -472.22 && c.vencimientos.neto === 472.22 && c.excel === -520 && c.diferencia && c.vencimientos.incluidos[0].factura_id === F(2)
+    && isDeepStrictEqual(c.comparada, { fuente: 'EXCEL', importe: -520 }) && c.factura?.aviso_importe === true && c.factura.diferencia === 47.78 && c.media?.base.length === 12
     && rita && isDeepStrictEqual(r.fuera.cuentas_fuera, ['SL']) && r.fuera.filas_otras_cuentas === 0 && r.vistas.PIO.saldo_partida === 25000 && r.vistas.RITA.saldo_partida === 2000,
   JSON.stringify({ fuente: c.fuente, importe: c.importe, excel: c.excel, fuera: r.fuera.cuentas_fuera }));
+});
+comprobar('H7-VENC-2 + H7-VENC-3 (corrección 2): casos de la semilla (PIO, junio y julio de 2027, decenas PARCIALES): factura 7.000 frente al Excel 6.950 y COFARES 4.500,04 frente a 4.500 (el mayor, sin aviso), 1–10/07 sin Excel absorbido, solo abono, factura en revisión y negativo fuera; préstamo de Alliance sin facturas; contador en paralelo de ALLIANCE 4 (umbral 3); avisos de saldo sin cambios', () => {
+  const r = calcularCashflow(cashflowDatos);
+  const L = (con, cat = 'RS Pago mayorista') => r.vistas.PIO.lineas.find((l) => l.categoria === cat && l.concepto === con).celdas;
+  const a = L('ALLIANCE');
+  const c = L('COFARES');
+  const h = L('HEFAME', 'RS Proveedores');
+  const p = L(PRESTAMO_ALLIANCE.concepto, 'RS Proveedores');
+  const avisos = r.facturas.avisos.map((x) => `${x.tipo} ${x.concepto} ${x.decena}`);
+  const par = r.facturas.paralelo.find((x) => x.comercial === 'ALLIANCE');
+  return si(a['2027-06-01'].importe === -7000 && a['2027-06-01'].factura?.motivo === 'PARCIAL' && a['2027-06-01'].factura.parcial?.gana === 'FACTURA' && !a['2027-06-01'].diferencia
+    && c['2027-06-11'].importe === -4500.04 && !c['2027-06-11'].diferencia && c['2027-06-11'].factura?.motivo === 'PARCIAL'
+    && a['2027-07-01'].factura?.motivo === 'PARCIAL' && !a['2027-07-01'].factura.aviso_fecha && a['2027-07-11'].en_saldo === true && a['2027-07-11'].factura === null
+    && c['2027-07-01'].fuente === 'EXCEL' && c['2027-07-01'].factura?.motivo === 'SOLO_ABONO'
+    // HEFAME, fuera de la lista blanca: gana el mayor (sin Excel: la factura, provisional).
+    && h['2027-07-11'].fuente === 'VENCIMIENTOS' && h['2027-07-11'].factura === null
+    && h['2027-07-11'].vencimientos?.incluidos.some((v) => v.estado_revision === 'PENDIENTE_REVISION_PIO') === true
+    && isDeepStrictEqual(avisos, ['IMPORTE ALLIANCE 2026-11-11', 'NEGATIVO HEFAME 2027-06-21'])
+    && Object.values(p).every((x) => x.factura === null && x.vencimientos === null) && p['2027-06-01'].importe === -PRESTAMO_ALLIANCE.importe
+    && par?.seguidas === 4 && par.umbral === UMBRAL_PARALELO_DECENAS
+    && isDeepStrictEqual(r.avisos.filter((x) => x.tipo !== 'gris').map((x) => `${x.codigo} ${x.decena}`), ['CUENTA_CUBIERTA 2026-12-11', 'CONSOLIDADO_NEGATIVO 2027-01-11']),
+  JSON.stringify({ avisos, par }));
+});
+comprobar('H7-VENC-3: FEDERACIÓ en la lista blanca (CITA_FEDERACIO); corrección 2, decenas PARCIALES: 21–31/08/2027, factura Fedefarma 60 € frente a Excel 1.500 → el Excel (falta por facturar 1.440), sin aviso; 21–31/09/2027, mercancía 1.200 + servicio NO_REQUIERE_CONCILIACION 85,40 (= Excel) y la media del mes (1.500) la completa, un solo cómputo; contadores manda_factura y gana_mayor', () => {
+  const r = calcularCashflow(cashflowDatos);
+  const L = r.vistas.PIO.lineas.find((l) => l.categoria === 'RS Pago mayorista' && l.concepto === 'FEDERACIÓ').celdas;
+  const fed = L[FEDERACIO_MANDA.decena];
+  const srv = L[FEDERACIO_SERVICIO.decena];
+  const avisoFed = r.facturas.avisos.filter((a) => a.concepto === 'FEDERACIÓ').map((a) => `${a.tipo} ${a.decena} ${a.diferencia}`);
+  return si(CITA_MANDA_FACTURA === 'Pío 11/12: solo filas de facturas con autoridad nocturna'
+    && CITA_FEDERACIO === 'Pío 11/12: fila solo facturas, sin préstamos; Fedefarma con autoridad nocturna desde la noche 11→12/12 (fedefarma-local 1.3.2); condiciones confirmadas 13/12'
+    && isDeepStrictEqual(CONCEPTOS_CON_CIF.map((x) => [x.cuenta, x.concepto, x.comercial, x.cif]), [['PIO', 'ALLIANCE', 'ALLIANCE', null], ['PIO', 'COFARES', 'COFARES', null], ['PIO', 'FEDERACIÓ', 'FEDEFARMA', null]])
+    && fed.fuente === 'VENCIMIENTOS' && fed.importe === -FEDERACIO_MANDA.excel && fed.factura?.motivo === 'PARCIAL' && fed.factura.aviso_importe === false
+    && fed.factura.parcial?.facturado === -FEDERACIO_MANDA.factura && fed.factura.parcial.pendiente === -(FEDERACIO_MANDA.excel - FEDERACIO_MANDA.factura)
+    && isDeepStrictEqual(avisoFed, [])
+    && srv.fuente === 'VENCIMIENTOS' && srv.importe === -1500 && srv.factura?.parcial?.facturado === -FEDERACIO_SERVICIO.excel && srv.en_saldo && srv.factura?.aviso_importe === false
+    && isDeepStrictEqual(srv.vencimientos?.incluidos.map((v) => [v.importe, v.estado_conciliacion_cf]), [[FEDERACIO_SERVICIO.mercancia, 'PENDIENTE_CONCILIAR'], [FEDERACIO_SERVICIO.servicio, ESTADO_NO_REQUIERE_CONCILIACION]])
+    && r.vistas.PIO.decenas[FEDERACIO_SERVICIO.decena].salidas !== null
+    && r.facturas.regla.manda_factura === 7 && r.facturas.regla.gana_mayor === 1,
+  JSON.stringify({ fed: [fed.fuente, fed.importe, fed.factura], srv: [srv.fuente, srv.importe, srv.factura], avisoFed, regla: r.facturas.regla }));
+});
+comprobar('H7-VENC-3 (corrección 2): plazos de los fixtures (ALLIANCE 30 días, COFARES 45, FEDEFARMA 60; mediana por factura) y decena PARCIAL de ALLIANCE 11–20/06/2027: factura 458 frente a la media 6.000 → la media, marca «p», falta por facturar 5.542; el total de junio no cambia; 11–20/11/2026 CERRADA', () => {
+  const r = calcularCashflow(cashflowDatos);
+  const a = r.vistas.PIO.lineas.find((l) => l.categoria === 'RS Pago mayorista' && l.concepto === 'ALLIANCE').celdas;
+  const p = a[ALLIANCE_PARCIAL.decena];
+  const junio = ['2027-06-01', '2027-06-11', '2027-06-21'].reduce((s, d) => s + Math.round((a[d]?.importe ?? 0) * 100), 0) / 100;
+  return si(isDeepStrictEqual(r.facturas.plazos.map((x) => [x.comercial, x.ciclo, x.plazo, x.facturas_base]),
+    [['ALLIANCE', 'DECENA', PLAZOS_FIXTURE.ALLIANCE, 7], ['COFARES', 'QUINCENA', PLAZOS_FIXTURE.COFARES, 1], ['FEDEFARMA', 'MES', PLAZOS_FIXTURE.FEDEFARMA, 3]])
+    && p.fuente === 'VENCIMIENTOS' && p.importe === -ALLIANCE_PARCIAL.media && p.factura?.motivo === 'PARCIAL' && !p.diferencia
+    && isDeepStrictEqual(p.factura.parcial, { facturado: -ALLIANCE_PARCIAL.factura, facturas: 1, esperado: -ALLIANCE_PARCIAL.media, esperado_fuente: 'MEDIA',
+      pendiente: -(ALLIANCE_PARCIAL.media - ALLIANCE_PARCIAL.factura), gana: 'ESTIMACION', plazo: 30, ciclo: 'DECENA', cerrada_desde: '2027-06-05' })
+    && junio === -18000 && a['2026-11-11'].factura?.motivo === 'FACTURA'
+    && isDeepStrictEqual(r.facturas.parcial, { decenas_parciales: 6, decenas_cerradas: 1, gana_estimacion: 2, gana_factura: 4 }),
+  JSON.stringify({ plazos: r.facturas.plazos, p: [p?.importe, p?.factura], junio, parcial: r.facturas.parcial }));
 });
 comprobar('H7-REAL: cuadre de control (saldo_inicial + ΣRE − ΣRS = saldo_formulas) en todas las decenas de PIO y RITA; E7 solo en PIO 21–31/10/2026 (−35,20)', () => {
   const r = calcularCashflow(cashflowDatos);
@@ -1730,7 +1785,7 @@ comprobar('H7-2: signo de la celda: RS negativo (abono COFARES −250, PIO 11–
   const r = calcularCashflow(cashflowDatos);
   const rs = cashflowSemilla.importes.filter((f) => f.categoria.startsWith('RS ') && f.importe < 0);
   const re = cashflowSemilla.importes.filter((f) => f.categoria.startsWith('RE ') && f.importe < 0);
-  const cof = r.vistas.PIO.lineas.find((l) => l.categoria === 'RS Proveedores' && l.concepto === 'COFARES').celdas['2026-07-11'];
+  const cof = r.vistas.PIO.lineas.find((l) => l.categoria === 'RS Pago mayorista' && l.concepto === 'COFARES').celdas['2026-07-11'];
   const reg = r.vistas.RITA.lineas.find((l) => l.concepto === 'Regularización mutua').celdas['2026-11-21'];
   return si(rs.length === 1 && re.length === 1 && cof.importe === -4250 && reg.importe === -120, JSON.stringify({ rs, re, cof: cof.importe, reg: reg.importe }));
 });
@@ -1873,7 +1928,7 @@ comprobar('H7-AP1: casos de la semilla: suelto en un concepto nuevo, apunte que 
 comprobar('H7-AP1: «vencimiento mayor que el apunte» y «sugerencia de sustitución» no van en la semilla (el único vencimiento futuro con concepto, ALLIANCE 472,22 en 11–20/11, sostiene los casos de H7): sin candidatos; la prueba e2e los crea', () => {
   const c = candidatosSustitucion({ datos: cashflowSemilla, previsiones: previsionesSemilla }, cashflowDatos.vencimientos);
   const conApunte = candidatosSustitucion({ datos: cashflowSemilla, previsiones: { ...previsionesSemilla, apuntes: [...previsionesSemilla.apuntes,
-    { ...previsionesSemilla.apuntes[0], id: 'e7a00000-0000-4000-8000-000000000999', categoria: 'RS Proveedores', concepto: 'ALLIANCE', importe: 460, fecha: '2026-11-15' }] } }, cashflowDatos.vencimientos);
+    { ...previsionesSemilla.apuntes[0], id: 'e7a00000-0000-4000-8000-000000000999', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 460, fecha: '2026-11-15' }] } }, cashflowDatos.vencimientos);
   return si(c.length === 0 && conApunte.length === 1 && conApunte[0].vencimiento.factura_id === F(2) && conApunte[0].vencimiento.vencimiento_orden === 1, JSON.stringify({ c: c.length, conApunte: conApunte.length }));
 });
 

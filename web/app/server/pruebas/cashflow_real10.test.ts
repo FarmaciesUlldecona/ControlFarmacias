@@ -197,8 +197,10 @@ describe('H7-REAL-10: indicador «Operativo (solo farmacia)» y check:real', () 
     const r = calcularCashflow({ ...semilla, vencimientos: p.filas.map(vencimientoCashflow) });
     const d = validarDiagnostico(diagnosticoReglasPrevision(r));
     assert.deepEqual([d.conceptos_esporadicos_pio, d.conceptos_terminados_pio, d.conceptos_esporadicos_rita, d.conceptos_terminados_rita], [4, 1, 4, 0]);
-    // PIO: TPV de diciembre (3.500); RITA: paga extra de diciembre y de junio (7.000 cada una) y HEFAME de diciembre (4.000).
-    assert.deepEqual([d.doble_computo_pio_casos, d.doble_computo_pio_evitado_eur_mes, d.doble_computo_pio_evitado_negativa], [1, 3500, false]);
+    // PIO: TPV de diciembre (3.500) y, con el Excel de H7-VENC-2 (aquí sin sus vencimientos de la semilla), ALLIANCE de
+    // junio de 2027 (Excel 6.950 frente a su media de 6.000: 950) y COFARES de junio (Excel 4.500 frente a su media de
+    // 4.479,17: 20,83); RITA: paga extra de diciembre y de junio (7.000 cada una) y HEFAME de diciembre (4.000).
+    assert.deepEqual([d.doble_computo_pio_casos, d.doble_computo_pio_evitado_eur_mes, d.doble_computo_pio_evitado_negativa], [3, 4471, false]);
     assert.deepEqual([d.doble_computo_rita_casos, d.doble_computo_rita_evitado_eur_mes], [3, 18000]);
     assert.deepEqual([d.operativo_pio_real_disponible, d.operativo_pio_prevista_disponible, typeof d.operativo_pio_real_eur_mes, typeof d.operativo_rita_prevista_negativa], [true, true, 'number', 'boolean']);
     // Enero de 2027 en PIO: el robot (40.000, Excel) entre las dos mayores cifras previstas, con la SOE (media).

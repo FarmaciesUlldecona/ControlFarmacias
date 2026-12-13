@@ -33,6 +33,9 @@
 //     H7-REAL-9: previsión por concepto, el mayor entre Excel y media (ALLIANCE: su media de 6.000 > Excel 520); los
 //     demás conceptos de una categoría anotada llevan su media. Robot de 23.400 € y campaña HEFAME de RITA de 9.800 €
 //     para mantener la naranja de RITA (11–20/12/2026, 5.008,33 €) y un solo rojo (11–20/01/2027, 2.598,36 €).
+//     H7-VENC-2 (Pío, 11/12/2026): manda la factura: ALLIANCE 11–20/11/2026 cuenta 472,22 (aviso de 47,78 frente al
+//     Excel 520); la media del mes lleva la diferencia a 21–30/11. Casos nuevos en junio y julio de 2027 (FILAS_H7_VENC_2
+//     y VENCIMIENTOS_CASHFLOW, solo para Cashflow) y préstamo de Alliance (fila propia, sin facturas).
 //   H7-REAL-10 (sin media para lo ajeno a la farmacia, esporádicos por el año anterior, terminados, comparación por mes):
 //   - «No relacionadas» (alquiler del apartamento, préstamo, retirada del titular) y traspasos externos sin media: solo
 //     el Excel (FONDOS 2.500 en 1–10/02/2027) o un apunte. Sin la retirada prevista los saldos suben: reforma del
@@ -117,6 +120,9 @@ const ROBOT = 40000;
 /** H7-REAL-10: reforma del escaparate de RITA (Excel, 11–20/12/2026): la naranja de RITA. */
 const REFORMA_RITA = 8180;
 
+/** H7-VENC-2: préstamo de Alliance (4.120,25 €/mes en la 1.ª decena, hasta 01/2028). */
+export const PRESTAMO_ALLIANCE = { concepto: 'ALLIANCE PRÉSTAMO', importe: 4120.25, hasta: '2028-01-01' };
+
 // [categoría, concepto, real(d) → importe | null, futuro(d) → importe | null (lo anotado en el Excel)]
 const nada = () => null;
 const CONCEPTOS = {
@@ -125,12 +131,18 @@ const CONCEPTOS = {
     ['RE Cobro efectivo', 'Ingresos de caja', (d) => 3000 + variacion(d) / 4, nada],
     ['RE Cobro SOE', 'CatSalut receptes', (d) => (ord(d) === 3 ? SOE_REAL.PIO[ym(d)] : null), nada],
     ['RE No relacionadas con la farmacia', 'Alquiler apartamento', (d) => (ord(d) === 1 ? 650 : null), nada],
-    ['RS Proveedores', 'ALLIANCE', () => 6000, (d) => (d === '2026-11-11' ? 520 : null)],
-    ['RS Proveedores', 'COFARES', () => 4500, nada],
+    // H7-VENC-3 (corrección): como en el Excel real de PIO, los mayoristas de la lista blanca en «RS Pago mayorista».
+    ['RS Pago mayorista', 'ALLIANCE', () => 6000, (d) => (d === '2026-11-11' ? 520 : null)],
+    ['RS Pago mayorista', 'COFARES', () => 4500, nada],
     ['RS Proveedores', 'HEFAME', () => 3500, nada],
-    ['RS Proveedores', 'FEDERACIÓ', (d) => (ord(d) === 3 ? 1500 : null), nada],
+    ['RS Pago mayorista', 'FEDERACIÓ', (d) => (ord(d) === 3 ? 1500 : null), nada],
     ['RS Proveedores', 'LOGISTA', (d) => (ord(d) === 2 ? 800 : null), nada],
-    ['RS Personal', 'Nóminas', (d) => (ord(d) === 1 ? 12000 : null), (d) => (ord(d) === 1 ? 12000 : null)],
+    // H7-VENC-2: préstamo de Alliance (fila propia del Excel, sin factura, hasta 01/2028). Empieza por «ALLIANCE» pero no
+    // es la fila ALLIANCE: el enlace con las facturas es exacto (nunca por prefijo) y sigue la regla de siempre. Sale de
+    // las nóminas (12.000 − 4.120,25): los saldos no cambian.
+    ['RS Proveedores', PRESTAMO_ALLIANCE.concepto, (d) => (ord(d) === 1 ? PRESTAMO_ALLIANCE.importe : null),
+      (d) => (ord(d) === 1 && d <= PRESTAMO_ALLIANCE.hasta ? PRESTAMO_ALLIANCE.importe : null)],
+    ['RS Personal', 'Nóminas', (d) => (ord(d) === 1 ? r2(12000 - PRESTAMO_ALLIANCE.importe) : null), (d) => (ord(d) === 1 ? r2(12000 - PRESTAMO_ALLIANCE.importe) : null)],
     ['RS Personal', 'Seguridad Social', (d) => (ord(d) === 3 ? 4500 : null), (d) => (ord(d) === 3 ? 4500 : null)],
     ['RS Personal', 'Paga extra', (d) => (ord(d) === 3 && ['06', '12'].includes(mm(d)) ? 12000 : null), (d) => (ord(d) === 3 && ['06', '12'].includes(mm(d)) ? 12000 : null)],
     ['RS Gastos generales', 'Alquiler local', (d) => (ord(d) === 1 ? 2500 : null), (d) => (ord(d) === 1 ? 2500 : null)],
@@ -182,7 +194,7 @@ const CONCEPTO_RETIRADA = 'Retirada titular';
  * entradas; anotada a futuro). Se suman a las de su concepto.
  */
 export const FILAS_NEGATIVAS = [
-  { cuenta: 'PIO', decena_inicio: '2026-07-11', categoria: 'RS Proveedores', concepto: 'COFARES', importe: -250 },
+  { cuenta: 'PIO', decena_inicio: '2026-07-11', categoria: 'RS Pago mayorista', concepto: 'COFARES', importe: -250 },
   { cuenta: 'RITA', decena_inicio: '2026-11-21', categoria: 'RE Otros cobros', concepto: 'Regularización mutua', importe: -120 },
 ];
 /**
@@ -231,6 +243,78 @@ export const FILAS_H7_REAL_12 = [
   { cuenta: 'PIO', decena_inicio: '2027-01-21', categoria: 'RS Sueldo titular', concepto: 'Sueldo titular', importe: 3000 },
 ];
 
+/**
+ * H7-VENC-2 (decisiones de Pío, 04/12 y 11/12/2026: «manda la factura, con aviso si no coincide»). Excel de PIO en
+ * junio y julio de 2027 (PIO con saldo holgado: ningún aviso de saldo nuevo; en cada mes gana la media del mes, así que
+ * el total del mes y el saldo a fin de mes no cambian):
+ *  - COFARES 11–20/06/2027: Excel 4.500, factura 4.500,04 (diferencia 0,04 €: sin aviso);
+ *  - ALLIANCE 1–10/06/2027: Excel 6.950, factura 7.000 (aviso de importe: 50,00 €);
+ *  - ALLIANCE 11–20/07/2027: Excel 6.000; factura de 6.000 con vencimiento el 09/07/2027 (a 2 días del borde): aviso de
+ *    fecha y ese Excel no suma;
+ *  - COFARES 1–10/07/2027: Excel 4.500 y solo un abono de 300 (05/07/2027): no sustituye.
+ *  - H7-VENC-3: FEDERACIÓ en la lista blanca (CITA_FEDERACIO). 21–31/08/2027: Excel 1.500 y una factura de Fedefarma
+ *    de 60 €: manda la factura (cuenta 60), con aviso de importe (1.440,00 €); el saldo de PIO sube 1.440 desde esa
+ *    decena (sigue holgado).
+ *  - H7-VENC-3: FEDERACIÓ 21–31/09/2027: factura de mercancía de Fedefarma (1.200) y factura de servicio
+ *    NO_REQUIERE_CONCILIACION (85,40, cuota cooperativa) con Excel 1.285,40: cuenta la suma de las dos, un solo cómputo
+ *    (el Excel coincide: sin aviso; ni el Excel ni la media suman).
+ */
+export const FEDERACIO_MANDA = { decena: '2027-08-21', excel: 1500, factura: 60, vencimiento: '2027-08-25' };
+export const FEDERACIO_SERVICIO = { decena: '2027-09-21', excel: 1285.4, mercancia: 1200, servicio: 85.4, vencimiento: '2027-09-25' };
+export const FILAS_H7_VENC_2 = [
+  { cuenta: 'PIO', decena_inicio: '2027-06-11', categoria: 'RS Pago mayorista', concepto: 'COFARES', importe: 4500 },
+  { cuenta: 'PIO', decena_inicio: '2027-06-01', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 6950 },
+  { cuenta: 'PIO', decena_inicio: '2027-07-11', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 6000 },
+  { cuenta: 'PIO', decena_inicio: '2027-07-01', categoria: 'RS Pago mayorista', concepto: 'COFARES', importe: 4500 },
+  { cuenta: 'PIO', decena_inicio: FEDERACIO_MANDA.decena, categoria: 'RS Pago mayorista', concepto: 'FEDERACIÓ', importe: FEDERACIO_MANDA.excel },
+  { cuenta: 'PIO', decena_inicio: FEDERACIO_SERVICIO.decena, categoria: 'RS Pago mayorista', concepto: 'FEDERACIÓ', importe: FEDERACIO_SERVICIO.excel },
+];
+/**
+ * H7-VENC-2: vencimientos ficticios solo de Cashflow (forma VencimientoCashflow; la pantalla H6 no cambia). Futuros: los
+ * de FILAS_H7_VENC_2, una factura de HEFAME en revisión de Pío (11–20/07/2027, importe provisional, sin Excel: sin aviso)
+ * y un importe negativo de HEFAME (25/06/2027: fuera, con aviso). Reales (pagados): ALLIANCE en las 4 últimas decenas
+ * reales, igual que su Excel (6.000; en 1–10/11/2026, 5.695,26 + los dos de H6 de 152,37): contador en paralelo de 4
+ * decenas seguidas sin avisos (umbral 3).
+ */
+/**
+ * H7-VENC-3 (corrección 2): plazo de pago ficticio por proveedor (fecha de factura = vencimiento − plazo): la mediana sale
+ * igual (ALLIANCE 30 días, COFARES 45, FEDEFARMA 60). Con hoy 16/11/2026: ALLIANCE (decena) y COFARES (quincena)
+ * cerradas hasta 1–10/12/2026 y FEDEFARMA (mes) hasta 11–20/12/2026; todas las de 2027, PARCIALES. Los de la
+ * pantalla H6 no traen fecha de factura (no entran en la base). HEFAME (fuera de la lista blanca): sin fecha.
+ */
+export const PLAZOS_FIXTURE = { ALLIANCE: 30, COFARES: 45, FEDEFARMA: 60 };
+const menosDias = (f, n) => new Date(Date.parse(`${f}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+const vencimientoCf = (n, comercial, fecha, importe, extra = {}) => ({
+  vencimiento_id: `c7f10000-0000-4000-8000-${String(n).padStart(12, '0')}`, factura_id: `c7f20000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  vencimiento_orden: 1, proveedor_cif: null, numero_factura: `CF-${String(n).padStart(3, '0')}`, proveedor_comercial: comercial, proveedor_nombre: comercial,
+  fecha_vencimiento: fecha, importe, sentido: 'CARGO', estado_revision: 'NO_REQUERIDA', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false,
+  fecha_factura: PLAZOS_FIXTURE[comercial] === undefined ? null : menosDias(fecha, PLAZOS_FIXTURE[comercial]), ...extra,
+});
+/**
+ * H7-VENC-3 (corrección 2): decena PARCIAL de ALLIANCE (11–20/06/2027, sin Excel): una factura suelta de 458 € frente a
+ * su media de la 2.ª decena (6.000): cuenta la media (marca «p»; falta por facturar aprox. 5.542). El total de junio no
+ * cambia (regla 4: la diferencia del mes va a 21–30/06).
+ */
+export const ALLIANCE_PARCIAL = { decena: '2027-06-11', vencimiento: '2027-06-15', factura: 458, media: 6000 };
+const pagado = (fecha) => ({ estado_pago: 'PAGADO_BANCO', fecha_pago: fecha });
+export const VENCIMIENTOS_CASHFLOW = [
+  vencimientoCf(1, 'ALLIANCE', '2027-06-05', 7000),
+  vencimientoCf(2, 'COFARES', '2027-06-15', 4500.04),
+  vencimientoCf(3, 'ALLIANCE', '2027-07-09', 6000),
+  vencimientoCf(4, 'HEFAME', '2027-07-15', 3500, { estado_revision: 'PENDIENTE_REVISION_PIO' }),
+  vencimientoCf(5, 'COFARES', '2027-07-05', 300, { sentido: 'ABONO' }),
+  vencimientoCf(6, 'HEFAME', '2027-06-25', -200, { cargo_negativo: true }),
+  vencimientoCf(7, 'ALLIANCE', '2026-10-05', 6000, pagado('2026-10-05')),
+  vencimientoCf(8, 'ALLIANCE', '2026-10-15', 6000, pagado('2026-10-15')),
+  vencimientoCf(9, 'ALLIANCE', '2026-10-25', 6000, pagado('2026-10-25')),
+  vencimientoCf(10, 'ALLIANCE', '2026-11-05', 5695.26, pagado('2026-11-05')),
+  vencimientoCf(11, 'FEDEFARMA', FEDERACIO_MANDA.vencimiento, FEDERACIO_MANDA.factura),
+  // H7-VENC-3: mercancía y servicio (NO_REQUIERE_CONCILIACION) de Fedefarma en la misma decena de FEDERACIÓ.
+  vencimientoCf(12, 'FEDEFARMA', FEDERACIO_SERVICIO.vencimiento, FEDERACIO_SERVICIO.mercancia, { estado_conciliacion_cf: 'PENDIENTE_CONCILIAR' }),
+  vencimientoCf(13, 'FEDEFARMA', FEDERACIO_SERVICIO.vencimiento, FEDERACIO_SERVICIO.servicio, { estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION' }),
+  vencimientoCf(14, 'ALLIANCE', ALLIANCE_PARCIAL.vencimiento, ALLIANCE_PARCIAL.factura),
+];
+
 const signo = (categoria) => (categoria.startsWith('RE ') ? 1 : -1);
 
 /** Importación vigente de la semilla (todas las filas son suyas). */
@@ -259,7 +343,7 @@ export function generarCashflow() {
         if (v === null || v === undefined) continue;
         fila(d, categoria, concepto, r2(v));
       }
-      for (const f of [...FILAS_NEGATIVAS, ...FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, ...FILAS_PREFIJO, ...FILAS_H7_REAL_12].filter((x) => x.cuenta === cuenta && x.decena_inicio === d)) fila(d, f.categoria, f.concepto, f.importe);
+      for (const f of [...FILAS_NEGATIVAS, ...FILAS_EQUIVALENTES, FUERA_HORIZONTE, PAGO_HACE_8_MESES, ...FILAS_PREFIJO, ...FILAS_H7_REAL_12, ...FILAS_H7_VENC_2].filter((x) => x.cuenta === cuenta && x.decena_inicio === d)) fila(d, f.categoria, f.concepto, f.importe);
       // Retirada del titular (real, 3.ª decena). H7-REAL-8 (media de 12 meses): en todos los meses reales, el ciclo de
       // agosto–octubre de 2026 (suma lo mismo en 3 y en 12 meses, como los cobros); antes de H7-REAL-8, la que dejaba
       // el mes a 0 hasta julio de 2026.
@@ -303,6 +387,8 @@ export function generarCashflow() {
     saldos,
     // SL: sin filas en el Excel actual (la lectura REAL solo devolvería recuentos).
     otras_cuentas: [],
+    // H7-VENC-2: solo FIXTURES (rutas.ts los añade a los de la pantalla H6).
+    vencimientos_cashflow: VENCIMIENTOS_CASHFLOW,
   };
 }
 
@@ -310,7 +396,8 @@ export function generarCashflow() {
 export function serializarCashflow(c) {
   const lista = (xs) => (xs.length === 0 ? '[]' : `[\n${xs.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`);
   return `{\n  "hoy": ${JSON.stringify(c.hoy)},\n  "importaciones": ${lista(c.importaciones)},\n  "cuentas": ${lista(c.cuentas)},\n`
-    + `  "importes": ${lista(c.importes)},\n  "saldos": ${lista(c.saldos)},\n  "otras_cuentas": ${lista(c.otras_cuentas)}\n}\n`;
+    + `  "importes": ${lista(c.importes)},\n  "saldos": ${lista(c.saldos)},\n  "otras_cuentas": ${lista(c.otras_cuentas)},\n`
+    + `  "vencimientos_cashflow": ${lista(c.vencimientos_cashflow)}\n}\n`;
 }
 
 if (import.meta.main) {

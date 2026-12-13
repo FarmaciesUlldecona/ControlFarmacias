@@ -20,11 +20,14 @@
  * Reglas:
  *   Real = decenas hasta la última con saldo_bancos de cada cuenta; saldo de partida = ese saldo_bancos.
  *   Previsión (H7-REAL-2), por cuenta y categoría, en cada decena futura, por orden de prioridad (ORDEN_PRIORIDAD):
- *     a) PIO: vencimientos del sistema (contrato H6) de los conceptos del Excel que corresponden por nombre comercial
- *        (CORRESPONDENCIAS_PROVEEDOR, único punto). Sustituyen lo anotado en el Excel para ese concepto y decena; si los dos
- *        existen y difieren, «posible duplicado o diferencia».
+ *     a) PIO: vencimientos del sistema (contrato H6) de los conceptos del Excel enlazados por CIF o nombre comercial
+ *        exacto (CONCEPTOS_CON_CIF y CORRESPONDENCIAS_PROVEEDOR, únicos puntos). H7-VENC-2: en la lista blanca
+ *        (CONCEPTOS_CON_CIF, CITA_MANDA_FACTURA) manda la factura; si el Excel de esa decena (o de la contigua) no
+ *        coincide, aviso naranja «Facturas que no coinciden con el Excel». El resto: gana el mayor en valor absoluto.
+ *        H7-VENC-3: FEDERACIÓ en la lista blanca; sus facturas de servicio de Fedefarma (NO_REQUIERE_CONCILIACION)
+ *        cuentan como factura suya.
  *     a') Apunte manual (H7-AP1, migración 40: sueltos y ocurrencias de recurrentes). Manda sobre el Excel y la media de
- *        su concepto y decena; con vencimientos, gana el mayor en valor absoluto.
+ *        su concepto y decena; con factura, no suma (H7-VENC-2).
  *     b) Lo anotado en las decenas futuras del Excel (RITA, y PIO para lo no cubierto por a).
  *     c) Si la categoría no tiene nada en esa decena (ni a, ni a', ni b): media de la misma posición de decena (1.ª, 2.ª o
  *        3.ª del mes) en los últimos N meses reales (N = CONFIG_CASHFLOW.meses_media, único punto). Todas las categorías
@@ -77,12 +80,8 @@ export interface ConfigCashflow {
    * (decisión de Pío, 25/11/2026): 12. Toda media: de categoría, «media del resto», por concepto y frente a vencimientos.
    */
   meses_media: number;
-  /**
-   * H7-REAL-5: los vencimientos del sistema de un concepto son un MÍNIMO (solo existen para facturas ya recibidas): en
-   * cada decena futura cuenta el mayor en valor absoluto entre su suma y la media del concepto en esa posición de decena.
-   * false = la regla anterior (los vencimientos sustituyen al concepto); solo para comparar en check:real.
-   */
-  vencimientos_como_minimo: boolean;
+  // H7-VENC-2 (decisión de Pío, 11/12/2026): retirado `vencimientos_como_minimo` (H7-REAL-5, «gana el mayor»): manda
+  // la factura (REGLA_VENCIMIENTOS). La regla anterior solo se calcula para compararla en check:real.
   /** Aviso gris si la importación vigente tiene más de estos días. */
   dias_importacion_antigua: number;
   /** Saldo mínimo de los avisos. */
@@ -96,7 +95,6 @@ export interface ConfigCashflow {
 }
 export const CONFIG_CASHFLOW: ConfigCashflow = {
   meses_media: 12,
-  vencimientos_como_minimo: true,
   dias_importacion_antigua: 5,
   saldo_minimo: 0,
   decenas_pasadas: 3,
@@ -121,9 +119,8 @@ export const TOLERANCIA_CUADRE_POR_IMPORTE = 0.005;
 export const TEXTO_POSIBLE_DUPLICADO = 'posible duplicado o diferencia';
 
 /**
- * Orden de la previsión de una decena futura (MANUAL: hueco preparado, sin datos todavía). H7-REAL-8: la previsión base
- * es la primera de MANUAL, EXCEL y MEDIA; los VENCIMIENTOS no van primero: se comparan con ella y gana el mayor en valor
- * absoluto (vencimientos como mínimo).
+ * Orden de la previsión de una decena futura (MANUAL: hueco preparado, sin datos todavía). H7-VENC-2: en la decena con
+ * factura (vencimientos del sistema que suman) manda la factura: ni el apunte, ni el Excel, ni la media suman allí.
  */
 export const ORDEN_PRIORIDAD = ['VENCIMIENTOS', 'MANUAL', 'EXCEL', 'MEDIA'] as const;
 /** Cómo se estima una categoría sin nada en la decena: media por posición o, en los modelos trimestrales, año anterior. */
@@ -148,7 +145,149 @@ export const CORRESPONDENCIAS_PROVEEDOR: readonly { conceptos: readonly string[]
   { conceptos: ['KENVUE'], comercial: 'KENVUE' },
 ];
 
-const normal = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ').trim();
+/**
+ * H7-VENC-2 (decisiones de Pío, 04/12 y 11/12/2026): «manda la factura, con aviso si no coincide». En la decena futura
+ * con factura (vencimientos del sistema que suman), cuenta la factura; el apunte manual, el Excel y la media de esa
+ * decena no suman. Único punto de las constantes.
+ *   TOLERANCIA_FACTURA_EXCEL: aviso de importe si |factura − Excel| ≥ 0,10 € (tolerancia de presentación; no es la R11
+ *     del motor de conciliación).
+ *   DIAS_DECENA_CONTIGUA: sin Excel en la decena de la factura, el Excel de la decena contigua es la misma factura con
+ *     otra fecha si el vencimiento cae a 3 días o menos del borde: aviso de fecha y ese Excel no suma (un solo cómputo).
+ *   UMBRAL_PARALELO_DECENAS: decenas reales seguidas sin avisos (factura frente al Excel) del contador en paralelo. Solo
+ *     informativo.
+ *   ESTADO_REVISION_PROVISIONAL: factura en revisión de Pío: entra con su importe, marcada como provisional.
+ */
+export const TOLERANCIA_FACTURA_EXCEL = 0.10;
+export const DIAS_DECENA_CONTIGUA = 3;
+export const UMBRAL_PARALELO_DECENAS = 3;
+export const ESTADO_REVISION_PROVISIONAL = 'PENDIENTE_REVISION_PIO';
+/** Regla de los vencimientos frente a la previsión base: la de ahora y la anterior (H7-REAL-5), solo para check:real. */
+export type ReglaVencimientos = 'FACTURA_MANDA' | 'MAYOR';
+/**
+ * H7-VENC-2: concepto del Excel enlazado con las facturas de un proveedor. Primero por CIF (el comparable de la factura);
+ * si no hay CIF, por nombre comercial exacto (normal(): sin mayúsculas, acentos ni espacios dobles; nunca por prefijo).
+ * El concepto se busca exacto en su cuenta y categoría: 0 o varias líneas → no se aplica (se cuenta en check:real) y sus
+ * vencimientos van a «sin concepto».
+ */
+export interface ConceptoConCif {
+  cuenta: string;
+  categoria: string;
+  /** Nombre exacto en el Excel. */
+  concepto: string;
+  /** Nombre comercial del sistema (proveedor_comercial de sus facturas). */
+  comercial: string;
+  /** CIF comparable; null = pendiente de Pío (se enlaza por nombre comercial exacto). */
+  cif: string | null;
+  cita: string;
+}
+/**
+ * Fila ALLIANCE y fila COFARES de PIO: solo facturas (la única excepción, el préstamo de Alliance, es otra fila del Excel
+ * sin factura: los vencimientos nunca la sustituyen y sigue con la regla de siempre). Categoría «RS Proveedores»
+ * (CATEGORIA_PROVEEDORES) y CIF pendientes de confirmar por Pío.
+ * Lista blanca cerrada de «manda la factura» (CITA_MANDA_FACTURA): solo estas filas. Cualquier otro concepto enlazado
+ * por nombre comercial (HEFAME, LOGISTA, KENVUE…) sigue con «gana el mayor en valor absoluto».
+ * H7-VENC-3: fila FEDERACIÓ de PIO (nombre exacto del Excel, CIF vacío de momento: enlace por nombre comercial
+ * FEDEFARMA). Sus facturas de servicio (NO_REQUIERE_CONCILIACION: Movistar, cuota cooperativa…) van en esa misma fila
+ * del Excel y cuentan como factura de FEDERACIÓ (CITA_SERVICIO_FEDEFARMA).
+ */
+export const CITA_MANDA_FACTURA = 'Pío 11/12: solo filas de facturas con autoridad nocturna';
+/**
+ * H7-VENC-3 (corrección): en el Excel real de PIO los mayoristas están en «RS Pago mayorista» (check:real:
+ * cat_pio_rs_pago_mayorista_futuros), no en «RS Proveedores». Los nombres de concepto son los de CORRESPONDENCIAS_PROVEEDOR,
+ * con los que ya enlazaban (d7b4611); el exacto se confirma con conceptos_cif_candidatos. Fila sin coincidencia (0 o
+ * varias líneas): sus vencimientos vuelven al enlace anterior por nombre comercial, con «gana el mayor» (red de seguridad;
+ * nunca quedan fuera por la lista blanca).
+ */
+export const CATEGORIA_MAYORISTAS_PIO = 'RS Pago mayorista';
+export const CITA_FEDERACIO = 'Pío 11/12: fila solo facturas, sin préstamos; Fedefarma con autoridad nocturna desde la noche 11→12/12 (fedefarma-local 1.3.2); condiciones confirmadas 13/12';
+export const CONCEPTOS_CON_CIF: readonly ConceptoConCif[] = [
+  { cuenta: 'PIO', categoria: CATEGORIA_MAYORISTAS_PIO, concepto: 'ALLIANCE', comercial: 'ALLIANCE', cif: null, cita: 'Pío 04/12 y 11/12' },
+  { cuenta: 'PIO', categoria: CATEGORIA_MAYORISTAS_PIO, concepto: 'COFARES', comercial: 'COFARES', cif: null, cita: 'Pío 04/12 y 11/12' },
+  { cuenta: 'PIO', categoria: CATEGORIA_MAYORISTAS_PIO, concepto: 'FEDERACIÓ', comercial: 'FEDEFARMA', cif: null, cita: CITA_FEDERACIO },
+];
+/**
+ * H7-VENC-3: estado de conciliación de las facturas de servicio (migración 48). Las de Fedefarma cuentan como factura de
+ * FEDERACIÓ (no se excluyen ni se separan: suman con las de mercancía en la decena, un solo cómputo).
+ */
+export const ESTADO_NO_REQUIERE_CONCILIACION = 'NO_REQUIERE_CONCILIACION';
+export const CITA_SERVICIO_FEDEFARMA = 'Marc 13/12: en el Excel van dentro de la fila FEDERACIÓ';
+/**
+ * H7-VENC-3 (corrección 2): decena PARCIAL o CERRADA de un proveedor de la lista blanca (CONCEPTOS_CON_CIF). Una factura
+ * suelta no sustituye a la previsión de una decena cuyo periodo de facturación aún no ha terminado.
+ *   Plazo: mediana, en días, de (vencimiento − fecha de factura) de sus facturas leídas (CARGO, con las dos fechas; una
+ *     por factura: su primer vencimiento). Sin ninguna: sin plazo.
+ *   Ciclo de facturación por proveedor (CICLOS_FACTURACION): Alliance decena, Cofares quincena, Fedefarma mes.
+ *   Decena CERRADA: hoy ≥ fin del último periodo de facturación cuyas facturas vencen en ella (fin_decena − plazo,
+ *     ampliado al ciclo) + DIAS_MARGEN_CIERRE. Sin plazo o sin ciclo: nunca cerrada (falla hacia la previsión).
+ *   PARCIAL (no cerrada) con factura: cuenta el mayor en valor absoluto entre lo facturado y la estimación (el Excel de
+ *     la decena si lo hay; si no, la media); marca «p», sin aviso de importe.
+ *   CERRADA con factura: manda la factura (H7-VENC-2), con aviso si difiere del Excel.
+ */
+export type CicloFacturacion = 'DECENA' | 'QUINCENA' | 'MES';
+export const CITA_CICLO_FACTURACION = 'regla 8';
+export const CICLOS_FACTURACION: readonly { comercial: string; ciclo: CicloFacturacion; cita: string }[] = [
+  { comercial: 'ALLIANCE', ciclo: 'DECENA', cita: CITA_CICLO_FACTURACION },
+  { comercial: 'COFARES', ciclo: 'QUINCENA', cita: CITA_CICLO_FACTURACION },
+  { comercial: 'FEDEFARMA', ciclo: 'MES', cita: CITA_CICLO_FACTURACION },
+];
+export const DIAS_MARGEN_CIERRE = 5;
+/** Plazo de pago de un proveedor de la lista blanca (check:real: plazo_mediana_<proveedor>, facturas_base_<proveedor>). */
+export interface PlazoProveedor {
+  comercial: string;
+  ciclo: CicloFacturacion | null;
+  /** Mediana en días (entera, por defecto); null = sin facturas con las dos fechas. */
+  plazo: number | null;
+  facturas_base: number;
+}
+/** Fecha ISO + n días. */
+export function sumarDias(fecha: string, n: number): string {
+  return new Date(Date.parse(`${fecha}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+}
+/** Periodo de facturación (inicio y fin) que contiene una fecha, según el ciclo. */
+export function periodoCiclo(fecha: string, ciclo: CicloFacturacion): { inicio: string; fin: string } {
+  const ym = fecha.slice(0, 7);
+  if (ciclo === 'DECENA') { const i = decenaDe(fecha); return { inicio: i, fin: finDecena(i) }; }
+  if (ciclo === 'QUINCENA') return Number(fecha.slice(8, 10)) <= 15 ? { inicio: `${ym}-01`, fin: `${ym}-15` } : { inicio: `${ym}-16`, fin: finDeMes(ym) };
+  return { inicio: `${ym}-01`, fin: finDeMes(ym) };
+}
+/** Mediana entera (por defecto) de una lista de días; null si está vacía. */
+export function medianaDias(xs: readonly number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[m] : Math.floor((s[m - 1] + s[m]) / 2);
+}
+/** Plazo de pago (mediana de vencimiento − fecha de factura) de unos vencimientos de un mismo proveedor. */
+export function plazoDeVencimientos(vs: readonly VencimientoCashflow[]): { plazo: number | null; facturas_base: number } {
+  const porFactura = new Map<string, { factura: string; venc: string }>();
+  for (const v of vs) {
+    const ff = v.fecha_factura?.slice(0, 10) ?? null;
+    const fv = v.fecha_vencimiento?.slice(0, 10) ?? null;
+    if (v.sentido !== 'CARGO' || ff === null || fv === null || !esFecha(ff) || !esFecha(fv) || fv < ff) continue;
+    const p = porFactura.get(v.factura_id);
+    if (p === undefined || fv < p.venc) porFactura.set(v.factura_id, { factura: ff, venc: fv });
+  }
+  const dias = [...porFactura.values()].map((x) => diasEntre(x.factura, x.venc));
+  return { plazo: medianaDias(dias), facturas_base: dias.length };
+}
+/**
+ * Fin del último periodo de facturación cuyas facturas vencen en la decena (fin_decena − plazo, ampliado al ciclo) y
+ * fecha desde la que la decena está cerrada (+ DIAS_MARGEN_CIERRE). null sin plazo o sin ciclo.
+ */
+export function cierreDecena(decena: string, plazo: number | null, ciclo: CicloFacturacion | null): { fin_periodo: string; cerrada_desde: string } | null {
+  if (plazo === null || ciclo === null) return null;
+  const fin = periodoCiclo(sumarDias(finDecena(decena), -plazo), ciclo).fin;
+  return { fin_periodo: fin, cerrada_desde: sumarDias(fin, DIAS_MARGEN_CIERRE) };
+}
+/** ¿Decena cerrada hoy para ese plazo y ciclo? Sin plazo o sin ciclo: nunca. */
+export function decenaCerrada(decena: string, hoy: string, plazo: number | null, ciclo: CicloFacturacion | null): boolean {
+  const c = cierreDecena(decena, plazo, ciclo);
+  return c !== null && hoy >= c.cerrada_desde;
+}
+/** CIF comparable: solo letras y dígitos, en mayúsculas. */
+const cifComparable = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const normal =(s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
 /**
  * H7-REAL-7 y H7-REAL-8 (decisiones de Pío, 25/11/2026): conceptos del Excel que son el mismo proveedor con otro nombre.
@@ -597,7 +736,8 @@ export interface OrigenApunte {
 }
 /**
  * H7-REAL-2: apunte manual. H7-AP1: los da la migración 40 (apuntes sueltos y ocurrencias de recurrentes, apuntes.ts). El
- * apunte manda sobre el Excel y la media de su concepto y decena; con vencimientos, gana el mayor en valor absoluto.
+ * apunte manda sobre el Excel y la media de su concepto y decena; H7-VENC-2: con factura, manda la factura (el apunte no
+ * suma y queda a la vista).
  */
 export interface ApunteManualCashflow {
   cuenta: string;
@@ -629,6 +769,12 @@ export interface VencimientoCashflow {
    */
   tipo_documento?: string | null;
   tipo_documento_documental?: string | null;
+  /** H7-VENC-2: estado de revisión de la factura (ESTADO_REVISION_PROVISIONAL = importe provisional). Ausente = no leído. */
+  estado_revision?: string | null;
+  /** H7-VENC-3: estado de conciliación de la factura (ESTADO_NO_REQUIERE_CONCILIACION = servicio). Ausente = no leído. */
+  estado_conciliacion_cf?: string | null;
+  /** H7-VENC-3 (corrección 2): fecha de la factura (plazo de pago por proveedor). Ausente o null = sin fecha. */
+  fecha_factura?: string | null;
   estado_pago: EstadoPagoVencimiento;
   /** Fecha de la marca de pago vigente (null = sin marca). */
   fecha_pago: string | null;
@@ -739,13 +885,15 @@ export interface Celda {
   excel_filas: number;
   vencimientos: DesgloseVencimientos | null;
   media: DesgloseMedia | null;
-  /** Vencimientos y Excel distintos (o no comparables): «posible duplicado o diferencia». */
+  /** H7-VENC-2: factura distinta del Excel (importe o fecha): aviso naranja (factura.aviso_importe | aviso_fecha). */
   diferencia: boolean;
   /**
-   * H7-REAL-8: con vencimientos, la otra cifra de la comparación (la que perdió): los vencimientos si ganó la previsión
-   * base (apunte, Excel o media) y la previsión base si ganaron los vencimientos. null = sin comparación.
+   * Con vencimientos, la otra cifra (la que no suma): H7-VENC-2, la previsión base (apunte o Excel) cuando manda la
+   * factura. Con la regla anterior (MAYOR, solo check:real), también los vencimientos si ganó la base. null = ninguna.
    */
   comparada: { fuente: 'VENCIMIENTOS' | 'MANUAL' | 'EXCEL' | 'MEDIA'; importe: number } | null;
+  /** H7-VENC-2: factura de la decena (manda, solo abono o Excel absorbido por la factura de la decena contigua). */
+  factura: FacturaCelda | null;
   /** H7-REAL-10: comparación del mes (lo conocido frente a la estimación). null = mes sin las dos cosas. */
   mes: ComparacionMes | null;
   /** H7-REAL-10: estimación (media o año anterior) que suma en esta celda; null = ninguna. */
@@ -756,6 +904,52 @@ export interface Celda {
   apuntes: readonly OrigenApunte[];
   /** Consolidado: celdas de cada cuenta. */
   partes: Celda[];
+}
+/**
+ * H7-VENC-2: la factura en una celda.
+ *   FACTURA:    manda la factura (cuenta su neto); el Excel, el apunte y la media de la decena no suman.
+ *   SOLO_ABONO: la decena solo tiene abonos: no sustituye (sigue la previsión base); se ve en el desglose.
+ *   ABSORBIDA:  Excel de la decena contigua que es la factura de `absorbida_por` con otra fecha: no suma.
+ *   PARCIAL:    H7-VENC-3 (corrección 2): decena aún no cerrada (faltan facturas por llegar): cuenta el mayor en valor
+ *               absoluto entre lo facturado y la estimación (Excel o media); marca «p», sin aviso de importe.
+ */
+export interface ParcialCelda {
+  /** Neto facturado hasta hoy (con signo de la línea). */
+  facturado: Importe;
+  /** Facturas distintas que suman. */
+  facturas: number;
+  /** Estimación (con signo): el Excel de la decena si lo hay; si no, la media. null = ninguna. */
+  esperado: Importe;
+  esperado_fuente: 'EXCEL' | 'MEDIA' | null;
+  /** Falta por facturar aprox. (esperado − facturado) si gana la estimación; 0 si gana la factura; null = desconocido. */
+  pendiente: Importe;
+  gana: 'ESTIMACION' | 'FACTURA';
+  plazo: number | null;
+  ciclo: CicloFacturacion | null;
+  /** Fecha desde la que la decena estará cerrada (null = sin plazo o sin ciclo: nunca). */
+  cerrada_desde: string | null;
+}
+export interface FacturaCelda {
+  motivo: 'FACTURA' | 'SOLO_ABONO' | 'ABSORBIDA' | 'PARCIAL';
+  /** PARCIAL: facturado frente a la estimación. */
+  parcial?: ParcialCelda;
+  /** Excel comparado (con signo) y su decena (la misma o la contigua). null = sin Excel. */
+  excel: Importe;
+  excel_decena: string | null;
+  /** |factura − Excel| ≥ TOLERANCIA_FACTURA_EXCEL. */
+  aviso_importe: boolean;
+  /** El Excel la anota en la decena contigua (DIAS_DECENA_CONTIGUA). */
+  aviso_fecha: boolean;
+  /** factura − Excel (con signo) si aviso_importe; null = sin aviso. */
+  diferencia: number | null;
+  /** Apunte manual de la decena que no suma (con signo); null = ninguno. */
+  apunte_no_suma: Importe;
+  /** Alguna factura en revisión de Pío (ESTADO_REVISION_PROVISIONAL): importe provisional. */
+  provisional: boolean;
+  /** ABSORBIDA: decena de la factura; FACTURA con aviso de fecha: la decena del Excel absorbido. */
+  absorbida_por: string | null;
+  /** Con aviso de fecha: el vencimiento más cercano al borde. */
+  fecha: string | null;
 }
 export interface Linea {
   clave: string;
@@ -860,6 +1054,10 @@ export interface FueraDeCashflow {
   venc_sin_concepto: VencimientoCashflow[];
   /** Con concepto, pero ninguno de su decena suma (ya en el banco, sentido no documentado, cargo negativo). */
   venc_no_suman: VencimientoCashflow[];
+  /** H7-VENC-2: decena con solo abonos: no sustituyen a la previsión base. */
+  venc_solo_abono: VencimientoCashflow[];
+  /** H7-VENC-2: su enlace (CIF o nombre comercial) coincide con varias líneas: no se aplica. */
+  venc_ambiguos: VencimientoCashflow[];
   venc_sin_fecha: number;
   /** Sin pagar con fecha en decenas reales: no entran en la previsión (lo real es el Excel). */
   venc_en_decenas_reales: VencimientoCashflow[];
@@ -888,6 +1086,65 @@ export interface ResultadoCashflow {
   siempre_visibles: Record<string, SiempreVisibleResuelto[]>;
   /** H7-REAL-10: por cuenta, conceptos esporádicos y terminados, y doble cómputo evitado por la regla 4. */
   prevision: Record<string, ResumenPrevision>;
+  /** H7-VENC-2: facturas frente al Excel (avisos, enlace, contador en paralelo). */
+  facturas: ResumenFacturas;
+}
+/** H7-VENC-2: factura que no coincide con el Excel (IMPORTE, FECHA) o importe negativo fuera (NEGATIVO). */
+export interface AvisoFactura {
+  tipo: 'IMPORTE' | 'FECHA' | 'NEGATIVO';
+  cuenta: CuentaCashflow;
+  categoria: string;
+  concepto: string;
+  comercial: string;
+  decena: string;
+  /** Neto de la factura con signo de la línea (NEGATIVO: Σ de los negativos, literal). */
+  factura: Importe;
+  excel: Importe;
+  excel_decena: string | null;
+  /** factura − Excel (IMPORTE). */
+  diferencia: number | null;
+  /** FECHA: vencimiento más cercano al borde. */
+  fecha: string | null;
+  provisional: boolean;
+}
+/** H7-VENC-2: contador en paralelo (decenas reales: factura frente al movimiento real del Excel). Solo informativo. */
+export interface ParaleloConcepto {
+  cuenta: CuentaCashflow;
+  categoria: string;
+  concepto: string;
+  comercial: string;
+  /** Decenas reales seguidas sin avisos, desde la última (las decenas sin factura ni Excel no cortan ni suman). */
+  seguidas: number;
+  umbral: number;
+  ok: number;
+  con_aviso: number;
+  solo_factura: number;
+  solo_excel: number;
+}
+export interface ResumenFacturas {
+  avisos: AvisoFactura[];
+  paralelo: ParaleloConcepto[];
+  /** Vencimientos futuros por cómo se enlazan con su línea. */
+  enlace: { por_cif: number; por_nombre: number; sin_concepto: number; ambiguos: number };
+  /**
+   * CONCEPTOS_CON_CIF contra las líneas de su cuenta: una línea (aplicados), ninguna o varias. vuelta_regla_anterior:
+   * vencimientos futuros de una fila sin coincidencia que entran por el enlace anterior (nombre comercial, gana el mayor).
+   */
+  conceptos_cif: { aplicados: number; sin_coincidencia: number; ambiguos: number; vuelta_regla_anterior: number };
+  /** Decenas en que manda la factura, con importe provisional, Excel absorbido, apunte que no suma y solo abono. */
+  decenas: { factura: number; provisional: number; absorbida: number; apunte_no_suma: number; solo_abono: number };
+  /**
+   * Decenas futuras con vencimientos que suman, por regla: manda la factura (lista blanca CONCEPTOS_CON_CIF) o gana el
+   * mayor en valor absoluto (el resto de conceptos enlazados por nombre comercial).
+   */
+  regla: { manda_factura: number; gana_mayor: number };
+  /**
+   * H7-VENC-3 (corrección 2): decenas futuras de la lista blanca con factura, parciales o cerradas (las dos cuentan en
+   * regla.manda_factura), y en las parciales quién gana (la estimación o lo facturado).
+   */
+  parcial: { decenas_parciales: number; decenas_cerradas: number; gana_estimacion: number; gana_factura: number };
+  /** H7-VENC-3 (corrección 2): plazo de pago y ciclo de cada fila de CONCEPTOS_CON_CIF de PIO. */
+  plazos: PlazoProveedor[];
 }
 export interface ResumenPrevision {
   /** Conceptos (categoría y concepto) esporádicos con algún movimiento real en 12 meses (sin «RS Modelo …»). */
@@ -951,7 +1208,7 @@ export function estadoImportacion(imps: readonly ImportacionCashflow[], hoy: str
 // ---------------------------------------------------------------------------
 
 const claveLinea = (categoria: string, concepto: string) => `${categoria}\u0000${concepto}`;
-const NEUTRO = { vencimientos: null, media: null, diferencia: false, desconocidos: 0, partes: [], comparada: null, mes: null, suma_media: null, apuntes: [] } as const;
+const NEUTRO = { vencimientos: null, media: null, diferencia: false, desconocidos: 0, partes: [], comparada: null, mes: null, suma_media: null, apuntes: [], factura: null } as const;
 /** dd/mm/aaaa de una fecha ISO. */
 const fechaTexto = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`;
 
@@ -1037,9 +1294,25 @@ export function calcularCashflow(
       /** H7-REAL-12: conceptos nuevos de la web (migración 40) para CONCEPTOS_SIEMPRE_VISIBLES (los anulados no cuentan). */
       conceptos_nuevos?: readonly { cuenta: string; categoria: string; nombre: string; anulado?: boolean }[];
       /** H7-REAL-12: tablas de decisiones (por defecto, las constantes; las pruebas comparan con otras, p. ej. vacías). */
-      tablas?: { reclasificaciones?: readonly Reclasificacion[]; bajas?: readonly ConceptoDeBaja[]; siempre_visibles?: readonly ConceptoSiempreVisible[] };
+      tablas?: {
+        reclasificaciones?: readonly Reclasificacion[]; bajas?: readonly ConceptoDeBaja[]; siempre_visibles?: readonly ConceptoSiempreVisible[];
+        /** H7-VENC-2: CONCEPTOS_CON_CIF. */
+        conceptos_cif?: readonly ConceptoConCif[];
+      };
+      /** H7-VENC-2: por defecto FACTURA_MANDA; MAYOR = la regla anterior (H7-REAL-5), solo para compararla en check:real. */
+      regla_vencimientos?: ReglaVencimientos;
     }): ResultadoCashflow {
   const config = dto.config ?? CONFIG_CASHFLOW;
+  const reglaVenc: ReglaVencimientos = dto.regla_vencimientos ?? 'FACTURA_MANDA';
+  const tablaCif = dto.tablas?.conceptos_cif ?? CONCEPTOS_CON_CIF;
+  const facturas: ResumenFacturas = {
+    avisos: [], paralelo: [], enlace: { por_cif: 0, por_nombre: 0, sin_concepto: 0, ambiguos: 0 },
+    conceptos_cif: { aplicados: 0, sin_coincidencia: 0, ambiguos: 0, vuelta_regla_anterior: 0 },
+    decenas: { factura: 0, provisional: 0, absorbida: 0, apunte_no_suma: 0, solo_abono: 0 },
+    regla: { manda_factura: 0, gana_mayor: 0 },
+    parcial: { decenas_parciales: 0, decenas_cerradas: 0, gana_estimacion: 0, gana_factura: 0 },
+    plazos: [],
+  };
   const tablaReclas = dto.tablas?.reclasificaciones ?? RECLASIFICACION_CONCEPTOS;
   const tablaBajas = dto.tablas?.bajas ?? CONCEPTOS_DE_BAJA;
   const tablaVisibles = dto.tablas?.siempre_visibles ?? CONCEPTOS_SIEMPRE_VISIBLES;
@@ -1053,7 +1326,7 @@ export function calcularCashflow(
     cuentas_fuera: [...new Set([...dto.cuentas.map((c) => c.codigo).filter((c) => !esCuenta(c)), ...otras.map((o) => o.cuenta)])].sort(),
     filas_otras_cuentas: otras.reduce((a, o) => a + o.importes + o.saldos, 0), filas_otra_importacion: 0,
     categorias_no_reconocidas: [], filas_no_reconocidas: 0, filas_decena_no_valida: 0,
-    venc_sin_concepto: [], venc_no_suman: [], venc_sin_fecha: 0, venc_en_decenas_reales: [],
+    venc_sin_concepto: [], venc_no_suman: [], venc_solo_abono: [], venc_ambiguos: [], venc_sin_fecha: 0, venc_en_decenas_reales: [],
   };
   const imp = estadoImportacion(dto.importaciones, hoy, config);
   // Solo la importación vigente (sin vigente, ninguna fila): nunca se mezclan importaciones.
@@ -1208,9 +1481,61 @@ export function calcularCashflow(
     }
 
     // b) Vencimientos del sistema (solo PIO; RITA solo con datos bancarios), por línea y decena. Se combinan en c).
+    //    H7-VENC-2: enlace con su línea. CONCEPTOS_CON_CIF primero por CIF y, si no, por su nombre comercial exacto (la
+    //    línea exacta de su cuenta y categoría); un proveedor fuera de la tabla, la única línea cuyo concepto es
+    //    exactamente uno de los de su nombre comercial en CORRESPONDENCIAS_PROVEEDOR. Nunca por prefijo. 0 líneas →
+    //    «sin concepto» (ya no se crea la línea); varias → ambiguo (no se aplica). Una decena con solo abonos no
+    //    sustituye; los importes negativos (HEFAME) quedan fuera, con aviso.
     const vencDe = new Map<string, Map<string, { dv: DesgloseVencimientos; importe: Importe }>>();
+    const abonoDe = new Map<string, Map<string, DesgloseVencimientos>>();
+    const excelLineas = [...lineas.values()].filter((l) => !l.media);
+    const cifResueltos = cuenta !== CUENTA_VENCIMIENTOS ? [] : tablaCif.filter((e) => e.cuenta === cuenta).map((e) => {
+      const ls = excelLineas.filter((l) => normal(l.categoria) === normal(e.categoria) && normal(l.concepto) === normal(e.concepto));
+      if (ls.length === 1) facturas.conceptos_cif.aplicados += 1;
+      else if (ls.length === 0) facturas.conceptos_cif.sin_coincidencia += 1;
+      else facturas.conceptos_cif.ambiguos += 1;
+      return { e, ls };
+    });
+    // Lista blanca de «manda la factura» (CITA_MANDA_FACTURA): las líneas de CONCEPTOS_CON_CIF resueltas a una sola.
+    const listaBlanca = new Set(cifResueltos.filter((x) => x.ls.length === 1).map((x) => x.ls[0].clave));
+    const manda = (l: Linea) => reglaVenc === 'FACTURA_MANDA' && listaBlanca.has(l.clave);
+    /** Fila de CONCEPTOS_CON_CIF de un vencimiento: por CIF y, si no, por nombre comercial exacto. */
+    const filaDe = (v: VencimientoCashflow) => {
+      const cif = v.proveedor_cif ? cifComparable(v.proveedor_cif) : '';
+      const porCif = cif === '' ? undefined : cifResueltos.find((x) => x.e.cif !== null && cifComparable(x.e.cif) === cif);
+      const comercial = v.proveedor_comercial;
+      const porNombre = porCif !== undefined || comercial === null ? undefined : cifResueltos.find((x) => normal(x.e.comercial) === normal(comercial));
+      return { tabla: porCif ?? porNombre, via: (porCif !== undefined ? 'CIF' : 'NOMBRE') as 'CIF' | 'NOMBRE' };
+    };
+    const enlazar = (v: VencimientoCashflow): { linea: Linea | null; n: number; via: 'CIF' | 'NOMBRE'; vuelta: boolean } => {
+      const { tabla, via } = filaDe(v);
+      const comercial = v.proveedor_comercial;
+      if (tabla !== undefined && tabla.ls.length !== 1) {
+        // Red de seguridad: fila de la tabla sin coincidencia (0 o varias líneas) → el enlace de d7b4611, con «gana el
+        // mayor» (no es una línea de la lista blanca): la línea de su nombre comercial (primero en RS Proveedores; si no,
+        // la primera; si no hay, se crea en RS Proveedores). Nunca queda fuera un vencimiento que antes entraba.
+        const corr = CORRESPONDENCIAS_PROVEEDOR.find((c) => normal(c.comercial) === normal(tabla.e.comercial));
+        const cands = [...lineas.values()].filter((l) => !l.media && corr !== undefined && comercialDeConcepto(l.concepto) === corr.comercial);
+        const l = cands.find((x) => x.categoria === CATEGORIA_PROVEEDORES) ?? cands[0]
+          ?? (corr === undefined ? null : linea(CATEGORIA_PROVEEDORES, corr.conceptos[0], 'SALIDA', 'FARMACIA'));
+        return { linea: l, n: l === null ? 0 : 1, via, vuelta: l !== null };
+      }
+      const ls = tabla !== undefined ? tabla.ls
+        : comercial === null ? [] : excelLineas.filter((l) => comercialDeConcepto(l.concepto) === comercial);
+      return { linea: ls.length === 1 ? ls[0] : null, n: ls.length, via, vuelta: false };
+    };
+    // H7-VENC-3 (corrección 2): plazo de pago (sus facturas leídas, pasadas y futuras, enlazadas a la fila como arriba) y
+    // ciclo de cada fila de la tabla; por línea de la lista blanca, para decidir si una decena está cerrada.
+    const cierreDe = new Map<string, { plazo: number | null; ciclo: CicloFacturacion | null }>();
+    for (const x of cifResueltos) {
+      const p = plazoDeVencimientos(dto.vencimientos.filter((v) => filaDe(v).tabla === x));
+      const ciclo = CICLOS_FACTURACION.find((c) => normal(c.comercial) === normal(x.e.comercial))?.ciclo ?? null;
+      facturas.plazos.push({ comercial: x.e.comercial, ciclo, plazo: p.plazo, facturas_base: p.facturas_base });
+      if (x.ls.length === 1) cierreDe.set(x.ls[0].clave, { plazo: p.plazo, ciclo });
+    }
+    const cerradaEn = (l: Linea, d: string) => { const c = cierreDe.get(l.clave); return c !== undefined && decenaCerrada(d, hoy, c.plazo, c.ciclo); };
     if (cuenta === CUENTA_VENCIMIENTOS) {
-      const porClave = new Map<string, VencimientoCashflow[]>();
+      const porClave = new Map<string, { l: Linea; d: string; vs: VencimientoCashflow[] }>();
       for (const v of dto.vencimientos) {
         if (v.fecha_vencimiento === null) { fuera.venc_sin_fecha += 1; continue; }
         const d = decenaDe(v.fecha_vencimiento.slice(0, 10));
@@ -1218,20 +1543,38 @@ export function calcularCashflow(
           if (!esPagado(v.estado_pago)) fuera.venc_en_decenas_reales.push(v); // A_REVISAR tampoco cuenta como pagado
           continue;
         }
-        const corr = v.proveedor_comercial === null ? undefined : CORRESPONDENCIAS_PROVEEDOR.find((c) => c.comercial === v.proveedor_comercial);
-        if (!corr) { fuera.venc_sin_concepto.push(v); continue; }
-        const k = `${corr.comercial}\u0000${d}`;
-        porClave.set(k, [...(porClave.get(k) ?? []), v]);
+        const e = enlazar(v);
+        if (e.linea === null) {
+          if (e.n > 1) { fuera.venc_ambiguos.push(v); facturas.enlace.ambiguos += 1; }
+          else { fuera.venc_sin_concepto.push(v); facturas.enlace.sin_concepto += 1; }
+          continue;
+        }
+        if (e.via === 'CIF') facturas.enlace.por_cif += 1; else facturas.enlace.por_nombre += 1;
+        if (e.vuelta) facturas.conceptos_cif.vuelta_regla_anterior += 1;
+        const k = `${e.linea.clave}\u0000${d}`;
+        const g = porClave.get(k) ?? { l: e.linea, d, vs: [] };
+        g.vs.push(v);
+        porClave.set(k, g);
       }
-      for (const [k, vs] of porClave) {
-        const [comercial, d] = k.split('\u0000');
-        // Línea del Excel con ese nombre comercial (primero en RS Proveedores); si no hay, se crea.
-        const candidatas = [...lineas.values()].filter((l) => !l.media && comercialDeConcepto(l.concepto) === comercial);
-        const l = candidatas.find((x) => x.categoria === CATEGORIA_PROVEEDORES) ?? candidatas[0]
-          ?? linea(CATEGORIA_PROVEEDORES, CORRESPONDENCIAS_PROVEEDOR.find((c) => c.comercial === comercial)!.conceptos[0], 'SALIDA', 'FARMACIA');
+      for (const { l, d, vs } of porClave.values()) {
+        const comercial = comercialDeConcepto(l.concepto) ?? vs[0].proveedor_comercial ?? l.concepto;
         const dv = desgloseVencimientos(comercial, vs, finReal);
+        // Importe negativo: fuera, con aviso, en cualquier concepto (también fuera de la lista blanca, como HEFAME).
+        if (reglaVenc === 'FACTURA_MANDA' && dv.cargo_negativo.length > 0) {
+          facturas.avisos.push({ tipo: 'NEGATIVO', cuenta, categoria: l.categoria, concepto: l.concepto, comercial, decena: d,
+            factura: sumaOnull(dv.cargo_negativo.map((v) => v.importe).filter((x) => x !== null)), excel: l.celdas[d]?.excel ?? null,
+            excel_decena: null, diferencia: null, fecha: null, provisional: false });
+        }
         // Ninguno suma (ya en el banco, sentido no documentado o cargo negativo): manda el Excel; se cuentan aparte.
         if (dv.incluidos.length === 0) { fuera.venc_no_suman.push(...vs); continue; }
+        if (manda(l) && dv.incluidos.some((v) => v.sentido === 'ABONO') && dv.incluidos.every((v) => v.sentido === 'ABONO')) {
+          fuera.venc_solo_abono.push(...dv.incluidos);
+          facturas.decenas.solo_abono += 1;
+          const m = abonoDe.get(l.clave) ?? new Map<string, DesgloseVencimientos>();
+          abonoDe.set(l.clave, m);
+          m.set(d, dv);
+          continue;
+        }
         // neto = lo que se paga (cargos − abonos): en una línea de salida resta.
         const m = vencDe.get(l.clave) ?? new Map<string, { dv: DesgloseVencimientos; importe: Importe }>();
         vencDe.set(l.clave, m);
@@ -1240,9 +1583,10 @@ export function calcularCashflow(
     }
 
     // c) H7-REAL-9/10 (decisiones de Pío, 25 y 26/11/2026): previsión POR CONCEPTO en las decenas futuras.
-    //   Lo conocido de cada decena: el apunte manual (manda sobre el Excel) o el Excel; con vencimientos (solo de facturas
-    //   ya recibidas: un mínimo), gana el mayor en valor absoluto (a igualdad, los vencimientos; con el neto o la base
-    //   desconocidos, los vencimientos).
+    //   Lo conocido de cada decena: el apunte manual (manda sobre el Excel) o el Excel. H7-VENC-2: con factura
+    //   (vencimientos que suman), manda la factura: el apunte y el Excel de la decena no suman (se ven), con aviso si la
+    //   factura y el Excel no coinciden (importe: TOLERANCIA_FACTURA_EXCEL; fecha: Excel en la decena contigua a
+    //   DIAS_DECENA_CONTIGUA o menos del borde, que tampoco suma). La media no suma en una decena con factura.
     //   Estimación del concepto (regla 1–3): ninguna en CATEGORIAS_SIN_MEDIA y en los terminados; año anterior en los
     //   «RS Modelo …» y en los esporádicos; si no, media de la misma posición de decena en los últimos N meses reales.
     //   Regla 4: por MES. Con algo conocido en el mes: si |Σ estimación| > |Σ conocido|, la diferencia va a la decena
@@ -1312,6 +1656,10 @@ export function calcularCashflow(
         // Lo conocido de cada decena (y, para el recuento del doble cómputo evitado, la cifra de la regla por decena).
         const porDecenaAntes = new Map<string, number | null>();
         const ven = vencDe.get(l.clave);
+        const abonos = abonoDe.get(l.clave);
+        // H7-VENC-2: Excel de la decena contigua que la factura puede absorber (futuro, solo Excel, sin factura propia).
+        const contiguaLibre = (dc: string) => !esReal(dc) && decenas.includes(dc) && !ven?.has(dc)
+          && l.celdas[dc]?.fuente === 'EXCEL' && l.celdas[dc].excel_filas > 0 && l.celdas[dc].factura === null;
         for (const d of futuras) {
           const previa = l.celdas[d];
           const v = ven?.get(d);
@@ -1321,21 +1669,123 @@ export function calcularCashflow(
           let antes: number | null | undefined = previa === undefined ? med?.media ?? undefined
             : previa.importe === null ? null : previa.fuente === 'MANUAL' || med === null ? previa.importe : mayor(med.media as number, previa.importe);
           let c = previa;
-          if (v) {
+          const ab = abonos?.get(d);
+          if (ab && previa !== undefined) {
+            // Solo abonos: no sustituyen; se ven en el desglose.
+            c = { ...previa, vencimientos: ab, factura: {
+              motivo: 'SOLO_ABONO', excel: previa.excel, excel_decena: previa.excel_filas > 0 ? d : null, aviso_importe: false, aviso_fecha: false,
+              diferencia: null, apunte_no_suma: null, provisional: ab.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL), absorbida_por: null, fecha: null } };
+          }
+          if (v && !manda(l)) {
+            // Regla anterior (H7-REAL-5 a H7-REAL-12): gana el mayor en valor absoluto, con la otra cifra como «comparada».
+            // Para los conceptos fuera de la lista blanca (CITA_MANDA_FACTURA) y, con regla MAYOR, en check:real.
             const excel = previa?.excel ?? null;
             const diferencia = previa !== undefined && previa.excel_filas > 0 && (v.importe === null || excel === null || !mismoImporte(v.importe, excel));
             const base = previa !== undefined && previa.importe !== null ? { fuente: previa.fuente as 'MANUAL' | 'EXCEL', importe: previa.importe } : null;
-            const ganaBase = config.vencimientos_como_minimo && v.importe !== null && base !== null && absC(base.importe) > absC(v.importe);
+            const ganaBase = v.importe !== null && base !== null && absC(base.importe) > absC(v.importe);
+            if (reglaVenc === 'FACTURA_MANDA') {
+              facturas.regla.gana_mayor += 1;
+              // Importe provisional (factura en revisión de Pío) también aquí, si cuentan los vencimientos.
+              if (!ganaBase && v.dv.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL)) facturas.decenas.provisional += 1;
+            }
             c = ganaBase && previa !== undefined
               ? { ...previa, vencimientos: v.dv, diferencia, desconocidos: 0, comparada: { fuente: 'VENCIMIENTOS', importe: v.importe as number } }
               : {
                 ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'VENCIMIENTOS', importe: v.importe, en_saldo: true,
                 excel, excel_filas: previa?.excel_filas ?? 0, vencimientos: v.dv, diferencia, desconocidos: v.dv.sin_importe, apuntes: previa?.apuntes ?? [],
-                comparada: base === null || !config.vencimientos_como_minimo ? null : { fuente: base.fuente, importe: base.importe },
+                comparada: base === null ? null : { fuente: base.fuente, importe: base.importe },
               };
             if (v.importe === null) antes = null;
             else if (antes === undefined) antes = v.importe;
-            else if (antes !== null) antes = !config.vencimientos_como_minimo || absC(v.importe) >= absC(antes) ? v.importe : antes;
+            else if (antes !== null) antes = absC(v.importe) >= absC(antes) ? v.importe : antes;
+          } else if (v && !cerradaEn(l, d)) {
+            // H7-VENC-3 (corrección 2): decena PARCIAL (lista blanca, periodo de facturación aún abierto): faltan facturas
+            // por llegar. Cuenta el mayor en valor absoluto entre lo facturado y la estimación (el Excel de la decena si lo
+            // hay; si no, la media). Sin aviso de importe ni Excel absorbido de la contigua; el apunte no suma (se ve).
+            facturas.regla.manda_factura += 1;
+            facturas.parcial.decenas_parciales += 1;
+            const conExcel = previa !== undefined && previa.excel_filas > 0;
+            const esperado: Importe = conExcel ? previa.excel : med?.media ?? null;
+            const esperadoFuente = conExcel ? 'EXCEL' as const : med !== null && med.media !== null ? 'MEDIA' as const : null;
+            const ganaEst = v.importe !== null && esperado !== null && absC(esperado) > absC(v.importe);
+            if (ganaEst) facturas.parcial.gana_estimacion += 1; else facturas.parcial.gana_factura += 1;
+            const provisional = v.dv.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL);
+            const apunteNoSuma = previa?.fuente === 'MANUAL' ? previa.importe : null;
+            const base = previa !== undefined && previa.importe !== null ? { fuente: previa.fuente as 'MANUAL' | 'EXCEL', importe: previa.importe } : null;
+            const ci = cierreDe.get(l.clave);
+            const pendiente: Importe = !ganaEst ? (v.importe === null ? null : 0) : eur(cent(esperado as number) - cent(v.importe as number));
+            c = {
+              ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'VENCIMIENTOS', importe: ganaEst ? esperado : v.importe, en_saldo: true,
+              excel: previa?.excel ?? null, excel_filas: previa?.excel_filas ?? 0, vencimientos: v.dv, diferencia: false,
+              desconocidos: ganaEst ? 0 : v.dv.sin_importe, apuntes: previa?.apuntes ?? [], comparada: base,
+              factura: { motivo: 'PARCIAL', excel: conExcel ? previa.excel : null, excel_decena: conExcel ? d : null, aviso_importe: false, aviso_fecha: false,
+                diferencia: null, apunte_no_suma: apunteNoSuma, provisional, absorbida_por: null, fecha: null,
+                parcial: {
+                  facturado: v.importe, facturas: new Set(v.dv.incluidos.map((x) => x.factura_id)).size, esperado, esperado_fuente: esperadoFuente,
+                  pendiente, gana: ganaEst ? 'ESTIMACION' : 'FACTURA', plazo: ci?.plazo ?? null, ciclo: ci?.ciclo ?? null,
+                  cerrada_desde: cierreDecena(d, ci?.plazo ?? null, ci?.ciclo ?? null)?.cerrada_desde ?? null,
+                } },
+            };
+            if (provisional) facturas.decenas.provisional += 1;
+            if (apunteNoSuma !== null) facturas.decenas.apunte_no_suma += 1;
+            if (v.importe === null) antes = null;
+            else if (antes === undefined) antes = v.importe;
+            else if (antes !== null) antes = absC(v.importe) >= absC(antes) ? v.importe : antes;
+          } else if (v) {
+            // H7-VENC-2: manda la factura (solo lista blanca). H7-VENC-3 (corrección 2): solo en una decena CERRADA.
+            facturas.regla.manda_factura += 1;
+            facturas.parcial.decenas_cerradas += 1;
+            const excel = previa?.excel ?? null;
+            let excelCmp: Importe = previa !== undefined && previa.excel_filas > 0 ? excel : null;
+            let excelDecena: string | null = previa !== undefined && previa.excel_filas > 0 ? d : null;
+            let absorbida: string | null = null;
+            let fecha: string | null = null;
+            if (excelDecena === null) {
+              // Sin Excel en su decena: ¿el de la contigua, a DIAS_DECENA_CONTIGUA o menos del borde? (la más cercana)
+              const fechas = v.dv.incluidos.map((x) => (x.fecha_vencimiento as string).slice(0, 10)).sort();
+              const ant = anteriorDecena(d);
+              const sig = siguienteDecena(d);
+              const opciones = [
+                { dc: ant, f: fechas[0], dist: diasEntre(finDecena(ant), fechas[0]) },
+                { dc: sig, f: fechas[fechas.length - 1], dist: diasEntre(fechas[fechas.length - 1], sig) },
+              ].filter((o) => o.dist <= DIAS_DECENA_CONTIGUA && contiguaLibre(o.dc)).sort((a, b) => a.dist - b.dist);
+              if (opciones.length > 0) {
+                absorbida = opciones[0].dc;
+                fecha = opciones[0].f;
+                excelCmp = l.celdas[absorbida].excel;
+                excelDecena = absorbida;
+              }
+            }
+            const avisoImporte = v.importe !== null && excelCmp !== null && Math.abs(cent(v.importe) - cent(excelCmp)) >= Math.round(TOLERANCIA_FACTURA_EXCEL * 100);
+            const avisoFecha = absorbida !== null;
+            const provisional = v.dv.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL);
+            const apunteNoSuma = previa?.fuente === 'MANUAL' ? previa.importe : null;
+            const diferencia = avisoImporte ? eur(cent(v.importe as number) - cent(excelCmp as number)) : null;
+            const base = previa !== undefined && previa.importe !== null ? { fuente: previa.fuente as 'MANUAL' | 'EXCEL', importe: previa.importe } : null;
+            c = {
+              ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'VENCIMIENTOS', importe: v.importe, en_saldo: true,
+              excel, excel_filas: previa?.excel_filas ?? 0, vencimientos: v.dv, diferencia: avisoImporte || avisoFecha, desconocidos: v.dv.sin_importe,
+              apuntes: previa?.apuntes ?? [], comparada: base,
+              factura: { motivo: 'FACTURA', excel: excelCmp, excel_decena: excelDecena, aviso_importe: avisoImporte, aviso_fecha: avisoFecha, diferencia,
+                apunte_no_suma: apunteNoSuma, provisional, absorbida_por: absorbida, fecha },
+            };
+            if (absorbida !== null) {
+              const p = l.celdas[absorbida];
+              l.celdas[absorbida] = { ...p, en_saldo: false, factura: {
+                motivo: 'ABSORBIDA', excel: p.excel, excel_decena: absorbida, aviso_importe: avisoImporte, aviso_fecha: true, diferencia,
+                apunte_no_suma: null, provisional, absorbida_por: d, fecha } };
+              facturas.decenas.absorbida += 1;
+            }
+            facturas.decenas.factura += 1;
+            if (provisional) facturas.decenas.provisional += 1;
+            if (apunteNoSuma !== null) facturas.decenas.apunte_no_suma += 1;
+            const comun = { cuenta, categoria: l.categoria, concepto: l.concepto, comercial: v.dv.comercial, decena: d, factura: v.importe, excel: excelCmp, excel_decena: excelDecena, provisional };
+            if (avisoImporte) facturas.avisos.push({ ...comun, tipo: 'IMPORTE', diferencia, fecha: null });
+            if (avisoFecha) facturas.avisos.push({ ...comun, tipo: 'FECHA', diferencia: null, fecha });
+            // Recuento del doble cómputo (H7-REAL-10): su referencia por decena no cambia (el mayor).
+            if (v.importe === null) antes = null;
+            else if (antes === undefined) antes = v.importe;
+            else if (antes !== null) antes = absC(v.importe) >= absC(antes) ? v.importe : antes;
           }
           if (c !== undefined) l.celdas[d] = { ...c, media: med };
           if (antes !== undefined) porDecenaAntes.set(d, antes);
@@ -1355,14 +1805,20 @@ export function calcularCashflow(
             categoriasMedia.add(l.categoria);
             continue;
           }
-          if (conocidas.some((d) => l.celdas[d].importe === null)) continue;
-          const K = conocidas.reduce((a, d) => a + cent(l.celdas[d].importe as number), 0);
+          // H7-VENC-2: el Excel absorbido por la factura de la decena contigua no suma (no entra en lo conocido).
+          const suman = conocidas.filter((d) => l.celdas[d].en_saldo);
+          if (suman.some((d) => l.celdas[d].importe === null)) continue;
+          const K = suman.reduce((a, d) => a + cent(l.celdas[d].importe as number), 0);
           const M = conMedia.reduce((a, d) => a + cent((mediaDe.get(d) as DesgloseMedia).media as number), 0);
           // El apunte manual manda (H7-AP1) también frente a la estimación del mes: con un apunte en el mes, sin estimación.
           const conApunte = conocidas.some((d) => l.celdas[d].fuente === 'MANUAL' || l.celdas[d].apuntes.length > 0);
-          const ganaMedia = !conApunte && Math.abs(M) > Math.abs(K);
           const libres = conMedia.filter((d) => !conocidas.includes(d));
-          const candidatas = libres.length > 0 ? libres : conMedia;
+          // H7-VENC-2: la media no suma en una decena con factura (ni en la del Excel que absorbe).
+          // H7-VENC-3 (corrección 2): la decena PARCIAL no cuenta aquí: es una estimación más (el mayor entre lo facturado y
+          // el Excel o la media), como una decena con solo Excel; la diferencia del mes (M − K) ya descuenta lo que suma.
+          const conFactura = (d: string) => { const m = l.celdas[d]?.factura?.motivo; return m === 'FACTURA' || m === 'ABSORBIDA'; };
+          const candidatas = (libres.length > 0 ? libres : conMedia).filter((d) => !conFactura(d));
+          const ganaMedia = !conApunte && Math.abs(M) > Math.abs(K) && candidatas.length > 0;
           const destino = !ganaMedia ? null
             : candidatas.reduce((a, d) => (Math.abs(cent((mediaDe.get(d) as DesgloseMedia).media as number)) > Math.abs(cent((mediaDe.get(a) as DesgloseMedia).media as number)) ? d : a));
           const mes: ComparacionMes = {
@@ -1399,6 +1855,56 @@ export function calcularCashflow(
       }
     }
     resumenPrevision[cuenta] = resumenCuenta;
+
+    // H7-VENC-2 (regla 3, solo informativo): contador en paralelo de los conceptos de CONCEPTOS_CON_CIF con una línea. En
+    // las decenas reales de la ventana (VENTANA_FRECUENCIA_MESES), la factura (neto de los vencimientos con fecha en la
+    // decena, enlazados igual que en b) frente al movimiento real del Excel: OK (|diferencia| < TOLERANCIA_FACTURA_EXCEL),
+    // con aviso (importe, o fecha: factura sola y Excel solo en la contigua a DIAS_DECENA_CONTIGUA o menos), solo
+    // factura o solo Excel. «Seguidas»: decenas OK desde la última real (las decenas sin nada no cortan ni suman).
+    if (reglaVenc === 'FACTURA_MANDA' && ultimaReal !== null) {
+      const desdeP = moverDecena(ultimaReal, -3 * VENTANA_FRECUENCIA_MESES);
+      const reales = decenas.filter((d) => esReal(d) && d > desdeP);
+      for (const { e, ls } of cifResueltos) {
+        if (ls.length !== 1) continue;
+        const l = ls[0];
+        const fac = new Map<string, { c: number; fechas: string[] }>();
+        for (const v of dto.vencimientos) {
+          if (v.fecha_vencimiento === null || v.importe === null || v.cargo_negativo || (v.sentido !== 'CARGO' && v.sentido !== 'ABONO')) continue;
+          const f = v.fecha_vencimiento.slice(0, 10);
+          const d = decenaDe(f);
+          if (!reales.includes(d) || enlazar(v).linea !== l) continue;
+          const x = fac.get(d) ?? { c: 0, fechas: [] };
+          x.c += signo(l) * (v.sentido === 'CARGO' ? cent(v.importe) : -Math.abs(cent(v.importe)));
+          x.fechas.push(f);
+          fac.set(d, x);
+        }
+        const excelC = (d: string) => { const c = l.celdas[d]; return c === undefined || c.importe === null || cent(c.importe) === 0 ? null : cent(c.importe); };
+        type Estado = 'OK' | 'AVISO' | 'F' | 'E' | null;
+        const estado = new Map<string, Estado>(reales.map((d) => {
+          const f = fac.get(d);
+          const x = excelC(d);
+          const hayF = f !== undefined && f.c !== 0;
+          return [d, hayF && x !== null ? (Math.abs(f.c - x) < Math.round(TOLERANCIA_FACTURA_EXCEL * 100) ? 'OK' : 'AVISO') : hayF ? 'F' : x !== null ? 'E' : null];
+        }));
+        for (const d of reales) {
+          if (estado.get(d) !== 'F') continue;
+          const fs = (fac.get(d) as { fechas: string[] }).fechas.sort();
+          const ant = anteriorDecena(d);
+          const sig = siguienteDecena(d);
+          const par = estado.get(ant) === 'E' && diasEntre(finDecena(ant), fs[0]) <= DIAS_DECENA_CONTIGUA ? ant
+            : estado.get(sig) === 'E' && diasEntre(fs[fs.length - 1], sig) <= DIAS_DECENA_CONTIGUA ? sig : null;
+          if (par !== null) { estado.set(d, 'AVISO'); estado.set(par, null); }
+        }
+        const est = reales.map((d) => estado.get(d) ?? null).filter((x): x is Exclude<Estado, null> => x !== null);
+        let seguidas = 0;
+        for (let i = est.length - 1; i >= 0 && est[i] === 'OK'; i--) seguidas += 1;
+        facturas.paralelo.push({
+          cuenta, categoria: l.categoria, concepto: l.concepto, comercial: e.comercial, seguidas, umbral: UMBRAL_PARALELO_DECENAS,
+          ok: est.filter((x) => x === 'OK').length, con_aviso: est.filter((x) => x === 'AVISO').length,
+          solo_factura: est.filter((x) => x === 'F').length, solo_excel: est.filter((x) => x === 'E').length,
+        });
+      }
+    }
 
     // H7-REAL-12: conceptos siempre visibles (sin cifras no cambian nada: solo se muestran). Contra las líneas (Excel,
     // apuntes, vencimientos) y los conceptos nuevos de la web; el hueco, solo en una categoría del Excel de la cuenta.
@@ -1502,6 +2008,7 @@ export function calcularCashflow(
           comparada: partes.find((p) => p.comparada)?.comparada ?? null, mes: partes.length === 1 ? partes[0].mes : null,
           suma_media: sumaOnull(cuentan.map((p) => p.suma_media).filter((x) => x !== null)),
           apuntes: partes.flatMap((p) => p.apuntes),
+          factura: partes.find((p) => p.factura)?.factura ?? null,
         };
       }
     }
@@ -1537,6 +2044,9 @@ export function calcularCashflow(
 
   avisos.push(...avisosSaldo(vistas, cuentas, decenas, config));
   fuera.categorias_no_reconocidas = [...noReconocidas].sort();
+  // H7-VENC-2: por decena (y, en la misma, IMPORTE, FECHA, NEGATIVO).
+  const ordenTipo = ['IMPORTE', 'FECHA', 'NEGATIVO'];
+  facturas.avisos.sort((a, b) => a.decena.localeCompare(b.decena) || ordenTipo.indexOf(a.tipo) - ordenTipo.indexOf(b.tipo) || a.concepto.localeCompare(b.concepto, 'es'));
   return {
     hoy, decenas, vistas, avisos, importacion: imp.estado, fuera,
     categorias_media: [...categoriasMedia].sort(),
@@ -1555,6 +2065,7 @@ export function calcularCashflow(
     },
     siempre_visibles: siempreVisibles,
     prevision: resumenPrevision,
+    facturas,
   };
 }
 

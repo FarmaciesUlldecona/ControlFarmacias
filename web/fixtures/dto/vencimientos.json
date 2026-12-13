@@ -27,7 +27,8 @@
       },
       "proveedor_comercial": "ALLIANCE",
       "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
-      "proveedor_cif_comparable": "B00000003"
+      "proveedor_cif_comparable": "B00000003",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000002",
@@ -54,7 +55,8 @@
       },
       "proveedor_comercial": "ALLIANCE",
       "proveedor_razon_social": "Alliance Healthcare España",
-      "proveedor_cif_comparable": "B00000003"
+      "proveedor_cif_comparable": "B00000003",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000003",
@@ -81,7 +83,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000004",
@@ -108,7 +111,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000005",
@@ -135,7 +139,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000006",
@@ -162,7 +167,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000007",
@@ -189,7 +195,8 @@
       },
       "proveedor_comercial": "HEFAME",
       "proveedor_razon_social": "HDAD.FMCTCA.MEDIT.,S.C.L.",
-      "proveedor_cif_comparable": "F30004444"
+      "proveedor_cif_comparable": "F30004444",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000008",
@@ -216,7 +223,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "FEDEFARMA",
-      "proveedor_cif_comparable": null
+      "proveedor_cif_comparable": null,
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000009",
@@ -243,7 +251,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000010",
@@ -270,7 +279,8 @@
       },
       "proveedor_comercial": "ALLIANCE",
       "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
-      "proveedor_cif_comparable": "B00000003"
+      "proveedor_cif_comparable": "B00000003",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000011",
@@ -297,7 +307,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000012",
@@ -324,7 +335,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "COFARES",
-      "proveedor_cif_comparable": "A00000001"
+      "proveedor_cif_comparable": "A00000001",
+      "fecha_factura": null
     },
     {
       "vencimiento_id": "90000000-0000-4000-8000-000000000013",
@@ -351,7 +363,8 @@
       },
       "proveedor_comercial": null,
       "proveedor_razon_social": "FEDEFARMA",
-      "proveedor_cif_comparable": null
+      "proveedor_cif_comparable": null,
+      "fecha_factura": null
     }
   ],
   "totales": {

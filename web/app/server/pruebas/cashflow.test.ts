@@ -11,11 +11,11 @@ import {
   CATEGORIAS_SIN_MEDIA, CONCEPTO_VACIO, CONCEPTOS_EQUIVALENTES, CONFIG_CASHFLOW, CORRESPONDENCIAS_PROVEEDOR, ORDEN_PRIORIDAD, TRASPASOS_INTERNOS, calcularCashflow, celdaColumna,
   conceptoEquivalente, resolverEquivalencias,
   claseMovimiento, clasificarCategoria, esTraspasoInterno, variacionMensual,
-  columnasVista, comercialDeConcepto, decenaDe, estadoImportacion, finDecena, moverDecena, ordinalDecena, reglaEstimacion, saldoColumna, siguienteDecena,
+  columnasVista, comercialDeConcepto, decenaDe, estadoImportacion, finDecena, moverDecena, ordinalDecena, reglaEstimacion, saldoColumna, siguienteDecena, sumarDias,
   totalCategoria, traspasosNoCompensados, type CashflowDTO, type ImportacionCashflow, type ImporteCashflow, type Linea, type ResultadoCashflow,
   type SaldoCashflow, type VencimientoCashflow, type Celda,
 } from '../cashflow/cashflow.ts';
-import { leerSemillaCashflow, registrarCashflow, vencimientoCashflow } from '../cashflow/rutas.ts';
+import { leerSemillaCashflow, registrarCashflow, vencimientosCashflow } from '../cashflow/rutas.ts';
 import { SQL_CASHFLOW, claveCategoria, diagnosticoCashflow, leerCashflowReal } from '../cashflow/lectura_real.ts';
 import { validarDiagnostico } from '../adaptador_real.ts';
 import { previsionesVacias } from '../cashflow/apuntes.ts';
@@ -26,7 +26,7 @@ async function datosFixtures(): Promise<CashflowDTO> {
   const p = construirPantalla(await crearAdaptadorFixtures().vencimientos(), almacen.fuente(), { hoy: almacen.hoy, modo: 'FIXTURES' });
   return {
     ...semilla, farmacia: 'PIO', generado_at: p.generado_at, modo: 'FIXTURES', config: CONFIG_CASHFLOW,
-    vencimientos: p.filas.map(vencimientoCashflow), pago: p.pago,
+    vencimientos: vencimientosCashflow(p, semilla), pago: p.pago,
     // H7-AP1: sin apuntes manuales (sus casos, en cashflow_apuntes.test.ts).
     previsiones: previsionesVacias(semilla.hoy), escritura_cashflow: { habilitada: true, codigo: null, mensaje: null, autor: 'Marc' },
   };
@@ -50,10 +50,15 @@ const importacion = (o: Partial<ImportacionCashflow> = {}): ImportacionCashflow 
 });
 const IMP_OK = [importacion()];
 const CUENTAS = [{ codigo: 'PIO', farmacia: 'PIO' }, { codigo: 'RITA', farmacia: 'RITA' }];
-const venc = (o: Partial<VencimientoCashflow>): VencimientoCashflow => ({
-  vencimiento_id: 'v1', factura_id: 'f1', numero_factura: 'N1', proveedor_comercial: 'ALLIANCE', proveedor_nombre: 'ALLIANCE',
-  fecha_vencimiento: '2026-11-25', importe: 100, sentido: 'CARGO', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false, ...o,
-});
+// H7-VENC-3 (corrección 2): fecha de factura 90 días antes del vencimiento (plazo 90): las decenas de noviembre y
+// diciembre de 2026 están cerradas (manda la factura), como en estos casos.
+const venc = (o: Partial<VencimientoCashflow>): VencimientoCashflow => {
+  const v: VencimientoCashflow = {
+    vencimiento_id: 'v1', factura_id: 'f1', numero_factura: 'N1', proveedor_comercial: 'ALLIANCE', proveedor_nombre: 'ALLIANCE',
+    fecha_vencimiento: '2026-11-25', importe: 100, sentido: 'CARGO', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false, ...o,
+  };
+  return { ...v, fecha_factura: 'fecha_factura' in o ? o.fecha_factura : v.fecha_vencimiento === null ? null : sumarDias(v.fecha_vencimiento, -90) };
+};
 
 describe('H7: decenas y configuración', () => {
   test('decenas 1–10, 11–20 y 21–fin de mes', () => {
@@ -123,28 +128,29 @@ describe('H7: fixtures (16/11/2026; última decena real 01–10/11)', () => {
     }
   });
 
-  test('previsión por fuente: ALLIANCE 11–20/11: Excel (520) > vencimientos (472,22) en su decena; noviembre: media del mes (12.000) > lo conocido → la diferencia (11.480) en 21–30/11', async () => {
+  test('previsión por fuente: ALLIANCE 11–20/11: manda la factura (472,22) frente al Excel (520), con aviso; noviembre: media del mes (12.000) > lo conocido → la diferencia (11.527,78) en 21–30/11', async () => {
     const r = calcularCashflow(await datosFixtures());
-    const c = linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-11'];
-    // H7-REAL-10: lo conocido de la decena = el mayor entre el Excel (520) y los vencimientos (472,22): el Excel. Por mes,
-    // lo conocido (520) frente a la media de las dos decenas futuras (6.000 + 6.000): gana la media; la diferencia va a la
-    // decena habitual sin nada conocido (21–30/11).
-    assert.deepEqual([c.fuente, c.importe, c.vencimientos?.neto, c.comparada], ['EXCEL', -520, 472.22, { fuente: 'VENCIMIENTOS', importe: -472.22 }]);
-    assert.deepEqual(c.mes, { mes: '2026-11', regla: 'POSICION', conocido: -520, media: -12000, gana: 'MEDIA', diferencia: -11480, decena_diferencia: '2026-11-21', decenas_conocidas: ['2026-11-11'], apunte: false });
+    const c = linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-11'];
+    // H7-VENC-2: manda la factura (472,22); el Excel (520) no suma y hay aviso de importe (47,78 ≥ 0,10). Por mes, lo
+    // conocido (472,22) frente a la media de las dos decenas futuras (6.000 + 6.000): gana la media; la diferencia va a la
+    // decena habitual sin nada conocido (21–30/11), nunca a la de la factura.
+    assert.deepEqual([c.fuente, c.importe, c.vencimientos?.neto, c.comparada], ['VENCIMIENTOS', -472.22, 472.22, { fuente: 'EXCEL', importe: -520 }]);
+    assert.deepEqual([c.factura?.motivo, c.factura?.aviso_importe, c.factura?.aviso_fecha, c.factura?.diferencia, c.factura?.excel_decena], ['FACTURA', true, false, 47.78, '2026-11-11']);
+    assert.deepEqual(c.mes, { mes: '2026-11', regla: 'POSICION', conocido: -472.22, media: -12000, gana: 'MEDIA', diferencia: -11527.78, decena_diferencia: '2026-11-21', decenas_conocidas: ['2026-11-11'], apunte: false });
     assert.equal(c.excel, -520);
     assert.equal(c.diferencia, true);
     assert.deepEqual(c.vencimientos?.incluidos.map((v) => v.vencimiento_id), ['90000000-0000-4000-8000-000000000002']);
-    // Sin la regla «vencimientos como mínimo» (como antes): los vencimientos.
-    const antes = calcularCashflow({ ...(await datosFixtures()), config: { ...CONFIG_CASHFLOW, vencimientos_como_minimo: false } });
-    assert.deepEqual([linea(antes, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-11'].fuente, linea(antes, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-11'].importe], ['VENCIMIENTOS', -472.22]);
+    // Regla anterior (H7-REAL-5, gana el mayor; solo check:real): el Excel.
+    const antes = calcularCashflow({ ...(await datosFixtures()), regla_vencimientos: 'MAYOR' });
+    assert.deepEqual([linea(antes, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-11'].fuente, linea(antes, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-11'].importe], ['EXCEL', -520]);
     // H7-REAL-9: cada concepto con su media en su línea: COFARES 4.500 − abono de julio (250 ÷ 12) = 4.479,17.
-    assert.deepEqual([linea(r, 'PIO', 'RS Proveedores', 'COFARES').celdas['2026-11-11'].fuente, linea(r, 'PIO', 'RS Proveedores', 'COFARES').celdas['2026-11-11'].importe], ['MEDIA', -4479.17]);
-    const all21 = linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-21'];
-    assert.deepEqual([all21.fuente, all21.importe, all21.suma_media, all21.media?.base[0].clave, all21.media?.base[11].clave], ['MEDIA', -11480, -11480, '2025-11-21', '2026-10-21']);
+    assert.deepEqual([linea(r, 'PIO', 'RS Pago mayorista', 'COFARES').celdas['2026-11-11'].fuente, linea(r, 'PIO', 'RS Pago mayorista', 'COFARES').celdas['2026-11-11'].importe], ['MEDIA', -4479.17]);
+    const all21 = linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-21'];
+    assert.deepEqual([all21.fuente, all21.importe, all21.suma_media, all21.media?.base[0].clave, all21.media?.base[11].clave], ['MEDIA', -11527.78, -11527.78, '2025-11-21', '2026-10-21']);
     // Sin línea de «Media calculada» de categoría.
     assert.ok(r.vistas.PIO.lineas.every((l) => !l.media && l.concepto !== 'Media calculada'));
     // Real: del Excel, aunque haya vencimientos (04/11).
-    assert.equal(linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-01'].fuente, 'REAL');
+    assert.equal(linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-01'].fuente, 'REAL');
     // RITA: nunca vencimientos del sistema.
     assert.ok(r.vistas.RITA.lineas.every((l) => Object.values(l.celdas).every((x) => x.fuente !== 'VENCIMIENTOS')));
     // Lo que no entra, contado: COFARES/FEDEFARMA sin nombre comercial, y los sin pagar de decenas reales.
@@ -171,20 +177,21 @@ describe('H7: fixtures (16/11/2026; última decena real 01–10/11)', () => {
 
   test('sin doble cómputo (H7-REAL-9/10): 11–20/11, una cifra por concepto; esporádicos y terminados sin media; el saldo es la suma', async () => {
     const dto = await datosFixtures();
-    // 25.000 + TPV 10.000 + efectivo 3.000 − ALLIANCE 520 (Excel; la diferencia del mes, en 21–30/11) − COFARES 4.479,17
-    // − HEFAME 3.500 − LOGISTA 800 − suministros 900 = 27.800,83. H7-REAL-10: KENVUE y DERMOFARMACIA (esporádicos: solo
-    // marzo) sin media; «Mantenimiento antiguo» (terminado) tampoco.
+    // 25.000 + TPV 10.000 + efectivo 3.000 − ALLIANCE 472,22 (H7-VENC-2: manda la factura; la diferencia del mes, en
+    // 21–30/11) − COFARES 4.479,17 − HEFAME 3.500 − LOGISTA 800 − suministros 900 = 27.848,61. H7-REAL-10: KENVUE y
+    // DERMOFARMACIA (esporádicos: solo marzo) sin media; «Mantenimiento antiguo» (terminado) tampoco.
     const r = calcularCashflow(dto);
-    assert.equal(saldo(r, 'PIO', '2026-11-11'), 27800.83);
+    assert.equal(saldo(r, 'PIO', '2026-11-11'), 27848.61);
     const usadas = r.vistas.PIO.lineas.flatMap((l) => (l.celdas['2026-11-11']?.en_saldo ? [`${l.categoria}|${l.concepto}`] : []));
     assert.deepEqual(usadas.sort(), ['RE Cobro TPV|TPV CaixaBank', 'RE Cobro efectivo|Ingresos de caja', 'RS Gastos generales|Suministros',
-      'RS Proveedores|ALLIANCE', 'RS Proveedores|COFARES', 'RS Proveedores|HEFAME', 'RS Proveedores|LOGISTA'].sort());
-    assert.equal(r.vistas.PIO.decenas['2026-11-11'].salidas, -10199.17);
-    // Una cifra por concepto y decena: el saldo previsto es el anterior más la suma de las cifras de todas las líneas.
+      'RS Pago mayorista|ALLIANCE', 'RS Pago mayorista|COFARES', 'RS Proveedores|HEFAME', 'RS Proveedores|LOGISTA'].sort());
+    assert.equal(r.vistas.PIO.decenas['2026-11-11'].salidas, -10151.39);
+    // Una cifra por concepto y decena: el saldo previsto es el anterior más la suma de las cifras de todas las líneas que
+    // entran en el saldo (H7-VENC-2: el Excel absorbido por la factura de la decena contigua no entra).
     for (const v of ['PIO', 'RITA'] as const) {
       let s = r.vistas[v].saldo_partida as number;
       for (const d of r.decenas.filter((x) => x > (r.vistas[v].ultima_real as string))) {
-        s = Math.round(s * 100 + r.vistas[v].lineas.reduce((a, l) => a + Math.round((l.celdas[d]?.importe ?? 0) * 100), 0)) / 100;
+        s = Math.round(s * 100 + r.vistas[v].lineas.reduce((a, l) => a + (l.celdas[d]?.en_saldo ? Math.round((l.celdas[d].importe ?? 0) * 100) : 0), 0)) / 100;
         assert.equal(saldo(r, v, d), s, `${v} ${d}`);
       }
     }
@@ -300,8 +307,8 @@ describe('H7: fixtures (16/11/2026; última decena real 01–10/11)', () => {
 
   test('H7-2: fixtures con un RS negativo (abono de COFARES en PIO) y un RE negativo (regularización en RITA)', async () => {
     const r = calcularCashflow(await datosFixtures());
-    assert.equal(linea(r, 'PIO', 'RS Proveedores', 'COFARES').celdas['2026-07-11'].importe, -4250);
-    assert.equal(linea(r, 'PIO', 'RS Proveedores', 'COFARES').celdas['2026-07-11'].excel_filas, 2);
+    assert.equal(linea(r, 'PIO', 'RS Pago mayorista', 'COFARES').celdas['2026-07-11'].importe, -4250);
+    assert.equal(linea(r, 'PIO', 'RS Pago mayorista', 'COFARES').celdas['2026-07-11'].excel_filas, 2);
     assert.equal(linea(r, 'RITA', 'RE Otros cobros', 'Regularización mutua').celdas['2026-11-21'].importe, -120);
     const p = r.vistas.PIO.decenas;
     assert.equal(p['2026-12-01'].saldo, Math.round(((p['2026-11-21'].saldo as number) + (p['2026-12-01'].neto as number)) * 100) / 100);
@@ -347,36 +354,43 @@ describe('H7: fixtures (16/11/2026; última decena real 01–10/11)', () => {
     const cols = columnasVista(r.hoy, 'mes');
     const nov = cols.find((c) => c.clave === '2026-11')!;
     assert.equal(saldoColumna(r.vistas.PIO, nov).saldo, saldo(r, 'PIO', '2026-11-21'));
-    const c = celdaColumna(linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE'), nov, r.vistas.PIO);
+    const c = celdaColumna(linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE'), nov, r.vistas.PIO);
     assert.equal(c?.tipo, 'mixto');
     assert.equal(c?.diferencia, true);
-    assert.equal(c?.importe, -18000); // 6.000 real (1–10/11) + Excel 520 (11–20/11) + la diferencia de la media del mes, 11.480 (21–30/11)
+    assert.equal(c?.importe, -18000); // 6.000 real (1–10/11) + factura 472,22 (11–20/11) + la diferencia de la media del mes, 11.527,78 (21–30/11)
   });
 });
 
 describe('H7: casos sintéticos', () => {
   const base = { hoy: '2026-11-16', importaciones: IMP_OK, cuentas: CUENTAS };
   test('vencimientos y Excel iguales: sin aviso; vencimiento sin importe: saldo incompleto, nunca 0', () => {
-    const importes = [fila('PIO', '2026-11-21', 'RS Proveedores', 'ALLIANCE', 100)];
+    const importes = [fila('PIO', '2026-11-21', 'RS Pago mayorista', 'ALLIANCE', 100)];
     const saldos = [banco('PIO', '2026-11-11', 1000), banco('RITA', '2026-11-11', 0)];
     const igual = calcularCashflow({ ...base, importes, saldos, vencimientos: [venc({})] });
-    const c = linea(igual, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-21'];
+    const c = linea(igual, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-21'];
     assert.deepEqual([c.fuente, c.importe, c.diferencia], ['VENCIMIENTOS', -100, false]);
     assert.equal(saldo(igual, 'PIO', '2026-11-21'), 900);
     const nulo = calcularCashflow({ ...base, importes, saldos, vencimientos: [venc({ importe: null })] });
-    const n = linea(nulo, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-21'];
-    assert.deepEqual([n.importe, n.desconocidos, n.diferencia], [null, 1, true]);
+    const n = linea(nulo, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-21'];
+    // H7-VENC-2: sin importe no se puede comparar con el Excel: sin aviso (la celda queda incompleta).
+    assert.deepEqual([n.importe, n.desconocidos, n.diferencia], [null, 1, false]);
     assert.equal(saldo(nulo, 'PIO', '2026-11-21'), 1000);
     assert.equal(nulo.vistas.PIO.decenas['2026-11-21'].incompleto, true);
     // Abono del mismo proveedor: resta de lo que se paga. Pagado antes del último saldo de banco: ya está en el saldo.
     const ab = calcularCashflow({ ...base, importes, saldos, vencimientos: [venc({}), venc({ vencimiento_id: 'v2', importe: -30, sentido: 'ABONO' }),
       venc({ vencimiento_id: 'v3', importe: 50, estado_pago: 'PAGADO_MANUAL', fecha_pago: '2026-11-15' })] });
-    // Neto 70; H7-REAL-8: el Excel (100) es mayor y gana; los vencimientos quedan como «la otra».
-    const abc = linea(ab, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-11-21'];
-    assert.deepEqual([abc.fuente, abc.importe, abc.vencimientos?.neto, abc.comparada], ['EXCEL', -100, 70, { fuente: 'VENCIMIENTOS', importe: -70 }]);
-    // Proveedor sin línea en el Excel: se crea en RS Proveedores con su concepto.
-    const nuevo = calcularCashflow({ ...base, importes: [], saldos, vencimientos: [venc({ proveedor_comercial: 'FEDEFARMA' })] });
-    assert.equal(linea(nuevo, 'PIO', 'RS Proveedores', 'FEDERACIÓ').celdas['2026-11-21'].importe, -100);
+    // Neto 70; H7-VENC-2: manda la factura (70) frente al Excel (100), que queda como «la otra», con aviso (30,00 €).
+    const abc = linea(ab, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-11-21'];
+    assert.deepEqual([abc.fuente, abc.importe, abc.vencimientos?.neto, abc.comparada, abc.factura?.diferencia], ['VENCIMIENTOS', -70, 70, { fuente: 'EXCEL', importe: -100 }, 30]);
+    // H7-VENC-2: proveedor fuera de la tabla sin línea en el Excel: ya no se crea; «sin concepto», sin error.
+    const nuevo = calcularCashflow({ ...base, importes: [], saldos, vencimientos: [venc({ proveedor_comercial: 'HEFAME' })] });
+    assert.ok(nuevo.vistas.PIO.lineas.every((l) => l.concepto !== 'HEFAME'));
+    assert.deepEqual([nuevo.fuera.venc_sin_concepto.length, nuevo.facturas.enlace.sin_concepto], [1, 1]);
+    // H7-VENC-3 (red de seguridad): fila de la tabla (FEDEFARMA) sin línea: como en d7b4611, se crea FEDERACIÓ en
+    // «RS Proveedores» y entra (nunca «sin concepto»).
+    const fed = calcularCashflow({ ...base, importes: [], saldos, vencimientos: [venc({ proveedor_comercial: 'FEDEFARMA' })] });
+    assert.deepEqual([linea(fed, 'PIO', 'RS Proveedores', 'FEDERACIÓ').celdas['2026-11-21'].fuente, fed.fuera.venc_sin_concepto.length, fed.facturas.conceptos_cif.vuelta_regla_anterior],
+      ['VENCIMIENTOS', 0, 1]);
   });
   test('H7-2: signo de la celda, nunca valor absoluto: RS negativo reduce las salidas; RE negativo reduce las entradas', () => {
     const saldos = [banco('PIO', '2026-11-11', 1000), banco('RITA', '2026-11-11', 0)];
@@ -506,15 +520,15 @@ describe('H7-REAL-2: previsión por cuenta y categoría (vencimientos > apunte m
 
   test('H7-REAL-3/9: categoría CON vencimientos: cada concepto con su previsión (vencimientos, Excel o media); sin doble cómputo', () => {
     const importes = [
-      ...reales('PIO', 'RS Proveedores', 'ALLIANCE', [1000, 1000, 1000]), ...reales('PIO', 'RS Proveedores', 'COFARES', [500, 500, 500]),
+      ...reales('PIO', 'RS Pago mayorista', 'ALLIANCE', [1000, 1000, 1000]), ...reales('PIO', 'RS Pago mayorista', 'COFARES', [500, 500, 500]),
       ...reales('PIO', 'RS Proveedores', 'Varios', [200, 200, 200]),
-      fila('PIO', '2026-12-11', 'RS Proveedores', 'COFARES', 450), // anotado en el Excel (inferior a su media)
+      fila('PIO', '2026-12-11', 'RS Pago mayorista', 'COFARES', 450), // anotado en el Excel (inferior a su media)
     ];
     // Vencimiento de ALLIANCE (1.200 en 1–10/12), lo conocido de diciembre, frente a su media del mes (3.000).
     const vencimientos = [venc({ fecha_vencimiento: '2026-12-05', importe: 1200 })];
     const r = calcularCashflow({ ...base, vencimientos, importes, saldos });
-    const a = linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas;
-    const cof = linea(r, 'PIO', 'RS Proveedores', 'COFARES').celdas;
+    const a = linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas;
+    const cof = linea(r, 'PIO', 'RS Pago mayorista', 'COFARES').celdas;
     // H7-REAL-10: ALLIANCE: los vencimientos en su decena y la diferencia del mes (1.800) en 11–20/12; COFARES: Excel 450
     // en 11–20/12 y la diferencia (1.050) en 1–10/12; Varios, su media en cada decena.
     assert.deepEqual([a['2026-12-01'].fuente, a['2026-12-01'].importe, a['2026-12-11'].fuente, a['2026-12-11'].importe, a['2026-12-21']], ['VENCIMIENTOS', -1200, 'MEDIA', -1800, undefined]);
@@ -530,42 +544,40 @@ describe('H7-REAL-2: previsión por cuenta y categoría (vencimientos > apunte m
       ['VENCIMIENTOS', -400, null, -500, -500]);
   });
 
-  test('H7-REAL-5: vencimientos como mínimo, por concepto y decena: menores que la media → media; mayores → vencimientos; sin vencimientos → media', () => {
-    // ALLIANCE: 1.000 en la 1.ª decena, 3.000 en la 2.ª; COFARES 500 en todas (media del resto).
-    const importes = [...reales('PIO', 'RS Proveedores', 'ALLIANCE', [1000, 3000, 0]), ...reales('PIO', 'RS Proveedores', 'COFARES', [500, 500, 500])];
+  test('H7-VENC-2: manda la factura, por concepto y decena (antes H7-REAL-5, el mayor); la media no suma en las decenas con factura; solo abono no sustituye', () => {
+    // ALLIANCE: 1.000 en la 1.ª decena, 3.000 en la 2.ª; COFARES 500 en todas.
+    const importes = [...reales('PIO', 'RS Pago mayorista', 'ALLIANCE', [1000, 3000, 0]), ...reales('PIO', 'RS Pago mayorista', 'COFARES', [500, 500, 500])];
     const vencimientos = [
-      venc({ vencimiento_id: 'v1', fecha_vencimiento: '2026-12-05', importe: 400 }), // 1.ª decena: 400 < 1.000 → media
-      venc({ vencimiento_id: 'v2', fecha_vencimiento: '2026-12-15', importe: 3500 }), // 2.ª decena: 3.500 > 3.000 → vencimientos
-      venc({ vencimiento_id: 'v3', fecha_vencimiento: '2026-12-25', importe: -50, sentido: 'ABONO' }), // 3.ª: media 0 → vencimientos
+      venc({ vencimiento_id: 'v1', fecha_vencimiento: '2026-12-05', importe: 400 }), // 1.ª decena: manda la factura (400)
+      venc({ vencimiento_id: 'v2', fecha_vencimiento: '2026-12-15', importe: 3500 }), // 2.ª decena: 3.500
+      venc({ vencimiento_id: 'v3', fecha_vencimiento: '2026-12-25', importe: -50, sentido: 'ABONO' }), // 3.ª: solo abono, no sustituye
     ];
     const r = calcularCashflow({ ...base, vencimientos, importes, saldos });
-    const a = linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas;
-    // H7-REAL-10: los vencimientos de cada decena son lo conocido del mes (400 + 3.500 − 50 = 3.850), frente a la media del
-    // mes (1.000 + 3.000 = 4.000): gana la media; todas las decenas con media tienen algo conocido, así que la diferencia
-    // (150) va a la de mayor media (11–20/12).
+    const a = linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas;
+    // Lo conocido del mes: 400 + 3.500 = 3.900 (el abono solo no cuenta) frente a la media del mes (1.000 + 3.000 = 4.000):
+    // ganaría la media, pero sus dos decenas tienen factura (la media no suma allí): solo las facturas.
     assert.deepEqual([a['2026-12-01'].fuente, a['2026-12-01'].importe, a['2026-12-01'].vencimientos?.neto, a['2026-12-01'].comparada], ['VENCIMIENTOS', -400, 400, null]);
     assert.deepEqual(a['2026-12-01'].media?.base.map((b) => b.clave), ['2026-09-01', '2026-10-01', '2026-11-01']);
-    assert.deepEqual([a['2026-12-11'].fuente, a['2026-12-11'].importe, a['2026-12-11'].suma_media, a['2026-12-11'].media?.media], ['VENCIMIENTOS', -3650, -150, -3000]);
-    assert.deepEqual([a['2026-12-21'].fuente, a['2026-12-21'].importe], ['VENCIMIENTOS', 50]);
-    assert.deepEqual([a['2026-12-11'].mes?.conocido, a['2026-12-11'].mes?.media, a['2026-12-11'].mes?.gana], [-3850, -4000, 'MEDIA']);
+    assert.deepEqual([a['2026-12-11'].fuente, a['2026-12-11'].importe, a['2026-12-11'].suma_media, a['2026-12-11'].media?.media], ['VENCIMIENTOS', -3500, null, -3000]);
+    assert.equal(a['2026-12-21'], undefined);
+    assert.deepEqual([r.fuera.venc_solo_abono.map((v) => v.vencimiento_id), r.facturas.decenas.solo_abono], [['v3'], 1]);
+    assert.deepEqual([a['2026-12-11'].mes?.conocido, a['2026-12-11'].mes?.media, a['2026-12-11'].mes?.gana], [-3900, -4000, 'CONOCIDO']);
     // Sin vencimientos (enero): la media del concepto en cada decena.
     assert.deepEqual([a['2027-01-01'].fuente, a['2027-01-01'].importe, a['2027-01-11'].importe], ['MEDIA', -1000, -3000]);
-    assert.deepEqual([r.vistas.PIO.decenas['2026-12-01'].salidas, r.vistas.PIO.decenas['2026-12-11'].salidas], [-900, -4150]);
+    assert.deepEqual([r.vistas.PIO.decenas['2026-12-01'].salidas, r.vistas.PIO.decenas['2026-12-11'].salidas], [-900, -4000]);
     // Vencimientos del mes mayores que la media del mes: solo los vencimientos.
-    const mayores = linea(calcularCashflow({ ...base, importes, saldos, vencimientos: [vencimientos[0], { ...vencimientos[1], importe: 5000 }] }), 'PIO', 'RS Proveedores', 'ALLIANCE').celdas;
+    const mayores = linea(calcularCashflow({ ...base, importes, saldos, vencimientos: [vencimientos[0], { ...vencimientos[1], importe: 5000 }] }), 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas;
     assert.deepEqual([mayores['2026-12-01'].importe, mayores['2026-12-11'].importe, mayores['2026-12-11'].mes?.gana, mayores['2026-12-21']], [-400, -5000, 'CONOCIDO', undefined]);
-    // En su decena, el Excel frente a los vencimientos (3.500): gana el mayor; a igualdad, los vencimientos.
-    const conExcel = (x: number) => linea(calcularCashflow({ ...base, vencimientos, importes: [...importes, fila('PIO', '2026-12-11', 'RS Proveedores', 'ALLIANCE', x)], saldos }), 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-12-11'];
+    // En su decena, el Excel frente a la factura (3.500): manda la factura siempre; aviso si difieren 0,10 € o más.
+    const conExcel = (x: number) => linea(calcularCashflow({ ...base, vencimientos, importes: [...importes, fila('PIO', '2026-12-11', 'RS Pago mayorista', 'ALLIANCE', x)], saldos }), 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-12-11'];
     const gx = conExcel(4000);
-    assert.deepEqual([gx.fuente, gx.importe, gx.comparada, gx.mes?.gana], ['EXCEL', -4000, { fuente: 'VENCIMIENTOS', importe: -3500 }, 'CONOCIDO']);
-    // (Con 3.500 o 2.000 lo conocido del mes, 3.850, sigue por debajo de la media del mes: la diferencia, 150, suma aquí.)
-    const sinMedia = (c: Celda) => Math.round(((c.importe as number) - (c.suma_media ?? 0)) * 100) / 100;
+    assert.deepEqual([gx.fuente, gx.importe, gx.comparada, gx.mes?.gana, gx.diferencia, gx.factura?.diferencia], ['VENCIMIENTOS', -3500, { fuente: 'EXCEL', importe: -4000 }, 'CONOCIDO', true, 500]);
     const gv = conExcel(3500);
-    assert.deepEqual([gv.fuente, sinMedia(gv), gv.suma_media, gv.comparada, gv.diferencia], ['VENCIMIENTOS', -3500, -150, { fuente: 'EXCEL', importe: -3500 }, false]);
+    assert.deepEqual([gv.fuente, gv.importe, gv.suma_media, gv.comparada, gv.diferencia], ['VENCIMIENTOS', -3500, null, { fuente: 'EXCEL', importe: -3500 }, false]);
     const em = conExcel(2000);
-    assert.deepEqual([em.fuente, sinMedia(em), em.comparada, em.diferencia], ['VENCIMIENTOS', -3500, { fuente: 'EXCEL', importe: -2000 }, true]);
+    assert.deepEqual([em.fuente, em.importe, em.comparada, em.diferencia, em.factura?.diferencia], ['VENCIMIENTOS', -3500, { fuente: 'EXCEL', importe: -2000 }, true, -1500]);
     // Vencimiento sin importe conocido: no se compara (los vencimientos, saldo incompleto) y ese mes no lleva media.
-    const n = linea(calcularCashflow({ ...base, vencimientos: [venc({ fecha_vencimiento: '2026-12-05', importe: null })], importes, saldos }), 'PIO', 'RS Proveedores', 'ALLIANCE').celdas;
+    const n = linea(calcularCashflow({ ...base, vencimientos: [venc({ fecha_vencimiento: '2026-12-05', importe: null })], importes, saldos }), 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas;
     assert.deepEqual([n['2026-12-01'].fuente, n['2026-12-01'].importe, n['2026-12-11'], n['2027-01-11'].importe], ['VENCIMIENTOS', null, undefined, -3000]);
   });
 
@@ -649,7 +661,7 @@ describe('H7-REAL-2: previsión por cuenta y categoría (vencimientos > apunte m
     const apuntes = [
       { cuenta: 'PIO', decena_inicio: '2026-12-01', categoria: 'RS Personal', concepto: 'Nóminas', importe: 1250 },
       { cuenta: 'PIO', decena_inicio: '2027-01-01', categoria: 'RS Personal', concepto: 'Finiquito', importe: 400 },
-      { cuenta: 'PIO', decena_inicio: '2026-12-01', categoria: 'RS Proveedores', concepto: 'ALLIANCE', importe: 999 },
+      { cuenta: 'PIO', decena_inicio: '2026-12-01', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 999 },
     ];
     const r = calcularCashflow({ ...base, vencimientos: [venc({ fecha_vencimiento: '2026-12-05', importe: 800 })], importes, saldos, apuntes_manuales: apuntes });
     const nom = linea(r, 'PIO', 'RS Personal', 'Nóminas').celdas['2026-12-01'];
@@ -658,13 +670,13 @@ describe('H7-REAL-2: previsión por cuenta y categoría (vencimientos > apunte m
     assert.deepEqual([media(r, 'PIO', 'RS Personal')['2027-01-01'].importe, media(r, 'PIO', 'RS Personal')['2027-01-01'].conceptos], [-1000, ['Nóminas']]);
     assert.equal(linea(r, 'PIO', 'RS Personal', 'Finiquito').celdas['2027-01-01'].importe, -400);
     assert.equal(media(r, 'PIO', 'RS Personal')['2027-02-01'].importe, -1000);
-    // H7-REAL-8: el apunte es la previsión base y se compara con los vencimientos: 999 > 800 → el apunte.
-    const al = linea(r, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-12-01'];
-    assert.deepEqual([al.fuente, al.importe, al.comparada], ['MANUAL', -999, { fuente: 'VENCIMIENTOS', importe: -800 }]);
+    // H7-VENC-2: con factura, manda la factura (800) aunque el apunte sea mayor (999): el apunte no suma y queda a la vista.
+    const al = linea(r, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-12-01'];
+    assert.deepEqual([al.fuente, al.importe, al.comparada, al.factura?.apunte_no_suma], ['VENCIMIENTOS', -800, { fuente: 'MANUAL', importe: -999 }, -999]);
     // Apunte menor que los vencimientos: los vencimientos.
     const menor = calcularCashflow({ ...base, vencimientos: [venc({ fecha_vencimiento: '2026-12-05', importe: 800 })], importes, saldos,
-      apuntes_manuales: [{ cuenta: 'PIO', decena_inicio: '2026-12-01', categoria: 'RS Proveedores', concepto: 'ALLIANCE', importe: 300 }] });
-    assert.deepEqual([linea(menor, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-12-01'].fuente, linea(menor, 'PIO', 'RS Proveedores', 'ALLIANCE').celdas['2026-12-01'].comparada],
+      apuntes_manuales: [{ cuenta: 'PIO', decena_inicio: '2026-12-01', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 300 }] });
+    assert.deepEqual([linea(menor, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-12-01'].fuente, linea(menor, 'PIO', 'RS Pago mayorista', 'ALLIANCE').celdas['2026-12-01'].comparada],
       ['VENCIMIENTOS', { fuente: 'MANUAL', importe: -300 }]);
   });
 
@@ -1072,7 +1084,7 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     // H7-REAL-12: el de reclasificaciones y conceptos siempre visibles (reclasificaciones_*, siempre_visibles_*), también.
     // H7-VENC-1: el de vencimientos futuros por destino y tipo (vencimientos_futuros*, vencimientos_excluidos_*,
     // vencimientos_sin_fecha), también (cashflow_venc1.test.ts).
-    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_sin_fecha)/;
+    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_servicio_|vencimientos_sin_fecha|facturas_|venc_enlace_|venc_regla_|paralelo_|venc_factura_|venc_antes_|venc_cambia_)/;
     assert.deepEqual(Object.fromEntries(Object.entries(diag).filter(([k]) => !nuevas.test(k))), {
       vigente: true, dias_desde_vigente: 6, ultima_error: true,
       importes_pio: 4, saldos_pio: 2, importes_rita: 1, saldos_rita: 2, importes_sl: 1, saldos_sl: 0, importes_otras: 0, saldos_otras: 0,
@@ -1086,6 +1098,9 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
       // con una sola decena real todos los conceptos son esporádicos (el año anterior, que no hay): solo lo anotado.
       // H7-REAL-11: sobre los 12 meses previstos completos.
       vencimientos_leidos: 0,
+      // H7-VENC-3 (corrección 2): sin vencimientos, ni decenas parciales ni cerradas, ni plazo de ningún proveedor.
+      venc_decenas_parciales: 0, venc_decenas_cerradas: 0, venc_parcial_gana_estimacion: 0, venc_parcial_gana_factura: 0,
+      plazo_disponible_alliance: false, plazo_disponible_cofares: false, plazo_disponible_fedefarma: false,
       indicador_antes_real_disponible: false, indicador_antes_prevista_disponible: true, indicador_antes_prevista_eur_mes: 31, indicador_antes_prevista_negativa: false,
       indicador_despues_real_disponible: false, indicador_despues_prevista_disponible: true, indicador_despues_prevista_eur_mes: 31, indicador_despues_prevista_negativa: false,
     });
@@ -1098,21 +1113,39 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     assert.deepEqual([diag.prev_pio_disponible, diag.equivalencias_filas_pio, diag.kenvue_venc_con_comercial, diag.kenvue_venc_sin_comercial], [true, 0, 0, 0]);
   });
 
-  test('H7-REAL-5 check:real: decenas en que gana la media frente a los vencimientos, por concepto (nombre comercial), e indicador antes/después', async () => {
+  test('H7-VENC-2 check:real: regla nueva (manda la factura) frente a la anterior (gana el mayor), por mayorista, avisos, enlace y contador en paralelo; indicador antes/después', async () => {
     const dto = await datosFixtures();
     const d = { importaciones: dto.importaciones, cuentas: dto.cuentas, importes: dto.importes, saldos: dto.saldos, otras_cuentas: dto.otras_cuentas };
     const diag = validarDiagnostico(diagnosticoCashflow(d, dto.hoy, dto.vencimientos));
     assert.equal(diag.vencimientos_leidos, dto.vencimientos.length);
-    // H7-REAL-10: ALLIANCE 11–20/11: en su decena, el Excel (520) frente a sus vencimientos (472,22): el Excel.
-    assert.deepEqual([diag.venc_gana_media_alliance_pio, diag.venc_gana_excel_alliance_pio, diag.venc_gana_manual_alliance_pio, diag.venc_ganan_vencimientos_alliance_pio], [0, 1, 0, 0]);
-    // Excel frente a media por mayorista y cuenta, por mes: ALLIANCE PIO (noviembre: la media), HEFAME RITA (diciembre: el Excel).
-    assert.deepEqual([diag.media_gana_excel_alliance_pio, diag.excel_gana_media_alliance_pio, diag.excel_gana_media_hefame_rita, diag.media_gana_excel_hefame_rita], [1, 0, 1, 0]);
+    assert.ok(!Object.keys(diag).some((k) => /^venc_gana|^venc_ganan/.test(k)));
+    // ALLIANCE: factura en 11–20/11/2026 (472,22, cerrada; antes ganaba el Excel de 520) y, parciales, 1–10/06, 11–20/06
+    // (ALLIANCE_PARCIAL) y 1–10/07/2027.
+    assert.deepEqual([diag.venc_factura_alliance_pio, diag.venc_antes_gana_base_alliance_pio], [4, 1]);
+    // H7-VENC-3 (corrección 2): solo la decena cerrada (11–20/11/2026) lleva aviso; las parciales, ninguno (ni Excel absorbido).
+    assert.deepEqual([diag.facturas_avisos_importe, diag.facturas_avisos_fecha, diag.facturas_decenas_provisional, diag.facturas_decenas_absorbida, diag.facturas_decenas_solo_abono],
+      [1, 0, 1, 0, 1]);
+    assert.deepEqual([diag.venc_decenas_parciales, diag.venc_decenas_cerradas, diag.venc_parcial_gana_estimacion, diag.venc_parcial_gana_factura], [6, 1, 2, 4]);
+    assert.deepEqual([diag.plazo_mediana_alliance, diag.facturas_base_alliance, diag.plazo_mediana_cofares, diag.facturas_base_cofares, diag.plazo_mediana_fedefarma, diag.facturas_base_fedefarma,
+      diag.plazo_disponible_alliance], [30, 7, 45, 1, 60, 3, true]);
+    assert.deepEqual([diag.conceptos_cif_aplicados, diag.conceptos_cif_sin_coincidencia, diag.conceptos_cif_ambiguos, diag.venc_enlace_por_cif, diag.venc_enlace_ambiguos], [3, 0, 0, 0, 0]);
+    // H7-VENC-3: lista blanca (FEDERACIÓ incluida) frente al resto, y servicio de Fedefarma (85,40 en 21–30/09/2027).
+    assert.deepEqual([diag.venc_regla_manda_factura, diag.venc_regla_gana_mayor, diag.vencimientos_servicio_fedefarma, diag.vencimientos_servicio_fedefarma_eur], [7, 1, 1, 85]);
+    // H7-VENC-3 (corrección): candidatos de PIO (solo nombres, como clave de diagnóstico) y ninguna vuelta a la regla anterior.
+    assert.deepEqual(diag.conceptos_cif_candidatos,
+      ['rs_pago_mayorista__alliance', 'rs_pago_mayorista__cofares', 'rs_pago_mayorista__federacio', 'rs_proveedores__alliance_prestamo']);
+    assert.equal(diag.conceptos_cif_vuelta_regla_anterior, 0);
+    assert.deepEqual([diag.paralelo_alliance_seguidas, diag.paralelo_alliance_umbral, diag.paralelo_cofares_umbral], [4, 3, 3]);
+    // Excel frente a media por mayorista y cuenta, por mes: ALLIANCE PIO (noviembre, y H7-VENC-2 junio y julio de 2027: la
+    // media), HEFAME RITA (diciembre: el Excel).
+    assert.deepEqual([diag.media_gana_excel_alliance_pio, diag.excel_gana_media_alliance_pio, diag.excel_gana_media_hefame_rita, diag.media_gana_excel_hefame_rita], [3, 0, 1, 0]);
     assert.ok(!('excel_gana_media_kenvue_pio' in diag)); // KENVUE no es mayorista
-    // H7-REAL-10: con la comparación por mes, los vencimientos como total o como mínimo dan el mismo mes (la media del mes
-    // de ALLIANCE es mayor que los dos): el indicador previsto no cambia.
+    // Con la comparación por mes, la media del mes de ALLIANCE es mayor que las dos reglas: el total de cada mes no cambia;
+    // solo el saldo de 11–20/11/2026 (inicio del tramo previsto: 47,78 € más). H7-VENC-3 (corrección 2): FEDERACIÓ de 2027
+    // en decenas parciales (el mayor, como la regla anterior): el indicador previsto ya no cambia (antes, ≈ 138 €/mes más).
     const antes = (diag.indicador_antes_prevista_negativa ? -1 : 1) * (diag.indicador_antes_prevista_eur_mes as number);
     const despues = (diag.indicador_despues_prevista_negativa ? -1 : 1) * (diag.indicador_despues_prevista_eur_mes as number);
-    assert.equal(antes, despues);
+    assert.ok(Math.abs(despues - antes) <= 5, `${antes} ${despues}`);
     assert.equal(diag.indicador_antes_real_eur_mes, diag.indicador_despues_real_eur_mes);
     assert.ok(Object.values(diag).every((v) => typeof v === 'boolean' || (Number.isSafeInteger(v) && (v as number) >= 0) || Array.isArray(v)));
   });

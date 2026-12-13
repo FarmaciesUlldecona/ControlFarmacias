@@ -15,7 +15,7 @@
  */
 import { CATEGORIAS_TIPO_DOCUMENTAL, categoriaTipoDocumental, type Fila, type ValorDiagnostico } from '../contrato.ts';
 import {
-  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, fechaMadrid, finDecena,
+  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, ESTADO_NO_REQUIERE_CONCILIACION, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, fechaMadrid, finDecena,
   moverDecena, variacionMensual, variacionOperativa,
   type Celda, type CuentaCashflow, type ResultadoCashflow, type VencimientoCashflow,
   type CuentaCashflowFila, type DatosCashflow, type ImportacionCashflow, type ImporteCashflow, type OtraCuentaCashflow, type SaldoCashflow,
@@ -277,6 +277,8 @@ export function claveCategoria(categoria: string): string {
   return (s === '' ? 'sin_nombre' : s).slice(0, 60);
 }
 const normalDiag = (s: string | null) => (s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ').trim();
+/** H7-VENC-3: textos que delatan un candidato a fila de CONCEPTOS_CON_CIF (conceptos_cif_candidatos). */
+const CANDIDATOS_CIF = ['ALLIANCE', 'COFARES', 'FEDE', 'FEDERACI'] as const;
 /** Categoría canónica del efectivo y textos que lo delatan en otra categoría o en el concepto (COBRO EFECTIU…). */
 const CATEGORIA_EFECTIVO = 'RE COBRO EFECTIVO';
 const PARECE_EFECTIVO = /EFECTIU|EFECTIVO|METAL·?LIC|METALICO/;
@@ -303,6 +305,12 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
   for (const c of [...CUENTAS_DIAGNOSTICO.map((x) => x.toLowerCase()), 'otras']) { out[`importes_${c}`] = 0; out[`saldos_${c}`] = 0; }
   const sumar = (k: string, n: number) => { out[k] = (out[k] as number) + n; };
   for (const f of d.importes) sumar(`importes_${cuenta(f.cuenta)}`, 1);
+  // H7-VENC-3 (corrección): candidatos a las filas de CONCEPTOS_CON_CIF en el Excel de PIO: «categoría__concepto» (clave
+  // de diagnóstico: minúsculas, sin acentos, «_» por espacios y signos; solo nombres, nunca importes) de los conceptos que
+  // contienen ALLIANCE, COFARES, FEDE o FEDERACI.
+  out.conceptos_cif_candidatos = [...new Set(d.importes
+    .filter((f) => f.cuenta === CUENTA_VENCIMIENTOS && f.concepto !== null && CANDIDATOS_CIF.some((t) => normalDiag(f.concepto).includes(t)))
+    .map((f) => `${claveCategoria(f.categoria)}__${claveCategoria(f.concepto as string)}`.slice(0, 63)))].sort();
   for (const s of d.saldos) sumar(`saldos_${cuenta(s.cuenta)}`, 1);
   for (const o of d.otras_cuentas) { sumar(`importes_${cuenta(o.cuenta)}`, o.importes); sumar(`saldos_${cuenta(o.cuenta)}`, o.saldos); }
   let dif = 0;
@@ -336,25 +344,12 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
   }
   for (const [clave, n] of [...porCategoria].sort(([a], [b]) => a.localeCompare(b))) out[clave] = n;
 
-  // H7-REAL-5: vencimientos como mínimo. Por cuenta y concepto con vencimientos (su nombre comercial de
-  // CORRESPONDENCIAS_PROVEEDOR, nunca el texto del Excel): decenas futuras en que ganó la media y en que ganaron los
-  // vencimientos. Indicador consolidado (variación media mensual, real 12 meses y prevista 12 meses) antes y después del
-  // cambio, en euros enteros sin signo + sí/no «negativa» (la barrera de check:real solo admite enteros ≥ 0).
+  // H7-VENC-2 (decisión de Pío, 11/12/2026): manda la factura (antes, H7-REAL-5: gana el mayor). Indicador consolidado
+  // (variación media mensual, real 12 meses y prevista 12 meses) con la regla anterior («antes») y la nueva
+  // («despues»), en euros enteros sin signo + sí/no «negativa» (la barrera de check:real solo admite enteros ≥ 0).
   out.vencimientos_leidos = vencimientos.length;
-  const gana = new Map<string, number>();
-  for (const c of CUENTAS_CASHFLOW) {
-    for (const l of r.vistas[c]?.lineas ?? []) {
-      for (const x of Object.values(l.celdas)) {
-        if (x.real || x.vencimientos === null) continue;
-        const k = `${claveCategoria(x.vencimientos.comercial)}_${c.toLowerCase()}`;
-        // H7-REAL-8: la previsión base que gana puede ser la media, el Excel o el apunte manual.
-        for (const q of ['gana_media', 'gana_excel', 'gana_manual', 'ganan_vencimientos']) if (!gana.has(`venc_${q}_${k}`)) gana.set(`venc_${q}_${k}`, 0);
-        const q = `venc_${x.fuente === 'VENCIMIENTOS' ? 'ganan_vencimientos' : `gana_${x.fuente.toLowerCase()}`}_${k}`;
-        gana.set(q, (gana.get(q) as number) + 1);
-      }
-    }
-  }
-  for (const [k, n] of [...gana].sort(([a], [b]) => a.localeCompare(b))) out[k] = n;
+  const antes = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos], regla_vencimientos: 'MAYOR' });
+  Object.assign(out, diagnosticoFacturas(r, antes));
   // H7-REAL-9: Excel frente a media del concepto (gana el mayor en valor absoluto), por cuenta y mayorista (su nombre
   // comercial de CORRESPONDENCIAS_PROVEEDOR, nunca el texto del Excel): decenas futuras en que ganó cada uno.
   const frente = new Map<string, number>();
@@ -375,7 +370,6 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
     }
   }
   for (const [k, n] of [...frente].sort(([a], [b]) => a.localeCompare(b))) out[k] = n;
-  const antes = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos], config: { ...CONFIG_CASHFLOW, vencimientos_como_minimo: false } });
   for (const [cuando, x] of [['antes', antes], ['despues', r]] as const) {
     const v = variacionMensual(x.vistas.CONSOLIDADO, x.decenas);
     for (const [tramo, t] of [['real', v.real], ['prevista', v.prevista]] as const) {
@@ -410,6 +404,106 @@ function fuenteDiagnostico(c: Celda): string {
   if (c.fuente === 'MEDIA') return c.media?.regla === 'ANIO_ANTERIOR' ? 'anio_anterior' : 'media';
   return c.fuente.toLowerCase();
 }
+/**
+ * H7-VENC-2: diagnóstico de «manda la factura» (recuentos y euros enteros; nunca un proveedor fuera de MAYORISTAS, una
+ * factura ni un concepto):
+ *   facturas_avisos_importe | _fecha | _negativo (bloque «Facturas que no coinciden con el Excel» y negativos fuera);
+ *   facturas_decenas_factura | _provisional | _absorbida | _apunte_no_suma | _solo_abono;
+ *   venc_regla_manda_factura (lista blanca CONCEPTOS_CON_CIF, FEDERACIÓ incluida) | venc_regla_gana_mayor (el resto);
+ *   H7-VENC-3 (corrección 2): venc_decenas_parciales | venc_decenas_cerradas | venc_parcial_gana_estimacion |
+ *     venc_parcial_gana_factura; plazo_mediana_<proveedor> (días) | plazo_disponible_<proveedor> | facturas_base_<proveedor>;
+ *   vencimientos_servicio_fedefarma | _eur (H7-VENC-3: facturas NO_REQUIERE_CONCILIACION de Fedefarma que suman en
+ *     FEDERACIÓ, decenas futuras; neto en euros enteros);
+ *   venc_enlace_por_cif | _por_nombre | _sin_concepto | _ambiguos (vencimientos futuros) y conceptos_cif_aplicados |
+ *     _sin_coincidencia | _ambiguos (CONCEPTOS_CON_CIF: ALLIANCE, COFARES o FEDERACIÓ sin fila en su categoría del
+ *     Excel = sin_coincidencia) | _vuelta_regla_anterior (vencimientos de esas filas que entran por el enlace de d7b4611,
+ *     con «gana el mayor»; nunca a «sin concepto»); conceptos_cif_candidatos (en diagnosticoCashflow);
+ *   paralelo_<mayorista>_seguidas | _umbral | _ok | _con_aviso | _solo_factura | _solo_excel (contador en paralelo);
+ *   regla nueva frente a la anterior (H7-REAL-5, gana el mayor), por mayorista y cuenta, decenas futuras:
+ *     venc_factura_<k> (con factura), venc_antes_gana_base_<k> (antes ganaba el apunte o el Excel), venc_cambia_<k>
+ *     (otra cifra en el saldo) y venc_cambia_<k>_eur + _negativa (Σ nueva − anterior de esas decenas).
+ */
+export function diagnosticoFacturas(r: ResultadoCashflow, antes: ResultadoCashflow): Record<string, ValorDiagnostico> {
+  const out: Record<string, ValorDiagnostico> = {};
+  const f = r.facturas;
+  for (const t of ['IMPORTE', 'FECHA', 'NEGATIVO'] as const) out[`facturas_avisos_${t.toLowerCase()}`] = f.avisos.filter((a) => a.tipo === t).length;
+  for (const [k, n] of Object.entries(f.decenas)) out[`facturas_decenas_${k}`] = n;
+  // Lista blanca (CITA_MANDA_FACTURA): decenas con «manda la factura» frente a «gana el mayor» (el resto).
+  out.venc_regla_manda_factura = f.regla.manda_factura;
+  out.venc_regla_gana_mayor = f.regla.gana_mayor;
+  // H7-VENC-3 (corrección 2): decenas parciales y cerradas de la lista blanca (las dos suman venc_regla_manda_factura) y,
+  // en las parciales, si ganó la estimación (Excel o media) o lo facturado; plazo de pago (mediana, días) y facturas de
+  // la base por proveedor (plazo_disponible_<p> = false si no hay ninguna factura con las dos fechas).
+  out.venc_decenas_parciales = f.parcial.decenas_parciales;
+  out.venc_decenas_cerradas = f.parcial.decenas_cerradas;
+  out.venc_parcial_gana_estimacion = f.parcial.gana_estimacion;
+  out.venc_parcial_gana_factura = f.parcial.gana_factura;
+  for (const p of f.plazos) {
+    const k = claveCategoria(p.comercial);
+    out[`facturas_base_${k}`] = p.facturas_base;
+    out[`plazo_disponible_${k}`] = p.plazo !== null;
+    if (p.plazo !== null) out[`plazo_mediana_${k}`] = p.plazo;
+  }
+  // H7-VENC-3 (CITA_SERVICIO_FEDEFARMA): facturas de servicio de Fedefarma (NO_REQUIERE_CONCILIACION) que cuentan en
+  // FEDERACIÓ, decenas futuras en que suman los vencimientos: cuántas y su neto en euros enteros.
+  let servicioN = 0;
+  let servicioC = 0;
+  for (const l of r.vistas[CUENTA_VENCIMIENTOS]?.lineas ?? []) {
+    if (comercialDeConcepto(l.concepto) !== 'FEDEFARMA') continue;
+    for (const x of Object.values(l.celdas)) {
+      if (x.real || !x.en_saldo || x.fuente !== 'VENCIMIENTOS' || x.vencimientos === null || x.vencimientos === undefined) continue;
+      for (const v of x.vencimientos.incluidos) {
+        if (v.estado_conciliacion_cf !== ESTADO_NO_REQUIERE_CONCILIACION) continue;
+        servicioN += 1;
+        if (v.importe !== null) servicioC += v.sentido === 'ABONO' ? -Math.abs(Math.round(v.importe * 100)) : Math.round(v.importe * 100);
+      }
+    }
+  }
+  out.vencimientos_servicio_fedefarma = servicioN;
+  out.vencimientos_servicio_fedefarma_eur = Math.round(servicioC / 100);
+  for (const [k, n] of Object.entries(f.enlace)) out[`venc_enlace_${k}`] = n;
+  for (const [k, n] of Object.entries(f.conceptos_cif)) out[`conceptos_cif_${k}`] = n;
+  for (const p of f.paralelo) {
+    if (!MAYORISTAS.includes(p.comercial)) continue;
+    const k = `paralelo_${claveCategoria(p.comercial)}`;
+    out[`${k}_seguidas`] = p.seguidas;
+    out[`${k}_umbral`] = p.umbral;
+    out[`${k}_ok`] = p.ok;
+    out[`${k}_con_aviso`] = p.con_aviso;
+    out[`${k}_solo_factura`] = p.solo_factura;
+    out[`${k}_solo_excel`] = p.solo_excel;
+  }
+  const c = CUENTA_VENCIMIENTOS;
+  const enSaldo = (x: Celda | undefined) => (x === undefined || !x.en_saldo || x.importe === null ? 0 : Math.round(x.importe * 100));
+  const claves: string[] = [];
+  for (const l of r.vistas[c]?.lineas ?? []) {
+    const comercial = comercialDeConcepto(l.concepto);
+    if (comercial === null || !MAYORISTAS.includes(comercial)) continue;
+    const k = `${claveCategoria(comercial)}_${c.toLowerCase()}`;
+    if (claves.includes(k)) continue; // una línea por mayorista (la primera)
+    claves.push(k);
+    const la = antes.vistas[c]?.lineas.find((x) => x.clave === l.clave);
+    let factura = 0;
+    let ganaBase = 0;
+    let cambia = 0;
+    let dif = 0;
+    for (const d of r.decenas) {
+      const x = l.celdas[d];
+      const y = la?.celdas[d];
+      if (x?.real || y?.real) continue;
+      if (x?.factura?.motivo === 'FACTURA' || x?.factura?.motivo === 'PARCIAL') factura += 1;
+      if (y !== undefined && y.vencimientos !== null && y.fuente !== 'VENCIMIENTOS') ganaBase += 1;
+      const delta = enSaldo(x) - enSaldo(y);
+      if (delta !== 0) { cambia += 1; dif += delta; }
+    }
+    out[`venc_factura_${k}`] = factura;
+    out[`venc_antes_gana_base_${k}`] = ganaBase;
+    out[`venc_cambia_${k}`] = cambia;
+    eurEntero(out, `venc_cambia_${k}`, dif);
+  }
+  return out;
+}
+
 /** H7-REAL-10: cifras mayores por mes previsto en el diagnóstico. */
 export const TOP_MES_PREVISTO = 5;
 
@@ -511,7 +605,7 @@ function eurEntero(out: Record<string, ValorDiagnostico>, k: string, centimos: n
 
 /** H7-VENC-1: destino de un vencimiento futuro en Cashflow (exhaustivos y excluyentes; no_localizados = control, 0). */
 export const DESTINOS_VENCIMIENTO_FUTURO = ['incluidos', 'excluidos_por_tipo', 'excluidos_cargo_negativo', 'excluidos_ya_en_banco',
-  'excluidos_sin_concepto', 'no_localizados'] as const;
+  'excluidos_sin_concepto', 'excluidos_solo_abono', 'excluidos_concepto_ambiguo', 'no_localizados'] as const;
 export type DestinoVencimientoFuturo = (typeof DESTINOS_VENCIMIENTO_FUTURO)[number];
 /** Etiqueta del tipo para el diagnóstico: la de categoriaTipoDocumental; «no_leido» si la lectura no trajo el campo. */
 const etiquetaTipo = (t: string | null | undefined): string => (t === undefined ? 'no_leido' : categoriaTipoDocumental(t));
@@ -527,6 +621,7 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  *   vencimientos_excluidos_por_tipo: sentido NO_DOCUMENTADO (no suman); _col_<tipo> y _ext_<tipo> (datos_extraidos);
  *     _eur + _negativa (suma literal de los importes conocidos);
  *   vencimientos_futuros_excluidos_cargo_negativo | _ya_en_banco | _sin_concepto (sin nombre comercial con concepto) |
+ *     H7-VENC-2: _solo_abono (decena con solo abonos: no sustituye) | _concepto_ambiguo (enlace con varias líneas) |
  *     _no_localizados (control: debería ser 0);
  *   por mayorista (MAYORISTAS, por su nombre comercial): vencimientos_futuros_<mayorista>_incluidos (+ _eur, _negativa),
  *     _excluidos_por_tipo y _excluidos_otros.
@@ -546,6 +641,8 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
   // (con importe) > cargo negativo > incluido. Un incluido de sentido no documentado (importe null) tampoco suma: por tipo.
   const destino = new Map<string, DestinoVencimientoFuturo>();
   const marcar = (vs: readonly VencimientoCashflow[], d: DestinoVencimientoFuturo) => { for (const v of vs) if (!destino.has(v.vencimiento_id)) destino.set(v.vencimiento_id, d); };
+  // H7-VENC-2: decena con solo abonos (no sustituye; su desglose va en la celda, pero no suman).
+  marcar(r.fuera.venc_solo_abono, 'excluidos_solo_abono');
   for (const l of r.vistas[CUENTA_VENCIMIENTOS]?.lineas ?? []) {
     for (const c of Object.values(l.celdas)) {
       if (c.real || c.vencimientos === null) continue;
@@ -563,7 +660,8 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
       : v.cargo_negativo ? 'excluidos_cargo_negativo' : 'no_localizados');
   }
   marcar(r.fuera.venc_sin_concepto, 'excluidos_sin_concepto');
-  const de = (d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
+  marcar(r.fuera.venc_ambiguos, 'excluidos_concepto_ambiguo');
+  const de =(d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
 
   const cent = (v: VencimientoCashflow) => Math.round((v.importe as number) * 100);
   const neto = (vs: readonly VencimientoCashflow[]) => vs.reduce((a, v) => a + (v.importe === null ? 0 : v.sentido === 'ABONO' ? -Math.abs(cent(v)) : v.sentido === 'CARGO' ? cent(v) : 0), 0);

@@ -231,25 +231,25 @@ test.describe('PC 1440', () => {
     await expect(celda(page, 'RS Gastos generales|Desinfección (e2e)|2027-02-01')).toContainText('−230');
   });
 
-  test('vencimiento mayor que el apunte (ganan los vencimientos) y sustitución confirmada por la factura (±5 %, misma decena)', async ({ page }) => {
+  test('apunte y factura en la misma decena (manda la factura, el apunte no suma) y sustitución confirmada por la factura (±5 %, misma decena)', async ({ page }) => {
     await abrirCashflow(page);
-    const f = await anadir(page, { cuenta: 'PIO', categoria: 'RS Proveedores', concepto: 'ALLIANCE' });
+    const f = await anadir(page, { cuenta: 'PIO', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE' });
     await f.locator('[data-ap-campo="importe"]').fill('460');
     await f.locator('[data-ap-campo="fecha"]').fill('2026-11-15');
     await f.locator('[data-ap-campo="nota"]').fill('Pedido Alliance (e2e)');
     await f.locator('[data-ap-guardar]').click();
     await expect(page.locator('[data-ap-aviso-ok]')).toHaveText('Apunte manual guardado.');
-    // El apunte (460) manda sobre el Excel (520) y sobre la media del mes; los vencimientos (472,22) son mayores: cuentan ellos.
+    // H7-VENC-2: con factura en la decena (472,22) manda la factura; el apunte (460) no suma.
     await page.locator('[data-cf-cuenta="PIO"]').click();
-    await desplegar(page, 'RS Proveedores');
-    const c = celda(page, 'RS Proveedores|ALLIANCE|2026-11-11');
+    await desplegar(page, 'RS Pago mayorista');
+    const c = celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-11');
     await expect(c).toHaveAttribute('data-cf-fuente', 'vencimientos');
     await expect(c).toContainText('−472');
-    await expect(c.locator('[data-cf-marca-apunte]')).toHaveAttribute('title', 'Apunte manual: Pedido Alliance (e2e) · Marc · 15/11/2026\n(ganan los vencimientos, mayores que el apunte)');
-    await pulsarCelda(page, 'RS Proveedores|ALLIANCE|2026-11-11');
+    await expect(c.locator('[data-cf-marca-apunte]')).toHaveAttribute('title', 'Apunte manual: Pedido Alliance (e2e) · Marc · 15/11/2026\n(no suma: manda la factura)');
+    await pulsarCelda(page, 'RS Pago mayorista|ALLIANCE|2026-11-11');
     const d = page.locator('[data-cf-desglose]');
-    await expect(d.locator('[data-cf-venc-ganan="manual"]')).toHaveText('Ganan los vencimientos: apunte manual 460,00 € (inferior a los vencimientos).');
-    await expect(d.locator('[data-cf-apunte-manda="no"]')).toBeVisible();
+    await expect(d.locator('[data-cf-apunte-manda="no"]')).toHaveText('Hay un apunte manual en esta decena, pero manda la factura: el apunte no suma.');
+    await expect(d.locator('[data-cf-factura-manda]')).toHaveText('Cuenta la factura: 472,22 €. Excel de esta decena: 520,00 € (no suma).');
     await expect(d.locator('[data-ap-sugerencia]')).toContainText('Sustituir apunte por factura AL-26-100577');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_venc_mayor_que_apunte.png') });
@@ -266,8 +266,8 @@ test.describe('PC 1440', () => {
     await expect(seccion(page).locator('[data-ap-sugerencia]')).toHaveCount(0);
     await expect(seccion(page).locator('[data-ap-suelto]', { hasText: 'Pedido Alliance (e2e)' })).toHaveCount(0);
     await expect(seccion(page).locator('[data-ap-anulados]')).toContainText('sustituido por una factura');
-    // La celda vuelve a su previsión (H7-REAL-10: Excel 520 > vencimientos; la media del mes, en 21–30/11), sin apunte.
-    await expect(c).toHaveAttribute('data-cf-fuente', 'excel');
+    // La celda sigue con la factura (H7-VENC-2), ya sin apunte.
+    await expect(c).toHaveAttribute('data-cf-fuente', 'vencimientos');
     await expect(c.locator('[data-cf-marca-apunte]')).toHaveCount(0);
   });
 

@@ -11,11 +11,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { Importe } from '../server/contrato.ts';
 import { DICCIONARIO_ESTADOS } from '../server/pagos/pagos.ts';
 import {
-  CUENTAS_CASHFLOW, TEXTO_FUENTE, TEXTO_POSIBLE_DUPLICADO, TEXTO_SIN_DATOS, TOLERANCIA_CUADRE_POR_IMPORTE, VISTAS_CUENTA,
+  CUENTAS_CASHFLOW, ESTADO_REVISION_PROVISIONAL, TEXTO_FUENTE, TEXTO_POSIBLE_DUPLICADO, TEXTO_SIN_DATOS, TOLERANCIA_CUADRE_POR_IMPORTE, VISTAS_CUENTA,
   avisosColumna, calcularCashflow, celdaColumna, columnasVista, finDecena, porCategoria, resumenColumna, saldoColumna, tipoColumna, totalCategoria,
   traspasosNoCompensados, variacionMensual, variacionOperativa, type TramoOperativo, type TramoVariacion,
-  type AvisoCashflow, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
-  type Linea, type ResultadoCashflow, type ResultadoVista, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
+  type AvisoCashflow, type AvisoFactura, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
+  type Linea, type ResultadoCashflow, type ResultadoVista, type ResumenFacturas, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
 } from '../server/cashflow/cashflow.ts';
 import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
 import { useApiRecargable } from './api.ts';
@@ -46,12 +46,67 @@ const textoColumna = (c: Columna) => (c.escala === 'decenas' ? textoDecena(c.cla
 const textoColumnaLargo = (c: Columna) => (c.escala === 'decenas' ? textoDecenaLargo(c.clave) : textoMes(c.clave));
 const NOMBRE_VISTA: Record<VistaCuenta, string> = { PIO: 'PIO', RITA: 'RITA', CONSOLIDADO: 'Consolidado' };
 const TEXTO_TIPO: Record<TipoColumna, string> = { real: 'Real', previsto: 'Previsto', mixto: 'Real + previsto' };
-/** H7-REAL-8: textos de la comparación vencimientos ↔ previsión base (apunte, Excel o media). */
+/** H7-VENC-2: previsión base que no sustituye un abono solo (sigue contando ella). */
+const absoluto = (v: Importe): Importe => (v === null ? null : Math.abs(v));
+// Conceptos fuera de la lista blanca de «manda la factura» (CITA_MANDA_FACTURA): regla anterior, gana el mayor.
 const TEXTO_FRENTE: Partial<Record<string, string>> = { EXCEL: 'a Excel', MEDIA: 'a la media', MANUAL: 'al apunte manual' };
 const TEXTO_CUENTA: Partial<Record<string, string>> = { EXCEL: 'lo anotado en el Excel', MEDIA: 'la media del concepto', MANUAL: 'el apunte manual' };
 const TEXTO_OTRA: Record<'MANUAL' | 'EXCEL' | 'MEDIA', string> = { EXCEL: 'Excel', MEDIA: 'media del concepto', MANUAL: 'apunte manual' };
-/** Vencimientos de la celda con el signo de la línea (la cifra si ganaron; si no, «la otra» de la comparación). */
+/** Gana el mayor: vencimientos con el signo de la línea (la cifra si ganaron; si no, «la otra» de la comparación). */
 const vencConSigno = (c: Celda): Importe => (c.fuente === 'VENCIMIENTOS' ? c.importe : c.comparada?.fuente === 'VENCIMIENTOS' ? c.comparada.importe : null);
+/**
+ * Importe provisional (factura en revisión de Pío) en una celda donde cuenta la factura: lista blanca (manda) o, fuera
+ * de ella, si ganan los vencimientos.
+ */
+function esProvisional(p: Celda): boolean {
+  if (p.factura?.motivo === 'FACTURA' || p.factura?.motivo === 'PARCIAL') return p.factura.provisional;
+  return p.factura === null && p.fuente === 'VENCIMIENTOS' && (p.vencimientos?.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL) ?? false);
+}
+/** Gana el mayor (fuera de la lista blanca): Excel y vencimientos distintos en la decena. null = nada que avisar. */
+function textoMayor(x: Celda): string | null {
+  if (x.factura !== null || x.vencimientos === null || !x.diferencia) return null;
+  const v = vencConSigno(x);
+  const dif = v === null || x.excel === null ? null : Math.round(Math.abs(Math.abs(v) - Math.abs(x.excel)) * 100) / 100;
+  return `Excel ${eurosExactos(absoluto(x.excel))} · facturas recibidas (vencimientos) ${eurosExactos(absoluto(v))} · diferencia ${eurosExactos(dif)} · se cuenta la mayor`;
+}
+/**
+ * H7-VENC-2: texto de la factura de una celda que no coincide con el Excel (importe o fecha) o del Excel que absorbe la
+ * factura de la decena contigua. null = nada que avisar.
+ */
+export function textoFactura(x: Celda): string | null {
+  const f = x.factura;
+  if (f === null) return textoMayor(x);
+  if (f.motivo === 'ABSORBIDA' && f.absorbida_por !== null) {
+    return `Este Excel es la factura de ${textoDecenaLargo(f.absorbida_por)}${f.fecha ? ` (vencimiento ${fechaCorta(f.fecha)})` : ''}: no suma.`;
+  }
+  if (f.motivo !== 'FACTURA') return null;
+  const t: string[] = [];
+  if (f.aviso_importe) t.push(`Factura ≠ Excel: factura ${eurosExactos(absoluto(x.importe))}, Excel ${eurosExactos(absoluto(f.excel))} (diferencia ${eurosExactos(absoluto(f.diferencia))}). Cuenta la factura.`);
+  if (f.aviso_fecha && f.excel_decena !== null && f.fecha !== null) {
+    t.push(`Factura con vencimiento ${fechaCorta(f.fecha)}; el Excel la anota en ${textoDecenaLargo(f.excel_decena)}. Cuenta la factura en ${textoDecena(x.decena)}; ese Excel no suma.`);
+  }
+  return t.length > 0 ? t.join('\n') : null;
+}
+/**
+ * H7-VENC-3 (corrección 2): popup de la marca «p» (decena parcial): «Facturado hasta hoy: X (N facturas). Esperado
+ * (Excel|media): Y. Falta por facturar aprox.: Y−X.» null = la celda no es parcial.
+ */
+export function textoParcial(x: Celda): string | null {
+  const p = x.factura?.motivo === 'PARCIAL' ? x.factura.parcial : undefined;
+  if (p === undefined) return null;
+  const esperado = p.esperado_fuente === 'EXCEL' ? 'Excel' : p.esperado_fuente === 'MEDIA' ? 'media' : 'sin estimación';
+  return `Facturado hasta hoy: ${eurosExactos(absoluto(p.facturado))} (${plural(p.facturas, 'factura', 'facturas')}). `
+    + `Esperado (${esperado}): ${eurosExactos(absoluto(p.esperado))}. Falta por facturar aprox.: ${eurosExactos(absoluto(p.pendiente))}.`;
+}
+/** H7-VENC-3 (corrección 2): leyenda de la marca «p». */
+export const TEXTO_PARCIAL = 'parcial: faltan facturas por llegar';
+/** H7-VENC-2: línea del bloque «Facturas que no coinciden con el Excel». */
+function textoAvisoFactura(a: AvisoFactura): string {
+  const donde = `${a.concepto} · ${textoDecenaLargo(a.decena)}`;
+  if (a.tipo === 'NEGATIVO') return `${donde}: importe negativo ${eurosExactos(a.factura)}: revisar (no suma)`;
+  if (a.tipo === 'FECHA') return `${donde}: factura con vencimiento ${a.fecha ? fechaCorta(a.fecha) : 'sin fecha'}; el Excel la anota en ${a.excel_decena ? textoDecenaLargo(a.excel_decena) : 'otra decena'} (no suma)`;
+  return `${donde}: factura ${eurosExactos(absoluto(a.factura))} frente a Excel ${eurosExactos(absoluto(a.excel))} (diferencia ${eurosExactos(absoluto(a.diferencia))})${a.provisional ? ' · importe provisional' : ''}`;
+}
 const TEXTO_ORIGEN: Record<string, string> = { NOCHE: 'importación nocturna', MANUAL: 'importación manual' };
 
 // H7-REAL-9: el selector «Media / Excel» por categoría se ha retirado (la regla «gana el mayor entre Excel y media»
@@ -105,8 +160,13 @@ function textoAviso(a: AvisoCashflow, imp?: EstadoImportacion): ReactNode {
 /** H7-REAL-11: «Sigue activo»: recurrente con cuenta, categoría, concepto y la media mensual de cuando estaba activo. */
 export interface RecurrenteSugerido { cuenta: 'PIO' | 'RITA'; categoria: string; concepto: string; importe: number }
 
-function ListaAvisos({ avisos, escritura, onRecurrente }: { avisos: AvisoCashflow[]; escritura: boolean; onRecurrente: (x: RecurrenteSugerido) => void }) {
+function ListaAvisos({ avisos, facturas, escritura, onRecurrente }: {
+  avisos: AvisoCashflow[]; facturas: ResumenFacturas; escritura: boolean; onRecurrente: (x: RecurrenteSugerido) => void;
+}) {
   const saldo = avisos.filter((a) => a.tipo !== 'gris');
+  // H7-VENC-2: facturas que no coinciden con el Excel (importe o fecha) y negativos fuera: bloque propio, plegado, naranja.
+  const noCoinciden = facturas.avisos.filter((a) => a.tipo !== 'NEGATIVO');
+  const negativos = facturas.avisos.filter((a) => a.tipo === 'NEGATIVO');
   // H7-REAL-11: posibles conceptos terminados, fuera de la cabecera: un bloque propio, plegado (uno por cuenta y concepto).
   const terminados = avisos.filter((a) => a.codigo === 'CONCEPTO_TERMINADO' && a.detalle && (a.cuenta === 'PIO' || a.cuenta === 'RITA'));
   return (
@@ -145,6 +205,40 @@ function ListaAvisos({ avisos, escritura, onRecurrente }: { avisos: AvisoCashflo
             })}
           </ul>
         </details>
+      )}
+      {facturas.avisos.length > 0 && (
+        <details className="cf-facturas" data-cf-facturas={noCoinciden.length}>
+          <summary>Facturas que no coinciden con el Excel ({noCoinciden.length})</summary>
+          <p className="tenue">Manda la factura: el Excel de esa decena no suma. Aviso si difieren 0,10 € o más, o si el Excel la anota en la decena contigua.</p>
+          {noCoinciden.length > 0 && (
+            <ul>
+              {noCoinciden.map((a) => (
+                <li key={`${a.tipo}|${a.cuenta}|${a.concepto}|${a.decena}`} data-cf-factura-aviso={a.tipo.toLowerCase()} data-decena={a.decena}>{textoAvisoFactura(a)}</li>
+              ))}
+            </ul>
+          )}
+          {negativos.length > 0 && (
+            <>
+              <p className="cf-facturas-sub">Importes negativos fuera de la previsión ({negativos.length})</p>
+              <ul>
+                {negativos.map((a) => (
+                  <li key={`${a.cuenta}|${a.concepto}|${a.decena}`} data-cf-factura-aviso="negativo" data-decena={a.decena}>{textoAvisoFactura(a)}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </details>
+      )}
+      {/* H7-VENC-2 (regla 3): contador en paralelo, solo informativo. */}
+      {facturas.paralelo.length > 0 && (
+        <ul className="cf-paralelo" data-cf-paralelo>
+          {facturas.paralelo.map((p) => (
+            <li key={`${p.cuenta}|${p.comercial}`} data-cf-paralelo-concepto={p.comercial} className={p.seguidas >= p.umbral ? 'cumple' : undefined}
+              title={`Decenas reales: ${p.ok} sin avisos, ${p.con_aviso} con aviso, ${p.solo_factura} solo factura, ${p.solo_excel} solo Excel`}>
+              {p.comercial}: {plural(p.seguidas, 'decena seguida', 'decenas seguidas')} sin avisos (umbral {p.umbral})
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -381,9 +475,12 @@ function guardarBooleano(clave: string, v: boolean): void {
 
 /** H7-AP1: popup de la marca «a»: «Apunte manual: nota · Marc · fecha». */
 function textoApuntes(cs: readonly Celda[]): string {
-  const xs = cs.flatMap((x) => x.apuntes.map((a) => ({ a, cuenta: x.fuente === 'MANUAL' })));
+  const xs = cs.flatMap((x) => x.apuntes.map((a) => ({ a, cuenta: x.fuente === 'MANUAL', manda: x.factura?.motivo === 'FACTURA' || x.factura?.motivo === 'PARCIAL' })));
   const lineas = xs.map(({ a }) => `Apunte manual: ${a.nota ?? 'sin nota'} · ${a.autor} · ${fechaCorta(a.fecha)}`);
-  return `${lineas.join('\n')}${xs.some((x) => !x.cuenta) ? '\n(ganan los vencimientos, mayores que el apunte)' : ''}`;
+  // H7-VENC-2: con factura de la lista blanca en la decena, el apunte no suma; fuera de ella, ganan los vencimientos si son mayores.
+  const nota = xs.some((x) => !x.cuenta && x.manda) ? '\n(no suma: manda la factura)'
+    : xs.some((x) => !x.cuenta) ? '\n(ganan los vencimientos, mayores que el apunte)' : '';
+  return `${lineas.join('\n')}${nota}`;
 }
 
 /** H7-REAL-10: popup de la marca «año»: la decena del año anterior que se usa y su importe. */
@@ -418,17 +515,24 @@ function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }:
   const manda = c.fuentes.includes('MANUAL') && apuntes.length > 0 ? 'apunte' : conAnio ? 'anio' : conMedia ? 'media' : apuntes.length > 0 ? 'apunte' : null;
   const otras = [conMedia && manda !== 'media' ? 'incluye media calculada' : null, conAnio && manda !== 'anio' ? `incluye año anterior: ${textoAnio(estimadas)}` : null]
     .filter((x): x is string => x !== null);
-  const dif = c.diferencia ? textoDiferencia(c.celdas) : null;
+  // H7-VENC-2: «!» naranja si la factura no coincide con el Excel (o es el Excel que absorbe la de la decena contigua).
+  const dif = textoDiferencia(c.celdas);
+  const provisional = c.celdas.some((x) => (x.partes.length ? x.partes : [x]).some(esProvisional));
+  // H7-VENC-3 (corrección 2): «p» naranja claro si alguna decena de la celda es parcial (faltan facturas por llegar).
+  const parciales = c.celdas.flatMap((x) => (x.partes.length ? x.partes : [x])).map(textoParcial).filter((x): x is string => x !== null);
+  const parcial = parciales.length > 0 ? parciales.join('\n') : null;
   return (
     <td className={`cf-c ${c.tipo} f-${fuente}${col.actual ? ' actual' : ''}`} data-cf-celda={clave} data-cf-tipo={c.tipo} data-cf-fuente={fuente}>
       <button type="button" className="cf-cbtn" onClick={() => onAbrir({ titulo, col, celda: c, linea })}
-        title={`${titulo} · ${textoColumnaLargo(col)}: ${eurosExactos(c.importe)}${conMedia ? ' (incluye media calculada)' : ''}${conAnio ? ` (incluye año anterior: ${textoAnio(estimadas)})` : ''}${apuntes.length ? `\n${textoApuntes(c.celdas)}` : ''}${dif ? `\n${dif}` : ''} (ver de dónde sale)`}>
+        title={`${titulo} · ${textoColumnaLargo(col)}: ${eurosExactos(c.importe)}${conMedia ? ' (incluye media calculada)' : ''}${conAnio ? ` (incluye año anterior: ${textoAnio(estimadas)})` : ''}${apuntes.length ? `\n${textoApuntes(c.celdas)}` : ''}${dif ? `\n${dif}` : ''}${parcial ? `\n${parcial}` : ''}${provisional ? `\n${TEXTO_PROVISIONAL}` : ''} (ver de dónde sale)`}>
         <span className="cf-linea1">
           <span className="cf-num">{c.importe === null && c.desconocidos > 0 ? 'pend.' : cifra(c.importe)}</span>
         </span>
-        {(dif !== null || manda !== null) && (
+        {(dif !== null || manda !== null || provisional || parcial !== null) && (
           <span className="cf-marcas" data-cf-marcas>
             {dif !== null && <span className="cf-dif" title={dif} aria-label={TEXTO_POSIBLE_DUPLICADO} data-cf-diferencia>!</span>}
+            {parcial !== null && <span className="cf-marca-parcial" title={parcial} aria-label={TEXTO_PARCIAL} data-cf-marca-parcial={parciales.length}>p</span>}
+            {provisional && <span className="cf-marca-rev" title={TEXTO_PROVISIONAL} aria-label="importe provisional" data-cf-provisional>rev</span>}
             {manda === 'apunte' && <span className="cf-marca-apunte" title={[textoApuntes(c.celdas), ...otras].join('\n')} aria-label="apunte manual" data-cf-marca-apunte={apuntes.length}>a</span>}
             {manda === 'anio' && <span className="cf-marca-anio" title={[`Año anterior: ${textoAnio(estimadas)}`, ...otras].join('\n')} aria-label="año anterior" data-cf-marca-anio>año</span>}
             {manda === 'media' && <span className="cf-marca-media" title={['Media calculada', ...otras].join('\n')} aria-label="media" data-cf-marca-media>m</span>}
@@ -440,16 +544,14 @@ function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }:
   );
 }
 
-/** H7-REAL-11: explicación de «posible duplicado o diferencia»: Excel, facturas recibidas (vencimientos) y diferencia. */
-export const AYUDA_DIFERENCIA = 'Excel y facturas recibidas (vencimientos) distintos en la misma decena: posible duplicado o diferencia; se cuenta la mayor.';
-function textoDiferencia(cs: readonly Celda[]): string {
-  const partes = cs.flatMap((x) => (x.partes.length ? x.partes : [x])).filter((x) => x.diferencia);
-  const abs = (v: Importe) => (v === null ? null : Math.abs(v));
-  return partes.map((x) => {
-    const v = vencConSigno(x);
-    const dif = v === null || x.excel === null ? null : Math.round(Math.abs(Math.abs(v) - Math.abs(x.excel)) * 100) / 100;
-    return `Excel ${eurosExactos(abs(x.excel))} · facturas recibidas (vencimientos) ${eurosExactos(abs(v))} · diferencia ${eurosExactos(dif)} · se cuenta la mayor`;
-  }).join('\n');
+/** H7-VENC-2: explicación de la marca «!»: la factura y el Excel no coinciden; cuenta la factura. */
+export const AYUDA_DIFERENCIA = 'Factura (vencimientos del sistema) y Excel distintos: importe con 0,10 € o más de diferencia, o el Excel la anota en la decena contigua. ALLIANCE, COFARES y FEDERACIÓ: cuenta la factura (decena cerrada; en una decena parcial, «p», la mayor y sin aviso); los demás conceptos: se cuenta la mayor.';
+/** H7-VENC-2: marca «rev». */
+export const TEXTO_PROVISIONAL = 'Factura en revisión de Pío: importe provisional';
+/** Textos de las facturas que no coinciden con el Excel en las celdas (y sus partes); null = ninguna. */
+function textoDiferencia(cs: readonly Celda[]): string | null {
+  const t = cs.flatMap((x) => (x.partes.length ? x.partes : [x])).map(textoFactura).filter((x): x is string => x !== null);
+  return t.length > 0 ? t.join('\n') : null;
 }
 
 function FilaTotal({ etiqueta, v, cols, valor, clase = '', datos }: { etiqueta: ReactNode; v: ResultadoVista; cols: Columna[]; valor: (c: Columna) => ReactNode; clase?: string; datos?: string }) {
@@ -668,7 +770,11 @@ function DesgloseCelda({ c, d, mostrarMes = true }: { c: Celda; d: CashflowDTO; 
             {c.fuente === 'MANUAL'
               ? <>El apunte manual manda en esta decena{c.excel_filas > 0 ? <> sobre lo anotado en el Excel ({eurosExactos(c.excel)}), que no suma</> : null}.
                 {c.media ? ' La media del concepto se compara con el mes entero.' : null}</>
-              : <>Hay un apunte manual en esta decena, pero los vencimientos son mayores: cuentan ellos.</>}
+              : c.factura?.motivo === 'FACTURA'
+                ? <>Hay un apunte manual en esta decena, pero manda la factura: el apunte no suma.</>
+                : c.factura?.motivo === 'PARCIAL'
+                  ? <>Hay un apunte manual en esta decena, pero cuenta el mayor entre lo facturado y la estimación (decena parcial): el apunte no suma.</>
+                : <>Hay un apunte manual en esta decena, pero los vencimientos son mayores: cuentan ellos.</>}
           </p>
           <ul className="cf-venc" data-cf-apuntes>
             {c.apuntes.map((a) => (
@@ -681,6 +787,7 @@ function DesgloseCelda({ c, d, mostrarMes = true }: { c: Celda; d: CashflowDTO; 
           </ul>
         </>
       )}
+      {c.factura?.motivo === 'ABSORBIDA' && <p className="cf-nota naranja" data-cf-factura="absorbida">{textoFactura(c)}</p>}
       {c.fuente === 'REAL' && <p>Anotado en el Excel en una decena que ya tiene saldo de banco{c.excel_filas > 1 ? ` (${c.excel_filas} filas)` : ''}.</p>}
       {c.fuente === 'EXCEL' && (
         <p>Anotado en las decenas futuras del Excel{c.excel_filas > 1 ? ` (${c.excel_filas} filas)` : ''}
@@ -689,25 +796,67 @@ function DesgloseCelda({ c, d, mostrarMes = true }: { c: Celda; d: CashflowDTO; 
       {c.vencimientos && (
         <>
           <h4 data-cf-parte="vencimientos">Vencimientos ({c.vencimientos.comercial})</h4>
-          {/* H7-REAL-8: los vencimientos son un mínimo: se comparan con la previsión base (apunte, Excel o media) y gana el
-              mayor en valor absoluto. Se dice qué ganó y el importe del otro. */}
-          {c.fuente !== 'VENCIMIENTOS' && c.comparada?.fuente === 'VENCIMIENTOS' && (
-            <p className="cf-nota" data-cf-venc-minimo={c.fuente.toLowerCase()}>
-              Vencimientos conocidos <strong className="cf-num">{eurosExactos(Math.abs(c.comparada.importe))}</strong> (inferiores {TEXTO_FRENTE[c.fuente] ?? 'a la previsión'}):
-              solo existen para las facturas ya recibidas, así que cuenta {TEXTO_CUENTA[c.fuente] ?? 'la previsión'}, <strong className="cf-num">{eurosExactos(c.importe === null ? null : Math.abs(c.importe))}</strong>.
+          {/* H7-VENC-2: manda la factura (decisión de Pío, 11/12/2026); el Excel de la decena (o de la contigua) no suma y,
+              si no coincide, se avisa en naranja. */}
+          {c.factura?.motivo === 'FACTURA' && (
+            <p className="cf-nota" data-cf-factura-manda>
+              Cuenta la factura: <strong className="cf-num">{eurosExactos(absoluto(c.importe))}</strong>.{' '}
+              {c.factura.excel_decena !== null
+                ? <>Excel {c.factura.excel_decena === c.decena ? 'de esta decena' : `de ${textoDecenaLargo(c.factura.excel_decena)}`}: <strong className="cf-num">{eurosExactos(absoluto(c.factura.excel))}</strong> (no suma).</>
+                : 'Sin Excel en esta decena.'}
             </p>
           )}
-          {c.fuente === 'VENCIMIENTOS' && c.comparada && c.comparada.fuente !== 'VENCIMIENTOS' && (
+          {/* H7-VENC-3 (corrección 2): decena parcial: faltan facturas por llegar; cuenta el mayor entre lo facturado y la
+              estimación (Excel o media), sin aviso de importe. */}
+          {c.factura?.motivo === 'PARCIAL' && c.factura.parcial && (
+            <div className="cf-nota cf-parcial" data-cf-parcial={c.factura.parcial.gana.toLowerCase()}>
+              <p>
+                <span className="cf-marca-parcial estatico">p</span> Decena parcial: faltan facturas por llegar
+                {c.factura.parcial.cerrada_desde ? ` (periodo de facturación completo a partir del ${fechaCorta(c.factura.parcial.cerrada_desde)})` : ' (sin plazo de pago calculable)'}.
+                Cuenta {c.factura.parcial.gana === 'ESTIMACION' ? `la estimación (${c.factura.parcial.esperado_fuente === 'EXCEL' ? 'Excel' : 'media'})` : 'lo facturado'}, la mayor.
+              </p>
+              <ul className="cf-venc">
+                <li data-cf-parcial-facturado><span>Facturado ({plural(c.factura.parcial.facturas, 'factura', 'facturas')})</span><span className="cf-num">{eurosExactos(absoluto(c.factura.parcial.facturado))}</span></li>
+                <li data-cf-parcial-pendiente><span>Estimado pendiente</span><span className="cf-num">{eurosExactos(absoluto(c.factura.parcial.pendiente))}</span></li>
+                <li data-cf-parcial-esperado className="tenue">
+                  <span>Esperado ({c.factura.parcial.esperado_fuente === 'EXCEL' ? 'Excel' : c.factura.parcial.esperado_fuente === 'MEDIA' ? 'media' : 'sin estimación'})</span>
+                  <span className="cf-num">{eurosExactos(absoluto(c.factura.parcial.esperado))}</span>
+                </li>
+              </ul>
+            </div>
+          )}
+          {c.factura?.motivo === 'SOLO_ABONO' && (
+            <p className="cf-nota" data-cf-solo-abono>Solo abonos en esta decena: no sustituyen la previsión (cuenta {c.fuente === 'MANUAL' ? 'el apunte manual' : c.fuente === 'MEDIA' ? 'la media' : 'el Excel'}).</p>
+          )}
+          {esProvisional(c) && (
+            <p className="cf-nota naranja" data-cf-provisional>{TEXTO_PROVISIONAL}.</p>
+          )}
+          {/* Fuera de la lista blanca (CITA_MANDA_FACTURA): regla anterior, gana el mayor en valor absoluto. */}
+          {c.factura === null && c.fuente !== 'VENCIMIENTOS' && c.comparada?.fuente === 'VENCIMIENTOS' && (
+            <p className="cf-nota" data-cf-venc-minimo={c.fuente.toLowerCase()}>
+              Vencimientos conocidos <strong className="cf-num">{eurosExactos(Math.abs(c.comparada.importe))}</strong> (inferiores {TEXTO_FRENTE[c.fuente] ?? 'a la previsión'}):
+              solo existen para las facturas ya recibidas, así que cuenta {TEXTO_CUENTA[c.fuente] ?? 'la previsión'}, <strong className="cf-num">{eurosExactos(absoluto(c.importe))}</strong>.
+            </p>
+          )}
+          {c.factura === null && c.fuente === 'VENCIMIENTOS' && c.comparada && c.comparada.fuente !== 'VENCIMIENTOS' && (
             <p className="cf-nota" data-cf-venc-ganan={c.comparada.fuente.toLowerCase()}>
               Ganan los vencimientos: {TEXTO_OTRA[c.comparada.fuente]} <strong className="cf-num">{eurosExactos(Math.abs(c.comparada.importe))}</strong> (inferior a los vencimientos).
             </p>
           )}
-          <p>Vencimientos de <strong>{c.vencimientos.comercial}</strong> en el sistema para esta decena: se comparan con la previsión del concepto (apunte, Excel o media, la primera que haya) y cuenta la mayor.
-            Neto (cargos − abonos): <strong className="cf-num">{eurosExactos(c.vencimientos.neto)}</strong>.</p>
-          <p className={c.diferencia ? 'cf-nota naranja' : 'tenue'} data-cf-comparacion={c.diferencia ? 'diferencia' : 'igual'}>
-            Excel: {c.excel_filas > 0 ? eurosExactos(c.excel) : 'sin anotar'}.
-            {c.diferencia ? <> <strong>Posible duplicado o diferencia</strong>{vencConSigno(c) !== null && c.excel !== null ? `: ${eurosExactos(Math.round(((vencConSigno(c) as number) - c.excel) * 100) / 100)} entre los dos` : ''}.</> : c.excel_filas > 0 ? ' Coinciden.' : ''}
-          </p>
+          <p>Vencimientos de <strong>{c.vencimientos.comercial}</strong> en el sistema para esta decena{c.factura === null
+            ? ': se comparan con la previsión del concepto (apunte, Excel o media, la primera que haya) y cuenta la mayor.' : '.'}
+            {' '}Neto (cargos − abonos): <strong className="cf-num">{eurosExactos(c.vencimientos.neto)}</strong>.</p>
+          {c.factura === null && (
+            <p className={c.diferencia ? 'cf-nota naranja' : 'tenue'} data-cf-comparacion={c.diferencia ? 'diferencia' : 'igual'}>
+              Excel: {c.excel_filas > 0 ? eurosExactos(c.excel) : 'sin anotar'}.
+              {c.diferencia ? <> <strong>Posible duplicado o diferencia</strong>{vencConSigno(c) !== null && c.excel !== null ? `: ${eurosExactos(Math.round(((vencConSigno(c) as number) - c.excel) * 100) / 100)} entre los dos` : ''}.</> : c.excel_filas > 0 ? ' Coinciden.' : ''}
+            </p>
+          )}
+          {c.factura?.motivo === 'FACTURA' && (
+            <p className={c.diferencia ? 'cf-nota naranja' : 'tenue'} data-cf-comparacion={c.diferencia ? 'diferencia' : 'igual'}>
+              {c.diferencia ? textoFactura(c) : c.factura.excel_decena !== null ? 'Factura y Excel coinciden.' : 'Sin Excel con el que comparar.'}
+            </p>
+          )}
           <ListaVenc vs={c.vencimientos.incluidos} titulo="Suman" />
           {c.vencimientos.sin_importe > 0 && <p className="cf-nota">{plural(c.vencimientos.sin_importe, 'vencimiento sin importe', 'vencimientos sin importe')}: no suman (importe pendiente).</p>}
           <ListaVenc vs={c.vencimientos.ya_en_banco} titulo="Ya pagados antes del último saldo de banco (no suman)" />
@@ -978,7 +1127,9 @@ export function PaginaCashflow() {
   const listo = d !== null && r !== null;
   useLayoutEffect(() => { if (listo) irA(indiceHoy); }, [listo, escala, vista, indiceHoy, irA]);
   const cambiar = (k: string, valor: string | null) => {
-    const n = new URLSearchParams(params);
+    // H7-VENC-3: la dirección actual, no la del último pintado: dos cambios seguidos (escala y cuenta) antes de repintar
+    // perdían el primero (la causa de los fallos intermitentes de Playwright).
+    const n = new URLSearchParams(window.location.search);
     if (valor === null) n.delete(k); else n.set(k, valor);
     setParams(n, { replace: true });
   };
@@ -1046,6 +1197,7 @@ export function PaginaCashflow() {
               {' '}<span className="cf-marca-anio estatico" data-cf-leyenda-anio>año</span> año anterior
               <span className="cf-fuente-m f-excel" /> Excel
               <span className="cf-leyenda-dif" title={AYUDA_DIFERENCIA} data-cf-leyenda-dif><span className="cf-dif estatico">!</span> {TEXTO_POSIBLE_DUPLICADO}</span>
+              {' '}<span data-cf-leyenda-parcial><span className="cf-marca-parcial estatico">p</span> {TEXTO_PARCIAL}</span>
             </span>
             <label className="cf-casilla" title="Muestra también los conceptos sin ninguna cifra en las columnas visibles">
               <input type="checkbox" checked={mostrarVacios} onChange={(e) => cambiarVacios(e.target.checked)} data-cf-mostrar-vacios />
@@ -1059,7 +1211,7 @@ export function PaginaCashflow() {
             <IndicadorVariacion r={r} />
           </section>
 
-          <ListaAvisos avisos={r.avisos} escritura={d.escritura_cashflow.habilitada} onRecurrente={setRecurrente} />
+          <ListaAvisos avisos={r.avisos} facturas={r.facturas} escritura={d.escritura_cashflow.habilitada} onRecurrente={setRecurrente} />
 
           <section className="tarjeta cf-bloque" aria-labelledby="t-cf-tabla">
             <div className="cf-tabla-cabeza">

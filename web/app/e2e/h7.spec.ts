@@ -112,31 +112,29 @@ test.describe('PC 1440', () => {
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_mes_consolidado.png'), fullPage: true });
   });
 
-  test('desglose: vencimientos con enlace a la factura y «posible duplicado o diferencia»; media con su cálculo', async ({ page }) => {
+  test('desglose: vencimientos con enlace a la factura y aviso «factura ≠ Excel»; la media, por mes', async ({ page }) => {
     await page.locator('[data-cf-cuenta="PIO"]').click();
     await page.locator('[data-cf-plegar="RS Proveedores"]').click();
-    // H7-REAL-10: en su decena, el Excel (520) frente a los vencimientos (472,22): el Excel. Por mes, lo conocido de noviembre
-    // (520) frente a la media del mes (12.000): gana la media y la diferencia (11.480) va a 21–30/11.
-    const alliance = celda(page, 'RS Proveedores|ALLIANCE|2026-11-11');
-    await expect(alliance).toHaveAttribute('data-cf-fuente', 'excel');
+    // H7-VENC-3 (corrección): ALLIANCE y COFARES de PIO en «RS Pago mayorista», como en el Excel real.
+    await page.locator('[data-cf-plegar="RS Pago mayorista"]').click();
+    // H7-VENC-2: manda la factura (472,22) sobre el Excel (520), con aviso. Por mes, lo conocido de noviembre (472,22) frente
+    // a la media del mes (12.000): gana la media y la diferencia (11.527,78) va a 21–30/11.
+    const alliance = celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-11');
+    await expect(alliance).toHaveAttribute('data-cf-fuente', 'vencimientos');
     await expect(alliance.locator('[data-cf-marca-media]')).toHaveCount(0);
     await expect(alliance.locator('[data-cf-diferencia]')).toBeVisible();
-    // H7-REAL-11: el popup de la marca da los tres importes; la comparación del mes, solo en el desglose (nada bajo la cifra).
-    await expect(alliance.locator('[data-cf-diferencia]')).toHaveAttribute('title', /^Excel 520,00\s€ · facturas recibidas \(vencimientos\) 472,22\s€ · diferencia 47,78\s€ · se cuenta la mayor$/);
-    await expect(alliance.locator('.cf-num')).toHaveText('−520');
+    await expect(alliance.locator('[data-cf-diferencia]')).toHaveAttribute('title', /^Factura ≠ Excel: factura 472,22\s€, Excel 520,00\s€ \(diferencia 47,78\s€\)\. Cuenta la factura\.$/);
+    await expect(alliance.locator('.cf-num')).toHaveText('−472');
     await expect(alliance.locator('[data-cf-alt]')).toHaveCount(0);
-    await expect(celda(page, 'RS Proveedores|ALLIANCE|2026-11-21').locator('.cf-num')).toHaveText('−11.480');
-    await expect(celda(page, 'RS Proveedores|ALLIANCE|2026-11-21').locator('[data-cf-marca-media]')).toBeVisible();
+    await expect(celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-21').locator('.cf-num')).toHaveText('−11.528');
+    await expect(celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-21').locator('[data-cf-marca-media]')).toBeVisible();
     await alliance.locator('button').click();
     const d = page.locator('[data-cf-desglose]');
     await expect(d).toBeVisible();
-    await expect(d.locator('[data-cf-desglose-fuente="EXCEL"]')).toBeVisible();
-    await expect(d.locator('[data-cf-mes="media"]')).toHaveText('Noviembre de 2026: conocido (Excel, apunte o vencimientos) 520,00 € frente a la media del mes 12.000,00 € → gana la media: lo conocido en sus decenas y la diferencia 11.480,00 € en 21–30 nov 2026.');
-    await expect(d.locator('[data-cf-venc-minimo="excel"]')).toContainText('Vencimientos conocidos 472,22 € (inferiores a Excel)');
-    await expect(d.locator('[data-cf-media-ventana]')).toHaveText('Media de 12 meses (misma decena)');
-    await expect(d.locator('[data-cf-comparacion="diferencia"]')).toContainText('Posible duplicado o diferencia');
-    await expect(d.locator('[data-cf-comparacion="diferencia"]')).toContainText('Excel: −520,00 €');
-    await expect(d.locator('[data-cf-comparacion="diferencia"]')).toContainText('47,78 € entre los dos');
+    await expect(d.locator('[data-cf-desglose-fuente="VENCIMIENTOS"]')).toBeVisible();
+    await expect(d.locator('[data-cf-mes="media"]')).toHaveText('Noviembre de 2026: conocido (Excel, apunte o vencimientos) 472,22 € frente a la media del mes 12.000,00 € → gana la media: lo conocido en sus decenas y la diferencia 11.527,78 € en 21–30 nov 2026.');
+    await expect(d.locator('[data-cf-factura-manda]')).toHaveText('Cuenta la factura: 472,22 €. Excel de esta decena: 520,00 € (no suma).');
+    await expect(d.locator('[data-cf-comparacion="diferencia"]')).toHaveText('Factura ≠ Excel: factura 472,22 €, Excel 520,00 € (diferencia 47,78 €). Cuenta la factura.');
     await expect(d.locator('[data-cf-venc="90000000-0000-4000-8000-000000000002"]')).toContainText('472,22');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_desglose_vencimientos.png') });
@@ -147,19 +145,21 @@ test.describe('PC 1440', () => {
     await expect(page).toHaveURL(/\/cashflow/);
     await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
     await expect(d).toHaveCount(0); // seguir el enlace cierra el desglose
-    // Por concepto, cada uno con su cifra: 11–20/11 = ALLIANCE 520 (Excel) + COFARES 4.479,17 + HEFAME 3.500 + LOGISTA 800.
-    // H7-REAL-10: DERMOFARMACIA y KENVUE (esporádicos: solo marzo) ya no llevan 1/12 cada mes.
+    // Por concepto, cada uno con su cifra: 11–20/11 = «RS Pago mayorista» ALLIANCE 472,22 (factura) + COFARES 4.479,17;
+    // «RS Proveedores» HEFAME 3.500 + LOGISTA 800. H7-REAL-10: DERMOFARMACIA y KENVUE (esporádicos: solo marzo) ya no
+    // llevan 1/12 cada mes.
     await page.keyboard.press('Escape');
-    const prov = celda(page, 'RS Proveedores|*|2026-11-11');
-    await expect(prov.locator('.cf-num')).toHaveText('−9.299');
-    await prov.locator('button').click();
+    const may = celda(page, 'RS Pago mayorista|*|2026-11-11');
+    await expect(may.locator('.cf-num')).toHaveText('−4.951');
+    await may.locator('button').click();
     await expect(d.locator('[data-cf-parte="vencimientos"]')).toHaveText('Vencimientos (ALLIANCE)');
     await expect(d.locator('[data-cf-parte="media-resto"]')).toHaveCount(0);
-    await expect(d.locator('[data-cf-desglose-fuente="MEDIA"] .cf-desglose-cifra')).toHaveText(['−4.479,17 €', '−3.500,00 €', '−800,00 €']);
+    await expect(d.locator('[data-cf-desglose-fuente="MEDIA"] .cf-desglose-cifra')).toHaveText(['−4.479,17 €']);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_desglose_vencimientos_resto.png') });
     await page.keyboard.press('Escape');
-    await expect(celda(page, 'RS Proveedores|*|2026-11-21').locator('[data-cf-marca-media]')).toBeVisible();
+    await expect(celda(page, 'RS Proveedores|*|2026-11-11').locator('.cf-num')).toHaveText('−4.300');
+    await expect(celda(page, 'RS Pago mayorista|*|2026-11-21').locator('[data-cf-marca-media]')).toBeVisible();
     // Media de TPV por posición de decena (H7-REAL-8: 12 meses, de 11–20/11/2025 a 11–20/10/2026), con su marca «m».
     const tpv = celda(page, 'RE Cobro TPV|*|2026-11-11');
     await expect(tpv).toHaveAttribute('data-cf-fuente', 'media');
@@ -219,12 +219,12 @@ test.describe('PC 1440', () => {
 
   test('H7-REAL-9: sin selector «Media / Excel» (la regla aplica siempre); RITA: HEFAME anotado (Excel > media) y COFARES con su media en la misma decena', async ({ page }) => {
     await page.locator('[data-cf-cuenta="PIO"]').click();
-    await expect(saldo(page, '2026-11-11')).toHaveText('27.801');
+    await expect(saldo(page, '2026-11-11')).toHaveText('27.849'); // H7-VENC-2: factura ALLIANCE 472,22 en lugar del Excel 520
     await expect(page.locator('[data-cf-eleccion]')).toHaveCount(0);
     // Una elección antigua guardada en el navegador ya no cambia nada.
     await page.evaluate(() => { try { localStorage.setItem('cf.cashflow.eleccion.v1', JSON.stringify({ 'RE Cobro TPV': 'excel' })); } catch { /* nada */ } });
     await page.reload();
-    await expect(saldo(page, '2026-11-11')).toHaveText('27.801');
+    await expect(saldo(page, '2026-11-11')).toHaveText('27.849'); // H7-VENC-2: factura ALLIANCE 472,22 en lugar del Excel 520
     await page.locator('[data-cf-cuenta="RITA"]').click();
     await page.locator('[data-cf-plegar="RS Proveedores"]').click();
     // H7-REAL-10: HEFAME de diciembre: Excel 9.800 frente a la media del mes (6.000): el Excel; nada de media en 11–31/12.
@@ -362,6 +362,7 @@ test.describe('Cabecera y primera columna fijas (1440 × 900)', () => {
 
   for (const escala of ['decenas', 'mes'] as const) {
     test(`${escala}: tras desplazar la tabla en vertical la cabecera sigue a la vista; en horizontal, la primera columna (PIO, RITA y Consolidado)`, async ({ page }) => {
+      test.slow(); // H7-VENC-3: 3 vistas con todo desplegado; con carga pasaba de 30 s.
       await entrar(page, '/cashflow');
       await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
       await page.locator(`[data-cf-escala="${escala}"]`).click();
@@ -370,7 +371,7 @@ test.describe('Cabecera y primera columna fijas (1440 × 900)', () => {
       for (const vista of ['PIO', 'RITA', 'CONSOLIDADO'] as const) {
         await page.locator(`[data-cf-cuenta="${vista}"]`).click();
         const marco = page.locator('.cf-tabla-marco');
-        await expect(page.locator(`[data-cf-tabla="${vista}"]`)).toBeVisible();
+        await expect(page.locator(`[data-cf-tabla="${vista}"]`)).toBeVisible({ timeout: 15000 });
         // Desplegar todas las categorías: la tabla pasa de la altura del marco.
         const plegadas = page.locator('[data-cf-plegar][aria-expanded="false"]');
         for (let n = await plegadas.count(); n > 0; n = await plegadas.count()) await plegadas.first().click();
@@ -439,6 +440,7 @@ test.describe('Letra de Cashflow (1440 × 900)', () => {
 
   for (const escala of ['decenas', 'mes'] as const) {
     test(`${escala}: tamaños de tabla, gráfico, indicador y avisos en PIO, RITA y Consolidado; a 1440 px, scroll horizontal con la primera columna fija`, async ({ page }) => {
+      test.slow(); // H7-VENC-3: 3 vistas con todo desplegado; con carga pasaba de 30 s.
       await entrar(page, '/cashflow');
       await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
       await page.locator(`[data-cf-escala="${escala}"]`).click();
@@ -446,7 +448,7 @@ test.describe('Letra de Cashflow (1440 × 900)', () => {
       for (const vista of ['PIO', 'RITA', 'CONSOLIDADO'] as const) {
         await page.locator(`[data-cf-cuenta="${vista}"]`).click();
         const t = page.locator(`[data-cf-tabla="${vista}"]`);
-        await expect(t).toBeVisible();
+        await expect(t).toBeVisible({ timeout: 15000 });
         const plegadas = page.locator('[data-cf-plegar][aria-expanded="false"]');
         for (let n = await plegadas.count(); n > 0; n = await plegadas.count()) await plegadas.first().click();
         // Cifras y nombres de concepto: 15 px; cifras tabulares, a la derecha.
@@ -607,13 +609,12 @@ test.describe('Equivalencias de concepto (1440 × 900)', () => {
   });
 });
 
-// H7-REAL-8/9: vencimientos mayores que la previsión base. Los fixtures de H6 solo tienen un vencimiento futuro con
-// correspondencia (ALLIANCE 472,22, menor que su media de 6.000): aquí ese vencimiento sube a 7.000 € en la respuesta de
-// FIXTURES, modificada en el navegador. Nunca datos reales.
-test.describe('Vencimientos frente a la previsión base (1440 × 900)', () => {
+// H7-VENC-2: la factura manda también si es mayor que el Excel. El vencimiento ALLIANCE de 11–20/11 (472,22) sube a
+// 7.000 € en la respuesta de FIXTURES, modificada en el navegador. Nunca datos reales.
+test.describe('Factura mayor que el Excel (1440 × 900)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('vencimientos (7.000) mayores que el Excel (520) en su decena: ganan los vencimientos y el popup da la otra cifra; la media del mes (12.000), por mes', async ({ page }) => {
+  test('factura (7.000) frente al Excel (520) en su decena: manda la factura con aviso; la media del mes (12.000), por mes', async ({ page }) => {
     await page.route('**/api/cashflow', async (r) => {
       const res = await r.fetch();
       const j = (await res.json()) as { vencimientos: Record<string, unknown>[] };
@@ -623,17 +624,17 @@ test.describe('Vencimientos frente a la previsión base (1440 × 900)', () => {
     await entrar(page, '/cashflow');
     await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
     await page.locator('[data-cf-cuenta="PIO"]').click();
-    await page.locator('[data-cf-plegar="RS Proveedores"]').click();
-    const c = celda(page, 'RS Proveedores|ALLIANCE|2026-11-11');
+    await page.locator('[data-cf-plegar="RS Pago mayorista"]').click();
+    const c = celda(page, 'RS Pago mayorista|ALLIANCE|2026-11-11');
     await expect(c).toHaveAttribute('data-cf-fuente', 'vencimientos');
     await expect(c).toContainText('−7.000');
     await c.locator('button').evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await c.locator('button').click();
     const d = page.locator('[data-cf-desglose]');
-    await expect(d.locator('[data-cf-venc-ganan="excel"]')).toHaveText('Ganan los vencimientos: Excel 520,00 € (inferior a los vencimientos).');
+    await expect(d.locator('[data-cf-factura-manda]')).toHaveText('Cuenta la factura: 7.000,00 €. Excel de esta decena: 520,00 € (no suma).');
+    await expect(d.locator('[data-cf-comparacion="diferencia"]')).toHaveText('Factura ≠ Excel: factura 7.000,00 €, Excel 520,00 € (diferencia 6.480,00 €). Cuenta la factura.');
     await expect(d.locator('[data-cf-mes="media"]')).toContainText('conocido (Excel, apunte o vencimientos) 7.000,00 € frente a la media del mes 12.000,00 €');
     await expect(d.locator('[data-cf-mes="media"]')).toContainText('la diferencia 5.000,00 € en 21–30 nov 2026');
-    await expect(d.locator('[data-cf-venc-minimo]')).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_venc_ganan_excel.png') });
   });
@@ -678,7 +679,7 @@ test.describe('REAL simulado', () => {
     // La vigente se sigue usando: mismos saldos que en FIXTURES (no se recalcula nada).
     await expect(page.locator('[data-cf-saldo-actual="PIO"] .cf-ficha-cifra')).toHaveText('25.000,00 €');
     await page.locator('[data-cf-cuenta="PIO"]').click();
-    await expect(saldo(page, '2026-11-11')).toHaveText('27.801');
+    await expect(saldo(page, '2026-11-11')).toHaveText('27.849'); // H7-VENC-2: factura ALLIANCE 472,22 en lugar del Excel 520
     await expect(page.locator('[data-cf-saldo="2026-11-11"] [data-cf-no-cuadra]')).toHaveText('no cuadra');
     await page.locator('button:has([data-cf-saldo="2026-11-11"])').click();
     const d = page.locator('[data-cf-desglose="saldo"]');
