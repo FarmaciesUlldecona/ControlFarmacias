@@ -1616,6 +1616,13 @@ módulos parciales.
   - en la duda: suite completa.
   - La suite exigida se ejecuta sobre el estado exacto que se commitea y debe quedar en verde (0 failed,
     0 errors).
+  - **Orden antes de un commit de código (DECISIÓN DE PIO, 2026-12-13):** suite rápida → `revisor-reglas` →
+    suite completa → histórica (cuando se exige) → commit. Así, cuando el revisor pide cambios, no se repite la
+    suite completa. Si la suite obliga a cambiar código, se repite el revisor. **Mientras los hooks no cambien**,
+    el revisor que va antes de la suite completa da FAIL solo en T2 (aún no hay suite completa en verde sobre esa
+    huella) y la barrera exige un PASS posterior de la misma huella (`estado_git.py`, `_veredicto_grupo`): tras la
+    suite completa (y la histórica), se vuelve a pasar el revisor sobre el mismo árbol antes del commit. Nunca a la
+    vez que una suite.
   - **Evidencia mecánica (Hito 2BH, 2026-10-30):** cada ejecución de pytest añade una línea a
     `logs/agentes/suites.jsonl` (`tests/registro_suite.py`) con la huella exacta del árbol probado (la de la
     barrera de commit, calculada al empezar y al terminar), passed/failed/errors/skipped, fechas, alcance
@@ -1646,6 +1653,13 @@ módulos parciales.
     propio contenedor `pg17_local` sin red; los ensayos de despliegue usan **un contenedor TCP limpio por módulo**
     (solo 127.0.0.1; D5 corregida por Pio: uno por worker no vale, porque los roles son comunes al clúster). Reparto
     por **familia de plantillas** (`FAMILIAS`, D3). `-n 0` ejecuta en serie.
+  - **Módulos de banco de PDF en un solo worker (mejora A, DECISIÓN DE PIO, 2026-12-13):** los módulos que preparan
+    su banco de PDF reales en una fixture de módulo llevan su propio `xdist_group` (`tests/grupos_banco_pdf.py`,
+    `BANCOS_PDF`; lo aplica `tests/conftest.py`), para que el banco se prepare una sola vez por ejecución y no una
+    por cada worker que recibe un test del módulo. No cambia ningún test ni comprobación. Medición previa del
+    2026-12-13: 4811 passed en 17:00, ~28 min sumados de bancos repetidos. Un módulo nuevo de este tipo entra en
+    la lista. La caché del texto de los PDF (B) y la cadena de plantillas PG17 única por ejecución (C) quedan
+    descartadas por ahora (Pio, 2026-12-13).
   - **Alcances del registro:** `total` (sin `-m`), **`completa`** (`-m "not historica"`, la de cada commit de
     código), `historica` (`-m historica`), `rapida` (`-m "not pg17_local"`) y `parcial`. Con xdist solo escribe el
     proceso principal.

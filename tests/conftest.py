@@ -12,6 +12,7 @@ import tempfile
 
 import pytest
 
+from grupos_banco_pdf import grupo_banco_pdf
 from registro_suite import RegistroSuite
 
 
@@ -27,6 +28,16 @@ def pytest_sessionstart(session):
     """PERMISOS-1: el proceso principal marca la suite en curso (la quita al terminar)."""
     if not _ES_WORKER:
         _REGISTRO.marcar_inicio()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Mejora A (Pio, 2026-12-13): cada modulo de banco de PDF va entero a un worker (``grupos_banco_pdf``). Antes del
+    sufijo de grupo que pone xdist; un test que ya tenga grupo (familias ``pg17_local``) no se toca."""
+    for item in items:
+        grupo = grupo_banco_pdf(Path(str(item.fspath)))
+        if grupo and not item.get_closest_marker("xdist_group"):
+            item.add_marker(pytest.mark.xdist_group(grupo))
 
 
 def pytest_collection_finish(session):
