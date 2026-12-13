@@ -1449,7 +1449,26 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
     tarde a petición de la web): previsión = apunte > Excel > media (la primera que exista); **con vencimientos
     cuenta el mayor en valor absoluto** entre los vencimientos y esa previsión (los vencimientos son un mínimo); sin
     vencimientos, la previsión. Sin doble cómputo. Una sustitución confirmada por Pio anula el apunte. La web ha
-    confirmado esta regla de prioridad (motor H7-REAL-8).
+    confirmado esta regla de prioridad (motor H7-REAL-8). Para los conceptos de la lista blanca la sustituye
+    «manda la factura» (siguiente punto).
+  - **«Manda la factura» (implementado en la web, commit `aab5d58` de `web/fase1`; DECISIONES DE PIO del 2026-12-04
+    y 2026-12-11; el punto 4, Marc, 2026-12-13). La web es la autoridad del motor; aquí solo se registra:**
+    1. **Lista blanca `CONCEPTOS_CON_CIF`** en «RS Pago mayorista» de PIO: **ALLIANCE, COFARES y FEDERACIÓ**
+       (Fedefarma con autoridad nocturna desde la noche del 11 al 12/12). Para ellos sustituye a «cuenta el mayor» de
+       H7B-D5; el resto de conceptos sigue con «gana el mayor». Si la fila de un concepto de la lista blanca no
+       aparece, vuelve a la regla anterior: no deja vencimientos fuera.
+    2. **Decena cerrada o parcial:** plazo = mediana de (vencimiento − fecha de factura) por proveedor; ciclo de
+       facturación según la regla 8 (Alliance por decena, Cofares por quincena, Fedefarma por mes). Una decena está
+       **cerrada** cuando ha pasado el fin del periodo de facturación que vence en ella más 5 días.
+       - **Cerrada:** manda la factura, con aviso si difiere del Excel en 0,10 € o más o si la fecha cae fuera de
+         ±3 días.
+       - **Parcial:** cuenta el mayor entre lo facturado y la estimación (el Excel; si no hay, la media), con marca
+         `p` y sin aviso.
+    3. Si hay factura en la decena, el **apunte manual no suma**: se ve y se sugiere sustituirlo.
+    4. Las **facturas de servicio de Fedefarma** (`NO_REQUIERE_CONCILIACION`, migración 48) cuentan en la fila
+       FEDERACIÓ del Excel (Marc, 2026-12-13). La web solo lee ese estado.
+    5. **Préstamos de Alliance** (CREDIT ALLIANCE, «RS Pago préstamos»; PIO 4.120,25 € y RITA 4.476,19 € al mes,
+       hasta enero de 2029): fuera de esta regla.
   - **La media no se define en la BD ni en el diseño (H7B-D4 corregida):** es la regla del motor de la web
     (`server/cashflow/cashflow.ts`, otro repositorio; la web es la autoridad): por cuenta + concepto, misma posición
     de decena (1–10, 11–20, 21–fin) de los **últimos 12 meses reales** (DECISIÓN DE PIO, 2026-11-25); RS Modelo, el
