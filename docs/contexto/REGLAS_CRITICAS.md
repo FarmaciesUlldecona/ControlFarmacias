@@ -1,7 +1,9 @@
 # Reglas críticas
 
-Actualizado: 2026-12-12 (regla FACTURA DE SERVICIO conectada: `servicio_pio` 1.1.0 con cuadre fiscal y
-vencimientos, migración 48 PREPARADA SIN DESPLEGAR con el estado `NO_REQUIERE_CONCILIACION`, la marca validada en el
+Actualizado: 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
+documento; Cashflow «manda la factura» registrado desde la web y orden revisor antes de la suite; decisiones de Pio);
+2026-12-12 (regla FACTURA DE SERVICIO conectada: `servicio_pio` 1.1.0 con cuadre fiscal y
+vencimientos, migración 48 entonces PREPARADA SIN DESPLEGAR con el estado `NO_REQUIERE_CONCILIACION`, la marca validada en el
 servidor (V1–V8), la misma regla en la noche y en las tandas y F2 (a) solo sin la 48; decisiones de Pio); 2026-12-11
 (regla FACTURA DE SERVICIO: clasificador puro sin conectar, Fedefarma S1–S4, S5 a
 `REVISION`; decisiones de Pio); 2026-12-11 (Fedefarma con autoridad nocturna: N1 la noche lee y concilia `fedefarma-local` 1.3.2, F2 (a)
@@ -1148,14 +1150,18 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   (`SERVICIO_*`). `marca()` da la marca `servicio` (regla `FACTURA_SERVICIO_PIO`, versión, camino `LISTA_CONCEPTOS`,
   CIF del emisor y conceptos).
   **Migración 48 (DECISIONES DE PIO del 2026-12-11, decisiones 1–11 de
-  `C:\ControlFarmacias\estrategia_facturas\migracion_48\DISENO_MIGRACION_48.md`; PREPARADA SIN DESPLEGAR, generada por
-  `pruebas/auditoria_48/generar_migracion_48.py`; despliegue con `pruebas/auditoria_48/desplegar_48.py` en ventana,
-  con preflight y confirmación de Pio):** estado nuevo `NO_REQUIERE_CONCILIACION` en `facturas.estado_conciliacion_cf`.
+  `C:\ControlFarmacias\estrategia_facturas\migracion_48\DISENO_MIGRACION_48.md`; generada por
+  `pruebas/auditoria_48/generar_migracion_48.py`; **APLICADA en producción el 2026-12-12** con
+  `pruebas/auditoria_48/desplegar_48.py`, una sola vez, en ventana con CONFIRMACIÓN EXPLÍCITA DE PIO: `PREFLIGHT_48_OK`
+  12:16:59 UTC, `APLICADA` 12:18:25–12:18:36 UTC desde `4047528`, `POSTCHECK_48_OK` 12:19:01 UTC; evidencias en
+  `C:\ControlFarmacias\evidencias_48\`. `desplegar_48` no se vuelve a ejecutar):** estado nuevo `NO_REQUIERE_CONCILIACION` en `facturas.estado_conciliacion_cf`.
   El núcleo de normalización (el de la 42) guarda en ese estado, con `requiere_conciliacion_albaranes` false y el evento
   `FACTURA_SERVICIO_SIN_CONCILIACION`, solo la factura que llega con la marca `servicio` y la pasa en el servidor
   (`cf_marca_servicio_valida`, V1–V8: formato y versión, emisor de la lista, sin albaranes, naturaleza, conceptos de la
   lista, tipo y validación, cuadre fiscal y vencimientos; espejo de las listas de `servicio_pio`, comprobado por test).
-  Marca inválida → error `MARCA_SERVICIO_INVALIDA` y no se persiste nada del documento; sin la marca, como hoy. El
+  Marca inválida → error `MARCA_SERVICIO_INVALIDA` y no se persiste nada del documento; **es un defecto del documento**
+  (DECISIÓN DE PIO, 2026-12-12): con la 37, el documento va a `REVISION` en el primer fallo, sin reintentos
+  (`MOTIVOS_DEFECTO_DOCUMENTO` en `src/facturas/runtime_supabase/clasificacion_fallos.py`). Sin la marca, como hoy. El
   estado solo se elige al crear la factura (`on conflict` no lo cambia). Defensa doble: la elegibilidad da
   `NO_APTA`/`FACTURA_SERVICIO` y el reintento manual la rechaza (`FACTURA_NO_REQUIERE_CONCILIACION`). Nunca entra en la
   cola ni cuenta para el tope de apartadas. Solo esquema y funciones: ninguna factura ya guardada cambia de estado y
@@ -1452,13 +1458,14 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
     confirmado esta regla de prioridad (motor H7-REAL-8). Para los conceptos de la lista blanca la sustituye
     «manda la factura» (siguiente punto).
   - **«Manda la factura» (implementado en la web, commit `aab5d58` de `web/fase1`; DECISIONES DE PIO del 2026-12-04
-    y 2026-12-11; el punto 4, Marc, 2026-12-13). La web es la autoridad del motor; aquí solo se registra:**
+    y 2026-12-11; el punto 4, DECISIÓN DE PIO, 2026-12-13). La web es la autoridad del motor; aquí solo se registra:**
     1. **Lista blanca `CONCEPTOS_CON_CIF`** en «RS Pago mayorista» de PIO: **ALLIANCE, COFARES y FEDERACIÓ**
        (Fedefarma con autoridad nocturna desde la noche del 11 al 12/12). Para ellos sustituye a «cuenta el mayor» de
        H7B-D5; el resto de conceptos sigue con «gana el mayor». Si la fila de un concepto de la lista blanca no
        aparece, vuelve a la regla anterior: no deja vencimientos fuera.
     2. **Decena cerrada o parcial:** plazo = mediana de (vencimiento − fecha de factura) por proveedor; ciclo de
-       facturación según la regla 8 (Alliance por decena, Cofares por quincena, Fedefarma por mes). Una decena está
+       facturación del proveedor: Alliance por decena, Cofares por quincena, Fedefarma y laboratorios por mes
+       (DECISIÓN DE PIO, 2026-12-04). Una decena está
        **cerrada** cuando ha pasado el fin del periodo de facturación que vence en ella más 5 días.
        - **Cerrada:** manda la factura, con aviso si difiere del Excel en 0,10 € o más o si la fecha cae fuera de
          ±3 días.
@@ -1466,7 +1473,7 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
          `p` y sin aviso.
     3. Si hay factura en la decena, el **apunte manual no suma**: se ve y se sugiere sustituirlo.
     4. Las **facturas de servicio de Fedefarma** (`NO_REQUIERE_CONCILIACION`, migración 48) cuentan en la fila
-       FEDERACIÓ del Excel (Marc, 2026-12-13). La web solo lee ese estado.
+       FEDERACIÓ del Excel (DECISIÓN DE PIO, 2026-12-13). La web solo lee ese estado.
     5. **Préstamos de Alliance** (CREDIT ALLIANCE, «RS Pago préstamos»; PIO 4.120,25 € y RITA 4.476,19 € al mes,
        hasta enero de 2029): fuera de esta regla.
   - **La media no se define en la BD ni en el diseño (H7B-D4 corregida):** es la regla del motor de la web

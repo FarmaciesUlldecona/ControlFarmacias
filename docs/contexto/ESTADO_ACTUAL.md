@@ -1,7 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
-48 detectada y migración 48 PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
+Actualizado: 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
+48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
 0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
 declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
@@ -560,6 +561,29 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
+### Migración 48 aplicada y tandas 1 y 2 de Fedefarma (2026-12-12 y 2026-12-13)
+
+- **48-D (2026-12-12, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_48_OK` (12:16:59 UTC),
+  `desplegar_48` `APLICADA` una sola vez desde `4047528` (12:18:25–12:18:36 UTC, sha LF `eaa27791…e633`) y
+  `POSTCHECK_48_OK` (12:19:01 UTC; el check de `estado_conciliacion_cf` admite `NO_REQUIERE_CONCILIACION`).
+  Evidencias en `C:\ControlFarmacias\evidencias_48\` (`VENTANA_48.md`, `SHA256SUMS.txt`). `desplegar_48` no se vuelve
+  a ejecutar. Pendiente: pasar los ensayos de la 48 a `SUITE_HISTORICA` (commit con código).
+- **Tanda 1 (2026-12-12, los 13 documentos sin factura de servicio; `evidencias_48\tanda1`):** 2BJ 13/13
+  `NORMALIZADA`; la 04 (segundo PDF de VN2605-0006193, la factura ya existía) correcta por decisión de Pio. 2BP: 4
+  `CONCILIADA` (VN2605-0002771, -0003041, -0003545 y -0004858). La noche 12→13 (flags encendidos por Pio, excepción
+  suya a las 20:00) concilió las 5 siguientes (VN2605-0006193, -0007013, -0007286, -0007542 y -0008656) y apartó sin
+  forzar las 3 con `DIFERENCIA` (VN2605-0005112, -0007823 y -0008346; 3 de 20 apartadas). `NOCHE_OK`
+  (`C:\ControlFarmacias\evidencias_noche_1213\`).
+- **Tanda 2 (2026-12-13, los 16 documentos con factura de servicio; flags apagados y reprocesado de Pio;
+  `evidencias_48\tanda2`):** 2BJ 16/16 correctas por la regla ampliada de Pio (no crea las ya existentes, guarda
+  exactamente las nuevas que predice el plan y postcheck OK): 23 facturas nuevas, 0 duplicadas, 18 de servicio en
+  `NO_REQUIERE_CONCILIACION`. 2BP: VN2605-0003301 y -0004082 `CONCILIADA`; parada antes de VN2605-0005112
+  (`DIFERENCIA`). Flags encendidos de nuevo por Pio y comprobados `t | t | f | {PIO}`.
+- **Fedefarma tras las dos tandas:** los 29 PDF de la cola dan 36 facturas; 11 `CONCILIADA`, 18 de servicio sin
+  conciliación, 3 con `DIFERENCIA` apartadas (para Pio), VN2605-0003544-NVE `NO_APTA`, y VN2605-0005656, -0008095 y
+  -0008902 para la noche 13→14. Los 3 PDF que fallan cerrado (sin lector o `DOCUMENTO_INCOMPLETO`) no tienen
+  vencimientos desde el 12/12.
+
 ### Noche 11→12/12 y migración 48 preparada (2026-12-12)
 
 - **Noche 11→12 (READ_ONLY, `C:\ControlFarmacias\evidencias_noche_1112\`):** `NOCHE_OK` con `f9e5026`, sin errores
@@ -570,7 +594,8 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Cashflow de las 23:45:** `OK`, 5.274 filas, vigente, con el Excel corregido por Pio. Las tres celdas de Alliance
   pedidas cuadran al céntimo con la base: DK41 (01–10/01/27) 35.022,98; DN41 (01–10/02/27) 40.529,37; DO41
   (11–20/02/27) 457,86.
-- **Regla FACTURA DE SERVICIO conectada y migración 48 PREPARADA SIN DESPLEGAR** (ver REGLAS_CRITICAS):
+- **Regla FACTURA DE SERVICIO conectada y migración 48 entonces PREPARADA SIN DESPLEGAR** (aplicada el 2026-12-12,
+  sección de arriba; ver REGLAS_CRITICAS):
   `servicio_pio` 1.1.0 (tipo, naturaleza, incidencias, cuadre fiscal y vencimientos; `marca()`), migración 48 y su
   rollback generados por `pruebas/auditoria_48/generar_migracion_48.py`, `desplegar_48.py` y PG17
   (`test_integracion_pg17_48.py`, con el worker manual real sobre un PDF de Fedefarma del espejo y el ensayo del
