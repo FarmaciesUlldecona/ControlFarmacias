@@ -70,7 +70,10 @@ def base_efimera(pg17_contenedor, pg17_plantilla):
     yield crear
     for db in creadas:
         pgl.cerrar_sesiones(pg17_contenedor, db)
-        pgl._docker("exec", pg17_contenedor, "dropdb", "-U", "postgres", "--if-exists", db, comprobar=False)
+        try:  # P1: como el antiguo dropdb --if-exists sin comprobar el resultado
+            pgl.borrar_base(pg17_contenedor, db, forzar=False)
+        except RuntimeError:
+            pass
 
 
 @pytest.fixture

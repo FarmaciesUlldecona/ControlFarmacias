@@ -233,6 +233,7 @@ def pg17_contenedor():
         yield nombre
     finally:
         pgl.cerrar_sesiones(nombre)
+        pgl.cerrar_admin(nombre)
         pgl._docker("rm", "-f", nombre, comprobar=False)
 
 
@@ -264,6 +265,7 @@ def pg17_contenedor_tcp():
         yield nombre, puerto
     finally:
         pgl.cerrar_sesiones(nombre)
+        pgl.cerrar_admin(nombre)
         pgl._docker("rm", "-f", nombre, comprobar=False)
 
 
@@ -302,4 +304,4 @@ def pg17_nueva_base(pg17_contenedor, pg17_plantilla):
     yield crear
     pgl.cerrar_sesiones()
     for db in creadas:
-        pgl._docker("exec", pg17_contenedor, "dropdb", "-U", "postgres", "--force", "--if-exists", db)
+        pgl.borrar_base(pg17_contenedor, db)  # P1: DROP DATABASE IF EXISTS ... WITH (FORCE) por la sesion larga

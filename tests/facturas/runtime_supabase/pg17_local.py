@@ -153,6 +153,48 @@ def cerrar_sesiones(contenedor: str | None = None, db: str | None = None) -> Non
         _SESIONES.pop(clave).cerrar()
 
 
+# P1 (DECISION DE PIO, 2026-12-13): las bases se crean y se borran con SQL por una sesion larga sobre ``postgres``
+# (una por contenedor) en lugar de ``docker exec createdb``/``dropdb``, que en el servidor ejecutan esas mismas
+# sentencias. Medido en un contenedor desechable: crear ~264 ms -> ~44 ms, borrar ~239 ms -> ~13 ms. Esta sesion no
+# es de ninguna base de test: ``cerrar_sesiones()`` no la cierra entre tests; ``cerrar_admin`` la cierra al retirar
+# el contenedor. Ante un error psql termina (ON_ERROR_STOP) y la siguiente llamada abre otra.
+_ADMIN: dict[str, _Sesion] = {}
+_NOMBRE_BASE = re.compile(r"^[a-z0-9_]{1,63}$")
+
+
+def _identificador(nombre: str) -> str:
+    if not isinstance(nombre, str) or not _NOMBRE_BASE.match(nombre):
+        raise ValueError(f"nombre de base no admitido: {nombre!r}")
+    return f'"{nombre}"'
+
+
+def sql_admin(contenedor: str, sentencia: str) -> str:
+    sesion = _ADMIN.get(contenedor)
+    if sesion is None or not sesion.viva():
+        sesion = _ADMIN[contenedor] = _Sesion(contenedor, "postgres")
+    try:
+        return sesion.ejecutar(sentencia)
+    except RuntimeError:
+        _ADMIN.pop(contenedor, None)
+        raise
+
+
+def crear_base(contenedor: str, nombre: str, plantilla: str | None = None) -> None:
+    """``CREATE DATABASE`` (lo que hace ``createdb [-T plantilla]``); nadie puede estar conectado a la plantilla."""
+    sql_admin(contenedor, f"create database {_identificador(nombre)}"
+              + (f" template {_identificador(plantilla)}" if plantilla is not None else ""))
+
+
+def borrar_base(contenedor: str, nombre: str, *, forzar: bool = True) -> None:
+    """``DROP DATABASE IF EXISTS`` (lo que hace ``dropdb --if-exists [--force]``)."""
+    sql_admin(contenedor, f"drop database if exists {_identificador(nombre)}" + (" with (force)" if forzar else ""))
+
+
+def cerrar_admin(contenedor: str | None = None) -> None:
+    for clave in [k for k in _ADMIN if contenedor in (None, k)]:
+        _ADMIN.pop(clave).cerrar()
+
+
 class _Pg:
     def __init__(self, contenedor: str, db: str):
         self.contenedor = contenedor
@@ -660,8 +702,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "46": "45", "46_rollback": "46",
                                                  "47": "46", "47_rollback": "47",
                                                  "48": "47", "48_rollback": "48"}[variante])
-        cerrar_sesiones(contenedor, base)  # createdb -T exige que nadie este conectado al origen
-        _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", base, nombre)
+        cerrar_sesiones(contenedor, base)  # CREATE DATABASE ... TEMPLATE exige que nadie este conectado al origen
+        crear_base(contenedor, nombre, base)
         pg = _Pg(contenedor, nombre)
         if variante == "19":
             pg.sql(ROLLBACK_19.read_text(encoding="utf-8"))
@@ -806,7 +848,7 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
         return nombre
     assert variante in VARIANTES
     nombre = f"cf_plantilla_{variante}"
-    _docker("exec", contenedor, "createdb", "-U", "postgres", nombre)
+    crear_base(contenedor, nombre)
     pg = _Pg(contenedor, nombre)
     for path in CADENA:
         pg.sql(_expandir(path))
@@ -829,7 +871,7 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
 def base_desde(contenedor: str, plantilla: str) -> _Pg:
     db = "cf_caso_" + uuid.uuid4().hex[:12]
     cerrar_sesiones(contenedor, plantilla)  # el origen puede ser otra base de test con sesion abierta
-    _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", plantilla, db)
+    crear_base(contenedor, db, plantilla)
     return _Pg(contenedor, db)
 
 
