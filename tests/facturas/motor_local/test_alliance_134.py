@@ -122,10 +122,11 @@ def banco():
 
 
 def test_contrato_182_de_183_y_literalidad(banco):
-    # 179 de 179 en el banco del 2026-11-30; desde el 2026-12-02, 183 facturas con 08014334 rechazada.
-    assert len(banco["134"]) == 183
+    # 179 de 179 en el banco del 2026-11-30; desde el 2026-12-02, 183 facturas con 08014334 rechazada; desde el
+    # 2026-12-14, 188 (PDF de diciembre, segunda decena, 08014786 a 08014790, las 5 cumplen).
+    assert len(banco["134"]) == 188
     assert {f.factura for f in banco["134"] if not f.cumple} == RECHAZADAS_134
-    assert banco["literalidad_134"] == {"LITERALIDAD_OK": 183}
+    assert banco["literalidad_134"] == {"LITERALIDAD_OK": 188}
     assert {f.factura for f in banco["133"] if not f.cumple} == RECHAZADAS_133
     # Ninguna que cumplia con la 1.3.3 deja de cumplir.
     assert not ({f.factura for f in banco["133"] if f.cumple} - {f.factura for f in banco["134"] if f.cumple})

@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -560,6 +560,22 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   importador del extracto del banco.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
+
+### Diseño B y migración 49 preparada (2026-12-14)
+
+- **Decisiones de Pio (2026-12-14):** aprobadas las 8 recomendaciones del diseño B (de lectura IA confirmada a
+  factura guardada); diseño reescrito en `C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_PROMOCION_IA.md`
+  y reglas en REGLAS_CRITICAS (lector genérico con IA).
+- **Paso 1, migración 49 PREPARADA SIN DESPLEGAR:** `sql/migrations/49_cf_lecturas_ia.sql` y su rollback,
+  `pruebas/auditoria_49/desplegar_49.py`, plantillas `49` y `49_rollback` en `pg17_local.py` y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py` (33 en verde). Preflight de ensayo en producción
+  (solo lectura): `OK_SALVO_FLAGS` (las 7 salvo la 5, flags encendidos), en `C:\ControlFarmacias\evidencias_49\`.
+  La ventana, con Pio y antes de las 20:00: push, flags apagados, preflight, `desplegar_49` una vez, postcheck, flags
+  encendidos y comprobación.
+- **Contadores del lector IA (pasada del 14/12 10:30, sin PDF nuevos):** N = 5 alcanzado por Dermofarm (11), Hygie31
+  (9) y Pierre Fabre (6); K = 12 por nadie; 71 `AUTO_OK` sin confirmar. Arkopharma A2007731 sale `AUTO_OK` con fecha
+  27/07/2020: el PDF dice esa fecha (abono antiguo) y los validadores no comprueban el rango de fechas (propuesta a
+  Pio).
 
 ### Migración 48 aplicada y tandas 1 y 2 de Fedefarma (2026-12-12 y 2026-12-13)
 

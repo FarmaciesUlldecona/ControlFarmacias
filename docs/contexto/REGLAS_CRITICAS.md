@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
+Actualizado: 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
+lecturas IA y confirmaciones de solo inserción; `cf_lecturas_ia` ya no va en la 44 sino en la 49); 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
 documento; Cashflow «manda la factura» registrado desde la web y orden revisor antes de la suite; decisiones de Pio);
 2026-12-12 (regla FACTURA DE SERVICIO conectada: `servicio_pio` 1.1.0 con cuadre fiscal y
 vencimientos, migración 48 entonces PREPARADA SIN DESPLEGAR con el estado `NO_REQUIERE_CONCILIACION`, la marca validada en el
@@ -458,8 +459,23 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y
         una puerta horaria de 08:00 a 19:30. Nunca con la noche `EN_CURSO`. Se lanza con `claude -p`, sin API: con
         una credencial de API en el entorno, aborta. La tarea programada la crea Pio;
-      - **staging en local durante la sombra.** La tabla `cf_lecturas_ia` va en la **migración 44**, después de la 43
-        («Actualizar ahora»), con preflight y la confirmación de Pio;
+      - **staging en local durante la sombra.** La tabla `cf_lecturas_ia` va en la **migración 49** (la 43 y la 44 no
+        existen y ya no pueden usarse: cada migración exige la anterior), con preflight y la confirmación de Pio;
+      - **diseño B, de lectura IA confirmada a factura guardada (DECISIONES DE PIO, 2026-12-14; diseño en
+        `C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_PROMOCION_IA.md`):**
+        1. dos migraciones y dos ventanas: la **49** solo crea las tablas de lecturas (`cf_lecturas_ia`) y de
+           confirmaciones (`cf_lecturas_ia_confirmaciones`), de solo inserción, sin cambiar nada de lo existente; la
+           **50** hace que la persistencia acepte la confirmación de Pio como evidencia;
+        2. la evidencia es la confirmación de Pio (la de página + literal de la IA queda como mejora);
+        3. los SÍ ya dados cuentan, atados al hash de la lectura actual; si la lectura cambia, se confirma otra vez;
+        4. las facturas de laboratorio se guardan `PENDIENTE_CONCILIAR` y fuera de la noche hasta que haya regla; las
+           de servicio, con la 48 (`NO_REQUIERE_CONCILIACION`);
+        5. ninguna factura de laboratorio se promociona hasta que la web defina, por CIF, su fila del cashflow;
+        6. la SL titular de Sant Lluc 34 se guarda como PIO con su marca; la luz de RITA de Fenie no se guarda y su
+           saldo va aparte;
+        7. los PDF con un vencimiento compartido por varias facturas quedan bloqueados al principio;
+        8. promoción por tandas de 5 con ventana; nada automático hasta dos semanas en sombra con 0 `AUTO_OK` falsos
+           (punto siguiente);
       - **la promoción automática a producción de las AUTO_OK NO está aprobada.** Se decide tras **dos semanas de
         sombra con 0 AUTO_OK falsos**, con una decisión expresa de Pio registrada aquí. Hasta entonces, todo pasa a
         producción solo con la confirmación de Pio;
@@ -1173,6 +1189,20 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   falla, ninguna marca y, de noche, F2 (a) como hasta ahora. El recuento de servicio va al `informe.json` y al
   `resumen.txt` de la noche, no a `cf_noches_automaticas` (columnas fijas de la 32). La web debe saber que existe el
   estado nuevo antes de la ventana.
+  **Migración 49 (diseño B, paso 1; DECISIONES DE PIO del 2026-12-14; PREPARADA SIN DESPLEGAR:
+  `sql/migrations/49_cf_lecturas_ia.sql` y su rollback, `pruebas/auditoria_49/desplegar_49.py`, ensayo en
+  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py`; la ventana, con Pio):** solo crea objetos nuevos.
+  `cf_lecturas_ia`: una fila por factura y lectura del lector IA (solo PIO; relectura = fila nueva, unicidad por sha
+  del PDF + número + `leido_at`), con el hash `lectura_sha256` calculado por la BD al insertar (sha256 de
+  `lectura::text` en UTF-8; si quien inserta trae otro, `LECTURA_IA_SHA256_NO_COINCIDE`).
+  `cf_lecturas_ia_confirmaciones`: SÍ/NO de Pio sobre una lectura, válido solo para el hash de esa lectura
+  (`CONFIRMACION_IA_HASH_NO_COINCIDE`), NO con motivo, actor `Pio`, origen `EXCEL`/`WEB`/`CARGA_INICIAL`, nunca con
+  fecha futura; la vigente es la última. Las dos tablas son de solo inserción (`CF_LECTURAS_IA_SOLO_INSERCION` ante
+  UPDATE, DELETE o TRUNCATE de cualquier rol), con RLS sin políticas, y solo su propietario tiene privilegios (también
+  sobre las tres funciones nuevas): se retiran recorriendo la ACL, sin nombrar ningún rol. Sin roles nuevos: quién
+  escribe se decide en el paso 2. Ningún dato ni objeto existente cambia (las postcondiciones comparan conteos,
+  huellas, configuración y todas las funciones anteriores de `public`). Rollback exacto al esquema 48 solo con las
+  tablas vacías; con datos, `ROLLBACK_49_CON_DATOS`. Exige la 48 (`MIGRACION_48_AUSENTE`).
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de

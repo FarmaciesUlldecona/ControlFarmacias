@@ -12,6 +12,10 @@ decena) con 4 facturas mas (08014332 a 08014335): 95 documentos y 183 facturas. 
 2026-12-07): 183 de 183 en el contrato y 183 en literalidad. Con la 1.3.4, 182: la unica rechazada es 08014334
 (RECHAZOS_ESPERADOS_134: dos filas con tipo de pedido «DIRECTO» en ABONOS, que la 1.3.4 no promueve y la 1.3.5 lee como
 abonos sin albaran, DECISION DE PIO del 2026-12-04). La 1.3.3 da 174 de 183 (RECHAZOS_ESPERADOS_133) y la 1.3.2, 170.
+El 2026-12-14 entra otro PDF de PIO de diciembre (segunda decena) con 5 facturas (08014786 a 08014790) que cumplen con
+todas las versiones: 96 documentos y 188 facturas; el registro 188 de 188, la 1.3.4 187, la 1.3.3 179 y la 1.3.2 175,
+con los mismos rechazos. (Antes, ese mismo dia, hubo en su lugar un PDF con 4 facturas de otra titular, 08014706 a
+08014709; Pio lo retiro y puso el correcto.)
 
 Las 13 facturas que el contrato rechaza con la 1.3.2 son todas TOTAL_DOCUMENTAL_NO_EXPLICADO, con causa documental
 explicada. En las 11 del banco del 2026-11-28 el residuo, tras sumar lo que falta, es de 0,12 o menos:
@@ -111,16 +115,16 @@ def banco():
 def test_banco_alliance_completo_con_el_lector_del_registro(banco):
     documentos, sin_salida, facturas_132, facturas_133, literalidad, versiones, facturas_registro, facturas_134 = banco
     assert versiones == {"1.3.5"}  # el registro elige la 1.3.5 (Pio, 2026-12-07)
-    assert (documentos, sin_salida, len(facturas_registro)) == (95, 13, 183)
-    assert sum(f.cumple for f in facturas_registro) == 183
-    assert literalidad == {"LITERALIDAD_OK": 183}
-    # La 1.3.4, como referencia: 182, con 08014334 rechazada por sus dos filas DIRECTO.
-    assert len(facturas_134) == 183 and sum(f.cumple for f in facturas_134) == 182
+    assert (documentos, sin_salida, len(facturas_registro)) == (96, 13, 188)
+    assert sum(f.cumple for f in facturas_registro) == 188
+    assert literalidad == {"LITERALIDAD_OK": 188}
+    # La 1.3.4, como referencia: 187, con 08014334 rechazada por sus dos filas DIRECTO.
+    assert len(facturas_134) == 188 and sum(f.cumple for f in facturas_134) == 187
     rechazadas = {f.factura: f.fallos for f in facturas_134 if not f.cumple}
     assert {k: v[0]["diferencia"] for k, v in rechazadas.items()} == RECHAZOS_ESPERADOS_134
     assert all([x["codigo"] for x in v] == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"] for v in rechazadas.values())
-    assert len(facturas_133) == 183 and sum(f.cumple for f in facturas_133) == 174
-    assert len(facturas_132) == 183 and sum(f.cumple for f in facturas_132) == 170
+    assert len(facturas_133) == 188 and sum(f.cumple for f in facturas_133) == 179
+    assert len(facturas_132) == 188 and sum(f.cumple for f in facturas_132) == 175
 
 
 def test_lista_cerrada_de_rechazos_esperados_132(banco):
@@ -140,7 +144,7 @@ def test_alliance_no_rompe_los_otros_cuatro_controles(banco, indice):
     resultados = collections.Counter(
         (f.controles["cif_emisor"]["resultado"], f.controles["tipo_documento"]["resultado"],
          f.controles["vencimientos"]["resultado"], f.controles["cuadre_fiscal"]["resultado"]) for f in facturas)
-    assert resultados == {("OK", "OK", "NO_APLICA (DERIVADO R14)", "OK"): 183}
+    assert resultados == {("OK", "OK", "NO_APLICA (DERIVADO R14)", "OK"): 188}
     assert {f.controles["tipo_documento"]["tipo"] for f in facturas} == {"FACTURA_DUPLICADO"}
     assert {f.controles["cif_emisor"]["cif"] for f in facturas} == {"A50004324"}
 
@@ -163,7 +167,7 @@ RECHAZOS_ESPERADOS_133 = {
 
 def test_banco_alliance_133(banco):
     facturas, facturas_133 = banco[2], banco[3]
-    assert len(facturas_133) == 183 and sum(f.cumple for f in facturas_133) == 174
+    assert len(facturas_133) == 188 and sum(f.cumple for f in facturas_133) == 179
     rechazadas = {f.factura: f.fallos for f in facturas_133 if not f.cumple}
     assert {k: v[0]["diferencia"] for k, v in rechazadas.items()} == RECHAZOS_ESPERADOS_133
     assert all([x["codigo"] for x in v] == ["TOTAL_DOCUMENTAL_NO_EXPLICADO"] for v in rechazadas.values())

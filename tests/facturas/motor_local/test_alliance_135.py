@@ -113,10 +113,11 @@ def banco():
 
 
 def test_contrato_183_de_183_y_literalidad(banco):
-    assert len(banco["135"]) == len(banco["134"]) == 183
+    # 183 hasta el 2026-12-13; desde el 2026-12-14, 188 (PDF de diciembre, segunda decena, 08014786 a 08014790).
+    assert len(banco["135"]) == len(banco["134"]) == 188
     assert all(f.cumple for f in banco["135"])
     assert {f.factura for f in banco["134"] if not f.cumple} == {"08014334"}
-    assert banco["literalidad_135"] == {"LITERALIDAD_OK": 183}
+    assert banco["literalidad_135"] == {"LITERALIDAD_OK": 188}
 
 
 def test_repeticion_solo_cambia_08014334(banco):
