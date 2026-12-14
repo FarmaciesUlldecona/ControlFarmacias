@@ -905,8 +905,8 @@ def test_la_relectura_no_hereda_la_marca(tmp_path, monkeypatch):
 # --------------- 0.6.0: vencimientos visibles, comprobacion al escribir, COMENTARIO DE PIO y notas (Pio, 2026-12-10)
 
 
-def _validada(*facturas: dict, texto: str = "") -> list[dict]:
-    return o.validar_y_sanear({"facturas": list(facturas)}, texto)
+def _validada(*facturas: dict, texto: str = "", leido: dt.date = dt.date(2026, 12, 4)) -> list[dict]:
+    return o.validar_y_sanear({"facturas": list(facturas)}, texto, leido)
 
 
 def test_vencimientos_excel_leido_dos_y_abono_en_positivo():
@@ -1341,3 +1341,26 @@ def test_salida_solo_la_carpeta_exacta(modulo, monkeypatch, tmp_path):
     sub = str(o.SALIDA_POR_DEFECTO / "subcarpeta")
     with pytest.raises(SystemExit):
         o.main(["--salida", sub]) if modulo == "orquestador" else s.main(["--salida", sub, "--csv", str(tmp_path / "c")])
+
+
+# ---------------- 0.8.0: la validacion recibe el dia de la lectura (validadores 2.6.0, DECISION DE PIO, 2026-12-14)
+
+
+def test_sin_dia_de_lectura_no_se_valida():
+    with pytest.raises(TypeError):
+        o.validar_y_sanear({"facturas": [factura()]}, "", None)
+
+
+def test_pasada_manda_a_revision_una_fecha_fuera_de_rango(tmp_path):
+    e = Escenario(tmp_path)
+    vieja = factura(fecha="27/07/2020", vencimientos=[{"fecha": "27/07/2020", "importe": "104,50"}])
+    e.pdf("viejo.pdf", respuesta=respuesta_ok(vieja), texto="FACTURA F-1 27/07/2020")
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    o.pasada(e.salida, e.dep())
+    lecturas = {json.loads(p.read_text(encoding="utf-8"))["ruta"].replace("\\", "/").split("/")[-1]:
+                json.loads(p.read_text(encoding="utf-8")) for p in (e.salida / "lecturas").glob("*.json")}
+    viejo = lecturas["viejo.pdf"]["facturas"][0]["validacion"]
+    assert viejo["resultado"] == "REVISION" and viejo["causas"] == ["FECHA:FUERA_DE_RANGO"]
+    bueno = lecturas["bueno.pdf"]["facturas"][0]["validacion"]
+    assert bueno["resultado"] == "AUTO_OK" and bueno["validadores"]["FECHA"] == "OK"
+    assert lecturas["viejo.pdf"]["validadores"] == "2.6.0" and lecturas["viejo.pdf"]["orquestador"] == "0.8.0"

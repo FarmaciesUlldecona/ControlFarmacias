@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
+Actualizado: 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
+`REVISION`; decisión de Pio); 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
 lecturas IA y confirmaciones de solo inserción; `cf_lecturas_ia` ya no va en la 44 sino en la 49); 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
 documento; Cashflow «manda la factura» registrado desde la web y orden revisor antes de la suite; decisiones de Pio);
 2026-12-12 (regla FACTURA DE SERVICIO conectada: `servicio_pio` 1.1.0 con cuadre fiscal y
@@ -454,6 +455,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           PIO, con el importador del extracto del banco (no implementado);
         - `--salida` del orquestador y de `sembrar_comentarios`: solo la carpeta exacta del staging, sin
           subcarpetas;
+        **Desde el 2026-12-14 (DECISIÓN DE PIO; validadores IA 2.6.0 y orquestador 0.8.0, en sombra; caso
+        Arkopharma A2007731, un abono de 2020 que salió `AUTO_OK`):** validador `FECHA` con el día de la lectura
+        (`leido_at`) como referencia: la fecha de factura entre la lectura − 365 días y la lectura + 7 días, y cada
+        vencimiento impreso con fecha entre la fecha de factura y la fecha de factura + 365 días. Fuera de rango,
+        `FECHA:FUERA_DE_RANGO` y `REVISION`. Sin fecha de factura legible, `NO_APLICA` (ya falla `CAMPOS`). El
+        orquestador pasa siempre la referencia; sin ella no valida. Las lecturas ya guardadas no se revalidan;
       - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
         lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y

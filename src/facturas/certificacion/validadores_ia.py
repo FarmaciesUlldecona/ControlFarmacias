@@ -63,6 +63,14 @@ separacion por tipo de documento de la 2.2.0 (devolucion de Ecoceutics / puntos 
 Comercializadora Regulada (gas), Aguas de Barcelona (agua) y Dictator. Con otro emisor sigue ``OTRO``. La
 clasificacion se calcula al leer: las lecturas ya guardadas no cambian (las 12 de ese dia van por la decision de Pio
 del staging).
+
+2.6.0 (DECISION DE PIO, 2026-12-14; Arkopharma A2007731, un abono de 2020 que salio AUTO_OK): validador ``FECHA``,
+plausibilidad de las fechas respecto del dia de la lectura (``referencia``):
+- la fecha de factura, entre la referencia - 365 dias y la referencia + 7 dias;
+- cada vencimiento impreso con fecha legible, entre la fecha de factura y la fecha de factura + 365 dias.
+Fuera de rango: ``FECHA:FUERA_DE_RANGO`` (REVISION). Sin fecha de factura legible: ``NO_APLICA`` (ya falla CAMPOS).
+Solo se evalua si se pasa ``referencia`` (el orquestador pasa siempre el dia de ``leido_at``); sin ella (banco de
+regresion) el validador no aparece y el resultado no cambia. Las lecturas ya guardadas no se revalidan.
 """
 from __future__ import annotations
 
@@ -77,13 +85,16 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
 RE_DE_IVA = {Decimal("21"): Decimal("5.2"), Decimal("10"): Decimal("1.4"), Decimal("4"): Decimal("0.5"),
              Decimal("0"): Decimal("0")}
 TOPE_TOLERANCIA_SUMA = Decimal("0.50")
+DIAS_FECHA_ANTERIOR = 365  # 2.6.0: fecha de factura como mucho un ano antes de la lectura
+DIAS_FECHA_POSTERIOR = 7  # 2.6.0: y como mucho una semana despues
+DIAS_VENCIMIENTO_MAX = 365  # 2.6.0: vencimiento entre la fecha de factura y un ano despues
 CIF_FEDEFARMA = "F08173395"
 PCT_RETENCION_CF = Decimal("19")
 RESULTADOS_OK = ("OK", "OK_R14", "OK_VENCIMIENTO_COMUN", "OK_PLAZO", "OK_DECLARADO_PIO", "NO_APLICA")
@@ -522,9 +533,26 @@ def validar_texto(f: dict, texto: str | None) -> str:
     return "OK" if _fecha_en_texto(fecha(f.get("fecha")), texto) else "FECHA_NO_EN_TEXTO"
 
 
-def validar_factura(f: dict, doc_facturas: Sequence[dict] = (), texto: str | None = None) -> dict:
+def validar_fecha(f: dict, referencia: dt.date) -> str:
+    """2.6.0: fecha de factura en [referencia - 365, referencia + 7] y cada vencimiento impreso en [fecha, fecha + 365]."""
+    fecha_f = _fecha_iso(f.get("fecha"))
+    if fecha_f is None:
+        return "NO_APLICA"  # sin fecha legible ya falla CAMPOS
+    if not (referencia - dt.timedelta(days=DIAS_FECHA_ANTERIOR) <= fecha_f
+            <= referencia + dt.timedelta(days=DIAS_FECHA_POSTERIOR)):
+        return "FUERA_DE_RANGO"
+    for x in f.get("vencimientos") or []:
+        fecha_v = _fecha_iso(x.get("fecha")) if isinstance(x, dict) else None
+        if fecha_v is not None and not (fecha_f <= fecha_v <= fecha_f + dt.timedelta(days=DIAS_VENCIMIENTO_MAX)):
+            return "FUERA_DE_RANGO"
+    return "OK"
+
+
+def validar_factura(f: dict, doc_facturas: Sequence[dict] = (), texto: str | None = None,
+                    referencia: dt.date | None = None) -> dict:
     """Todos los validadores de una factura leida por la IA. Pura: no lee nada ni escribe nada.
 
+    ``referencia`` (2.6.0): el dia de la lectura; si se pasa, se anade el validador FECHA.
     Devuelve {"validadores", "causas", "resultado" (AUTO_OK / REVISION), "derivado_tipo", "procedencia",
     "notas" (cuantas; no bloquean), "version"}."""
     tramos = tramos_validos(f)
@@ -537,6 +565,8 @@ def validar_factura(f: dict, doc_facturas: Sequence[dict] = (), texto: str | Non
          "DUDAS_LECTURA": validar_dudas(f)}
     if ret != "NO_APLICA":
         v["RETENCION_CF"] = ret
+    if referencia is not None:
+        v["FECHA"] = validar_fecha(f, referencia)
     causas = [f"{k}:{r}" for k, r in v.items() if r not in RESULTADOS_OK]
     procedencia = []
     if t["derivado_tipo"] and not causas:
@@ -552,6 +582,7 @@ def validar_factura(f: dict, doc_facturas: Sequence[dict] = (), texto: str | Non
             "notas": len(dudas_y_notas(f)[1]), "version": VERSION}
 
 
-def validar_documento(facturas: Sequence[dict], texto: str | None = None) -> list[dict]:
+def validar_documento(facturas: Sequence[dict], texto: str | None = None,
+                      referencia: dt.date | None = None) -> list[dict]:
     """Valida cada factura de un documento (los vencimientos comunes se miran sobre todas)."""
-    return [validar_factura(f, facturas, texto) for f in facturas]
+    return [validar_factura(f, facturas, texto, referencia) for f in facturas]

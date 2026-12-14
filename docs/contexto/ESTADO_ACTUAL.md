@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -556,6 +556,11 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Validadores 2.5.0 (decisión de Pio, 2026-12-11):** Pio confirma la SL titular de Sant Lluc 34, que paga PIO;
   dada de alta por pareja (`SL_SANT_LLUC`) con Endesa, Comercializadora Regulada, Aguas de Barcelona y Dictator
   (la misma SL en los 12 PDF). Vale para las facturas nuevas; las 12 ya leídas siguen por `destinatario_pio.json`.
+- **Validadores 2.6.0 y orquestador 0.8.0 (decisión de Pio, 2026-12-14):** validador `FECHA` (fecha de factura entre
+  la lectura − 365 y + 7 días; vencimientos entre la fecha de factura y + 365 días; fuera, `REVISION`). Medido sobre
+  las 128 facturas del staging: solo Arkopharma A2007731 (abono de 2020, `AUTO_OK` con la 2.5.0) habría ido a
+  `REVISION`; TOTALCARE G/21.506 sin fecha sale `NO_APLICA` y ya estaba en `REVISION`. Las lecturas guardadas no se
+  revalidan. El banco de regresión (296 lecturas, 268 `AUTO_OK`) no cambia: sin referencia el validador no aparece.
 - **Pendiente:** saldo PIO↔RITA (1.664,94 € a favor de PIO del 15/06 al 19/10, si no hay compensaciones) con el
   importador del extracto del banco.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera

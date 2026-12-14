@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.7.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.8.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -79,6 +79,8 @@ VERSION = "0.7.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # ``destinatario_pio.json`` guarda la decision de Pio por lectura (PIO, PIO_POR_CUENTA_DE_RITA, RITA o APARTAR) y el
 # Excel la aplica sin releer; una lectura cuyo PDF ya no esta en FACTURES PIO se marca ``pdf_retirado`` en el indice.
 # RITA, APARTAR y PDF retirado salen del Excel y de los contadores de N=5.
+# 0.8.0 (DECISION DE PIO, 2026-12-14): la validacion recibe el dia de ``leido_at`` (validadores 2.6.0, validador FECHA:
+# fecha de factura y vencimientos en un rango razonable). Obligatorio: sin dia de lectura no se valida.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -351,9 +353,12 @@ def sanear_factura(f: dict) -> dict:
     return g
 
 
-def validar_y_sanear(lectura: dict, texto: str) -> list[dict]:
+def validar_y_sanear(lectura: dict, texto: str, leido: dt.date) -> list[dict]:
+    """``leido``: el dia de la lectura (0.8.0), referencia del validador FECHA."""
+    if not isinstance(leido, dt.date):
+        raise TypeError("validar_y_sanear exige el dia de la lectura")
     facturas = lectura["facturas"]
-    validaciones = v.validar_documento(facturas, texto)
+    validaciones = v.validar_documento(facturas, texto, leido)
     return [sanear_factura(f) | {"validacion": val} for f, val in zip(facturas, validaciones)]
 
 
@@ -548,9 +553,10 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
         r = leer_documento(ruta, salida, prompt, dep, timeout)
         leidos += 1
         paginas += n_paginas
-        entrada |= {"leido_at": dep.ahora().isoformat(), "uso": r["uso"]}
+        leido_at = dep.ahora()
+        entrada |= {"leido_at": leido_at.isoformat(), "uso": r["uso"]}
         if r["estado"] == "OK":
-            facturas = validar_y_sanear(r["lectura"], texto)
+            facturas = validar_y_sanear(r["lectura"], texto, leido_at.date())
             entrada |= {"estado": "LEIDO", "facturas": len(facturas),
                         "resultados": dict(Counter(f["validacion"]["resultado"] for f in facturas))}
             lectura = {

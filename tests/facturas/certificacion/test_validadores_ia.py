@@ -4,7 +4,10 @@ Lecturas sinteticas, sin datos de personas. El NIF de PIO sale de ``barrera_farm
 """
 from __future__ import annotations
 
+import datetime as dt
 from decimal import Decimal
+
+import pytest
 
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion import validadores_ia as v
@@ -145,8 +148,8 @@ DNI_FICTICIO = "12345678Z"
 EMISOR_FICTICIO = "B00000000"
 
 
-def test_version_250():
-    assert v.VERSION == "2.5.0"
+def test_version_260():
+    assert v.VERSION == "2.6.0"
 
 
 def test_prefijo_es_se_quita_solo_si_queda_un_nif_valido():
@@ -234,3 +237,59 @@ def test_funciones_puras_no_modifican_la_lectura():
     copia = {k: (list(x) if isinstance(x, list) else x) for k, x in f.items()}
     v.validar_factura(f)
     assert f == copia
+
+
+# --------------------- 2.6.0: FECHA, fechas en un rango razonable (DECISION DE PIO, 2026-12-14; Arkopharma A2007731)
+
+LEIDO = dt.date(2026, 12, 14)
+
+
+def test_sin_referencia_no_hay_validador_fecha():
+    """Banco de regresion: sin dia de lectura el validador no aparece y nada cambia."""
+    r = v.validar_factura(lectura(fecha="27-07-2020", vencimientos=[{"fecha": "27-07-2020", "importe": "126,20"}]))
+    assert "FECHA" not in r["validadores"] and r["resultado"] == "AUTO_OK"
+
+
+def test_fecha_en_rango_auto_ok():
+    r = v.validar_factura(lectura(), referencia=LEIDO)
+    assert r["validadores"]["FECHA"] == "OK" and r["resultado"] == "AUTO_OK"
+
+
+def test_abono_de_2020_va_a_revision():
+    """El caso de Arkopharma A2007731: la IA leyo bien una fecha de 2020; ahora no sale AUTO_OK."""
+    r = v.validar_factura(lectura(fecha="27-07-2020", vencimientos=[{"fecha": "27-07-2020", "importe": "126,20"}]),
+                          referencia=LEIDO)
+    assert r["resultado"] == "REVISION" and r["causas"] == ["FECHA:FUERA_DE_RANGO"]
+
+
+@pytest.mark.parametrize("fecha_f, esperado", [
+    ("14-12-2025", "OK"), ("13-12-2025", "FUERA_DE_RANGO"),  # como mucho 365 dias antes de la lectura
+    ("21-12-2026", "OK"), ("22-12-2026", "FUERA_DE_RANGO"),  # como mucho 7 dias despues
+])
+def test_limites_de_la_fecha_de_factura(fecha_f, esperado):
+    assert v.validar_fecha({"fecha": fecha_f, "vencimientos": []}, LEIDO) == esperado
+
+
+@pytest.mark.parametrize("fecha_v, esperado", [
+    ("10-06-2026", "OK"), ("09-06-2026", "FUERA_DE_RANGO"),  # no antes de la fecha de factura
+    ("10-06-2027", "OK"), ("11-06-2027", "FUERA_DE_RANGO"),  # como mucho 365 dias despues
+])
+def test_limites_del_vencimiento(fecha_v, esperado):
+    f = {"fecha": "10-06-2026", "vencimientos": [{"fecha": "10-07-2026", "importe": "1"}, {"fecha": fecha_v}]}
+    assert v.validar_fecha(f, LEIDO) == esperado
+
+
+def test_vencimiento_sin_fecha_legible_no_lo_juzga_fecha():
+    f = {"fecha": "10-06-2026", "vencimientos": [{"fecha": None, "importe": "1"}, {"fecha": "x"}, "no es un dict"]}
+    assert v.validar_fecha(f, LEIDO) == "OK"
+
+
+def test_sin_fecha_de_factura_no_aplica_y_falla_campos():
+    r = v.validar_factura(lectura(fecha=None), referencia=LEIDO)
+    assert r["validadores"]["FECHA"] == "NO_APLICA" and "CAMPOS:FALLO" in r["causas"]
+    assert "FECHA:NO_APLICA" not in r["causas"] and r["resultado"] == "REVISION"
+
+
+def test_validar_documento_pasa_la_referencia():
+    rs = v.validar_documento([lectura(), lectura(numero="VN2605-0000002", fecha="01-01-2020")], referencia=LEIDO)
+    assert [r["validadores"]["FECHA"] for r in rs] == ["OK", "FUERA_DE_RANGO"]
