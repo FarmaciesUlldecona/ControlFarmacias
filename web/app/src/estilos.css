@@ -147,7 +147,7 @@ a:hover { color: #0f252e; }
 .inicio { display: flex; flex-direction: column; gap: 22px; transition: opacity 0.15s; }
 .inicio[aria-busy='true'] { opacity: 0.6; }
 .contadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-@media (min-width: 1300px) { .contadores { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (min-width: 1300px) { .contadores { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .contador {
   position: relative; padding: 16px 16px 14px; text-decoration: none; color: var(--texto);
   display: flex; flex-direction: column; gap: 6px; min-height: 124px; overflow: hidden;

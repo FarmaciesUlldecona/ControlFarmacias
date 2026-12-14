@@ -365,13 +365,41 @@
       "proveedor_razon_social": "FEDEFARMA",
       "proveedor_cif_comparable": null,
       "fecha_factura": null
+    },
+    {
+      "vencimiento_id": "90000000-0000-4000-8000-000000000014",
+      "factura_id": "f0000000-0000-4000-8000-000000000009",
+      "numero_factura": "FD-SRV-26/0912",
+      "tipo_documento": "FACTURA",
+      "tipo_documento_documental": "FACTURA",
+      "sentido": "CARGO",
+      "proveedor": "FEDEFARMA",
+      "orden": 1,
+      "fecha_vencimiento": "2026-12-28",
+      "importe": 42.35,
+      "importe_conocido": true,
+      "literal": "Vto: 28/12/2026  42,35",
+      "importe_factura": 42.35,
+      "vencimientos_factura": 1,
+      "estado_normalizacion": "NORMALIZADA",
+      "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+      "estado_revision": "NO_REQUERIDA",
+      "pago": {
+        "estado": "SIN_DATOS_BANCARIOS",
+        "texto": "sin datos bancarios",
+        "color": "gris"
+      },
+      "proveedor_comercial": null,
+      "proveedor_razon_social": "FEDEFARMA",
+      "proveedor_cif_comparable": null,
+      "fecha_factura": null
     }
   ],
   "totales": {
-    "vencimientos": 13,
+    "vencimientos": 14,
     "sin_importe": 2,
     "sin_fecha": 0,
-    "importe_cargos_conocido": 1301.96,
+    "importe_cargos_conocido": 1344.31,
     "importe_abonos_conocido": -65.3,
     "sentido_no_documentado": 4
   },

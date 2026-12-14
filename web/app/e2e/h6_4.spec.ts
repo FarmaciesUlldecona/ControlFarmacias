@@ -90,7 +90,7 @@ test.describe('Calendario PC 1440', () => {
     // Segundo clic sobre la misma semana: quita el filtro.
     await page.locator('[data-semana="2026-11-02"]').click();
     await expect(chip).toHaveCount(0);
-    await expect(filas(page)).toHaveCount(13);
+    await expect(filas(page)).toHaveCount(14); // M48: +V14 (FEDEFARMA 28/12/2026)
     // Mes: botón «Ver este mes en la lista».
     await page.locator('[data-mostrar-periodo]').click();
     await expect(chip).toHaveText(/Calendario: Noviembre de 2026/);
@@ -107,7 +107,7 @@ test.describe('Calendario PC 1440', () => {
     await expect(dia(page, '2026-11-04')).toHaveAttribute('data-color-dia', 'rojo');
     // Un filtro inválido en la URL no filtra (falla cerrado) y no muestra chip.
     await page.goto('/vencimientos?cal=semana:2026-11-04');
-    await expect(filas(page)).toHaveCount(13);
+    await expect(filas(page)).toHaveCount(14); // M48: +V14
     await expect(chip).toHaveCount(0);
   });
 
@@ -162,7 +162,8 @@ test.describe('Calendario PC 1440', () => {
   test('lista: pestañas de Facturas con recuento, filtros nuevos (proveedor, sentido, importe, estado de la factura, revisión), búsqueda por importe y orden por columna, en la URL', async ({ page }) => {
     const pestana = (t: string) => page.getByRole('tab', { name: new RegExp(`^${t}`) });
     // H6-REAL: +V13 (FEDEFARMA: pendiente de conciliar, en revisión, no revisada por Pío).
-    await expect(page.locator('[data-pestana] .pestana-n')).toHaveText(['13', '6', '6', '3', '4']);
+    // M48: +V14 (F09, no requiere conciliación: solo cuenta en «Todas»).
+    await expect(page.locator('[data-pestana] .pestana-n')).toHaveText(['14', '6', '6', '3', '4']);
     await pestana('Conciliadas').click();
     await expect(filas(page)).toHaveCount(6);
     await expect(page).toHaveURL(/pestana=conciliadas/);

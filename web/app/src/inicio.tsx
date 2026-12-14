@@ -5,7 +5,7 @@ import type { CasoAtencion, Color, Importe, InicioDTO, VencimientoInicio } from 
 import { useApiRecargable } from './api.ts';
 import { NombreProveedor } from './ui.tsx';
 import { RevisarNocheResumen } from './revisar_noche.tsx';
-import { recuentoAlertas } from '../server/conciliacion.ts';
+import { notaSinConciliacion, recuentoAlertas } from '../server/conciliacion.ts';
 import { euros, fechaCorta, fechaLarga, hora, plural, porcentaje } from './formato.ts';
 
 const CLASE: Record<Color, string> = { verde: 'g', azul: 'b', naranja: 'o', rojo: 'r', gris: 'n' };
@@ -22,6 +22,9 @@ function contadores(d: InicioDTO): Contador[] {
   return [
     { clave: 'conciliadas', etiqueta: 'Conciliadas', n: d.conciliacion.CONCILIADA ?? 0, color: 'verde', pista: 'Cuadran con sus albaranes', a: '/conciliacion' },
     { clave: 'pendientes-conciliar', etiqueta: 'Pendientes de conciliar', n: d.conciliacion.PENDIENTE_CONCILIAR ?? 0, color: 'azul', pista: 'A la espera de cuadrar con albaranes', a: '/conciliacion' },
+    // M48-WEB: facturas de servicio (estado NO_REQUIERE_CONCILIACION o requiere_conciliacion_albaranes = false), gris.
+    { clave: 'no-requieren-conciliacion', etiqueta: 'No requieren conciliación', n: d.conciliacion.NO_APLICA ?? 0, color: 'gris',
+      pista: 'Servicios: fuera de la conciliación', a: '/facturas?estado=conc%3ANO_REQUIERE_CONCILIACION' },
     { clave: 'requieren-revision', etiqueta: 'Requieren revisión', n: d.requieren_revision, color: 'naranja', pista: 'Normalización o conciliación incompleta', a: '/conciliacion' },
     { clave: 'pendientes-procesar', etiqueta: 'Pendientes de procesar', n: d.documentos.pendientes_procesar, color: 'azul', pista: 'PDF en cola de lectura', a: '/facturas' },
     { clave: 'con-defecto', etiqueta: 'Con defecto', n: d.documentos.con_defecto, color: 'rojo', pista: 'PDF ilegible o en revisión manual', a: '/facturas' },
@@ -79,6 +82,9 @@ function Cobertura({ d }: { d: InicioDTO }) {
         <span className={`insignia ${sin > 0 ? 'o' : 'n'}`} data-sin-importe={sin}>
           {sin === 0 ? 'Todas las facturas tienen importe' : `${plural(sin, 'factura', 'facturas')} sin importe conocido, excluida${sin === 1 ? '' : 's'}`}
         </span>
+        {notaSinConciliacion(d.cobertura.facturas_sin_conciliacion) !== null && (
+          <span className="insignia n" data-sin-conciliacion={d.cobertura.facturas_sin_conciliacion}>{notaSinConciliacion(d.cobertura.facturas_sin_conciliacion)}</span>
+        )}
         <span className="insignia n">Pago: {d.pago.texto}</span>
       </div>
     </section>

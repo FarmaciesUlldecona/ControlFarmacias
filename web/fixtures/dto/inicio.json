@@ -2,7 +2,7 @@
   "farmacia": "PIO",
   "generado_at": "2026-11-02T08:00:00+00:00",
   "documentos": {
-    "total": 14,
+    "total": 15,
     "pendientes_procesar": 1,
     "con_defecto": 2,
     "sin_automatizar": 4,
@@ -11,39 +11,41 @@
       "PROCESANDO": 0,
       "EXTRAIDA": 0,
       "NORMALIZANDO": 0,
-      "NORMALIZADA": 7,
+      "NORMALIZADA": 8,
       "REVISION": 1,
       "ERROR": 1,
       "PROVEEDOR_NO_SOPORTADO": 4
     }
   },
   "facturas": {
-    "total": 8,
+    "total": 9,
     "sin_importe": 1,
-    "importe_total_conocido": 1962.86
+    "importe_total_conocido": 2005.21
   },
   "requieren_revision": 2,
   "normalizacion": {
     "PENDIENTE": 0,
     "NORMALIZANDO": 0,
-    "NORMALIZADA": 7,
+    "NORMALIZADA": 8,
     "REQUIERE_REVISION": 1
   },
   "conciliacion": {
     "PENDIENTE_CONCILIAR": 4,
     "CONCILIADA": 3,
     "REVISION_CONCILIACION": 1,
-    "NO_APLICA": 0
+    "NO_REQUIERE_CONCILIACION": 1,
+    "NO_APLICA": 1
   },
   "revision": {
-    "NO_REQUERIDA": 3,
+    "NO_REQUERIDA": 4,
     "PENDIENTE_REVISION_PIO": 3,
     "VALIDADA_PIO": 2
   },
   "cobertura": {
     "importe_facturado_conocido": 1962.86,
     "importe_conciliado_conocido": 1192.64,
-    "facturas_sin_importe": 1
+    "facturas_sin_importe": 1,
+    "facturas_sin_conciliacion": 1
   },
   "incidencias": {
     "abiertas": 13,

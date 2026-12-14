@@ -111,6 +111,7 @@ describe('estados de pago', () => {
       11: ['DOMICILIADO_PREVISTO', 'DOMICILIACION'], // H6-3: cargo negativo (estado normal; aviso y fuera de totales)
       12: ['ABONO_PENDIENTE_COMPENSAR', 'DOMICILIACION'], // H6-3: abono vencido
       13: ['PENDIENTE', 'SIN_DETERMINAR'], // H6-REAL: sin CIF y con importe (sí se puede marcar)
+      14: ['PENDIENTE', 'SIN_DETERMINAR'], // M48-WEB: F09, servicio de FEDEFARMA (sin CIF), 28/12/2026
     });
     assert.deepEqual(filas.filter((x) => x.cargo_negativo).map((x) => x.vencimiento_id), [V(11)]);
     const v7 = filas.find((x) => x.vencimiento_id === V(7))!;
@@ -265,9 +266,10 @@ describe('totales por semana y mes', () => {
       ['2026-11-16', -45.3, null, 0, 1, 0, 0], // H6-6: abono domiciliado aún no vencido (pendiente): falta por pagar
       ['2026-11-30', null, null, 0, 1, 0, 0],
       ['2026-12-14', null, null, 0, 0, 1, 0], // H6-REAL: FEDEFARMA 96,80, sentido no documentado: no suma
+      ['2026-12-28', 42.35, null, 0, 0, 0, 0], // M48-WEB: F09, servicio de FEDEFARMA (CARGO pendiente)
     ]);
     const mes = totalesPorPeriodo(filas, 'mes').map((t) => [t.clave, t.por_pagar.neto, t.domiciliado.neto, t.abonos.neto, t.sin_importe, t.sentido_no_documentado, t.cargo_negativo]);
-    assert.deepEqual(mes, [['2026-10', null, 400, -20, 0, 0, 1], ['2026-11', 731.66, 150, null, 2, 2, 0], ['2026-12', null, null, null, 0, 1, 0]]);
+    assert.deepEqual(mes, [['2026-10', null, 400, -20, 0, 0, 1], ['2026-11', 731.66, 150, null, 2, 2, 0], ['2026-12', 42.35, null, null, 0, 1, 0]]); // M48-WEB: dic. por pagar = V14 (F09)
   });
 });
 
@@ -399,13 +401,13 @@ describe('API /api/pagos (FIXTURES)', async () => {
   const put = (url: string, body: unknown) => app.inject({ method: 'PUT', url, headers: W, payload: JSON.stringify(body) });
   const estado = async (n: number) => (await get()).filas.find((f: { vencimiento_id: string }) => f.vencimiento_id === V(n));
 
-  test('lectura: sin sesión 401; con sesión, 13 filas, escritura disponible, proveedores por CIF, sin CIF contado, historial y banco sin datos', async () => {
+  test('lectura: sin sesión 401; con sesión, 14 filas (M48-WEB: +V14 de F09), escritura disponible, proveedores por CIF, sin CIF contado, historial y banco sin datos', async () => {
     assert.equal((await app.inject({ method: 'GET', url: '/api/pagos/vencimientos', headers: H })).statusCode, 401);
     const d = await get();
-    assert.deepEqual([d.modo, d.hoy, d.marcas_disponibles, d.mensaje_escritura, d.filas.length, d.a_revisar, d.marcas_huerfanas], ['FIXTURES', HOY, true, null, 13, 0, []]);
+    assert.deepEqual([d.modo, d.hoy, d.marcas_disponibles, d.mensaje_escritura, d.filas.length, d.a_revisar, d.marcas_huerfanas], ['FIXTURES', HOY, true, null, 14, 0, []]);
     assert.deepEqual(d.proveedores.map((p: { cif: string; forma: string; por_defecto: boolean }) => [p.cif, p.forma, p.por_defecto]),
       [['B00000003', 'TRANSFERENCIA', false], ['A00000001', 'DOMICILIACION', true], ['F30004444', 'TRANSFERENCIA', false]]);
-    assert.deepEqual(d.sin_cif, { vencimientos: 2 });
+    assert.deepEqual(d.sin_cif, { vencimientos: 3 }); // V08, V13 y V14 (M48-WEB: F09 de FEDEFARMA, sin CIF)
     assert.deepEqual(d.pago, { estado: 'SIN_DATOS_BANCARIOS', texto: 'sin datos bancarios', color: 'gris' });
     assert.equal(d.historial[0].accion, 'MARCA'); // lo más reciente primero
     assert.equal(d.historial[0].numero_factura, 'HF-0563-889120');

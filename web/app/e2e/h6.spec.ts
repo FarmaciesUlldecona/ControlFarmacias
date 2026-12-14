@@ -47,10 +47,10 @@ test.describe('PC 1440', () => {
   test('lista: una fila por vencimiento con estado, forma y sentido; importe pendiente fuera de totales con recuento; enlace al detalle', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vencimientos');
     await expect(page.locator('[data-contrato-ok="vencimientos"]')).toBeVisible();
-    await expect(page.locator('.subtitulo')).toContainText('13 vencimientos de PIO · referencia: lunes 16/11/2026');
+    await expect(page.locator('.subtitulo')).toContainText('14 vencimientos de PIO · referencia: lunes 16/11/2026'); // M48: +V14
     await expect(page.locator('[data-banner-pagos="fixtures"]')).toContainText('Datos ficticios');
-    await expect(filas(page)).toHaveCount(13);
-    for (const [e, n] of [['PENDIENTE', '4'], ['VENCIDO_SIN_PAGAR', '3'], ['DOMICILIADO_PREVISTO', '4'], ['ABONO_PENDIENTE_COMPENSAR', '1'], ['PAGADO_MANUAL', '1']]) {
+    await expect(filas(page)).toHaveCount(14);
+    for (const [e, n] of [['PENDIENTE', '5'], ['VENCIDO_SIN_PAGAR', '3'], ['DOMICILIADO_PREVISTO', '4'], ['ABONO_PENDIENTE_COMPENSAR', '1'], ['PAGADO_MANUAL', '1']]) {
       await expect(contador(page, e)).toHaveText(n);
     }
     // H6-REAL: sin marcas a revisar, su botón no aparece.
@@ -79,8 +79,9 @@ test.describe('PC 1440', () => {
     const general = page.locator('[data-total-general]');
     // H6-6: por estado. Falta por pagar 731,66 (incluye el abono domiciliado no vencido); domiciliado previsto, solo lo
     // vencido (400 + 150); abonos por compensar aparte (−20). 731,66 + 550 − 20 = 1.261,66, el total del año.
+    // M48: + V14 (FEDEFARMA 42,35 €, 28/12, pendiente) en falta por pagar: 774,01; total del año 1.304,01.
     await expect(general.locator('[data-total="por_pagar"] .ve-cifra-etiqueta')).toHaveText('Falta por pagar');
-    await expect(general.locator('[data-total="por_pagar"] .ve-cifra-n')).toHaveText('731,66 €');
+    await expect(general.locator('[data-total="por_pagar"] .ve-cifra-n')).toHaveText('774,01 €');
     await expect(general.locator('[data-total="domiciliado"] .ve-cifra-n')).toHaveText('550,00 €');
     await expect(general.locator('[data-total="abonos"] .ve-cifra-n')).toHaveText('-20,00 €');
     await expect(general.locator('[data-notas-total]')).toContainText('2 importes pendientes · 3 de sentido no documentado · 1 cargo con importe negativo');
@@ -112,7 +113,7 @@ test.describe('PC 1440', () => {
     await page.locator('input[name="hasta"]').fill('2026-11-07');
     await expect(filas(page)).toHaveCount(3);
     await periodo.selectOption('');
-    await expect(filas(page)).toHaveCount(13);
+    await expect(filas(page)).toHaveCount(14); // M48: +V14
     await page.locator('select[name="estado"]').selectOption('VENCIDO_SIN_PAGAR');
     await expect(filas(page)).toHaveCount(3);
     await page.locator('select[name="estado"]').selectOption('');
@@ -121,16 +122,16 @@ test.describe('PC 1440', () => {
     await expect(page.locator('select[name="estado"]')).toHaveValue('DOMICILIADO_PREVISTO');
     await page.locator('[data-filtro-estado="DOMICILIADO_PREVISTO"]').click();
     await page.locator('select[name="forma"]').selectOption('SIN_DETERMINAR');
-    await expect(filas(page)).toHaveCount(2);
+    await expect(filas(page)).toHaveCount(3); // M48: +V14 (FEDEFARMA sin CIF)
     await page.locator('select[name="forma"]').selectOption('');
     await page.locator('input[name="q"]').fill('F-30004444');
     await expect(filas(page)).toHaveCount(1);
     await page.locator('input[name="q"]').fill('cf-2026-55811');
     await expect(filas(page)).toHaveCount(4);
     await page.locator('input[name="q"]').fill('fedefarma');
-    await expect(filas(page)).toHaveCount(2);
+    await expect(filas(page)).toHaveCount(3); // M48: +V14
     await page.getByRole('button', { name: 'Quitar filtros' }).click();
-    await expect(filas(page)).toHaveCount(13);
+    await expect(filas(page)).toHaveCount(14); // M48: +V14
   });
 
   test('marcar varios como pagados: fecha (hoy por defecto) y forma de cada proveedor; quedan «pagado (marcado a mano)»', async ({ page }) => {
@@ -152,8 +153,8 @@ test.describe('PC 1440', () => {
     await expect(contador(page, 'VENCIDO_SIN_PAGAR')).toHaveText('0');
     await page.locator('[data-filtro-estado="VENCIDO_SIN_PAGAR"]').click(); // quitar el filtro
     for (const n of [1, 2, 10]) await expect(page.locator(`tr[data-vencimiento="${V(n)}"]`)).toContainText('pagado (marcado a mano)13/11/2026 · Transferencia');
-    // H6-6: queda en falta por pagar el abono domiciliado del 21/11, aún no vencido.
-    await expect(page.locator('[data-total-general] [data-total="por_pagar"] .ve-cifra-n')).toHaveText('-45,30 €');
+    // H6-6: queda en falta por pagar el abono domiciliado del 21/11, aún no vencido; M48: + V14 42,35 € (28/12).
+    await expect(page.locator('[data-total-general] [data-total="por_pagar"] .ve-cifra-n')).toHaveText('-2,95 €');
     await page.locator('[data-historial-pagos] summary').click();
     await expect(page.locator('[data-historial-pagos] li').first()).toContainText('Marc marcó pagado');
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_marcado_hecho.png'), fullPage: true });
@@ -413,8 +414,8 @@ test.describe('H6-2 / H6-4: importes largos dentro de la cabecera de totales y d
       await page.route('**/api/pagos/vencimientos', (r) => r.fulfill({ json: dto }));
       await entrar(page, '/vencimientos');
       const cab = page.locator('[data-total-general]');
-      // H6-6: por estado (el domiciliado aún no vencido cuenta en falta por pagar).
-      await expect(cab.locator('[data-total="por_pagar"] .ve-cifra-n')).toHaveText('1.999.999,98 €');
+      // H6-6: por estado (el domiciliado aún no vencido cuenta en falta por pagar). M48: + V14 (cargo, 999.999,99 €).
+      await expect(cab.locator('[data-total="por_pagar"] .ve-cifra-n')).toHaveText('2.999.999,97 €');
       await expect(page.locator('[data-dia="2026-11-04"] [data-importe-dia]')).toHaveAttribute('data-importe-dia', '1.999.999,98 €');
       await page.evaluate(() => document.fonts.ready);
       await comprobarDentro(page, `${ancho} cabecera`);
@@ -438,7 +439,7 @@ test.describe('Móvil 390', () => {
   test.afterEach(async ({ page }) => restaurar(page));
   test('tarjetas sin desbordamiento; seleccionar y barra de acciones', async ({ page }) => {
     await entrar(page, '/vencimientos');
-    await expect(page.locator('li[data-vencimiento]')).toHaveCount(13);
+    await expect(page.locator('li[data-vencimiento]')).toHaveCount(14); // M48: +V14
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(CAPTURAS, 'movil390_lista.png'), fullPage: true });

@@ -62,14 +62,14 @@
       "etiqueta": "FEDEFARMA",
       "comercial": null,
       "alias": [],
-      "facturas": 1,
+      "facturas": 2,
       "norm_revision": 1,
       "conc_pendiente": 1,
       "conc_ok": 0,
       "conc_revision": 0,
       "rev_pendiente": 1,
       "facturas_sin_importe": 1,
-      "importe_total_conocido": null,
+      "importe_total_conocido": 42.35,
       "ultima_fecha_factura": "2026-10-20"
     }
   ],
@@ -150,12 +150,12 @@
           "PROCESANDO": 0,
           "EXTRAIDA": 0,
           "NORMALIZANDO": 0,
-          "NORMALIZADA": 1,
+          "NORMALIZADA": 2,
           "REVISION": 0,
           "ERROR": 0,
           "PROVEEDOR_NO_SOPORTADO": 0
         },
-        "total": 1
+        "total": 2
       },
       {
         "clave": "catalogo:a0000000-0000-4000-8000-000000000003",

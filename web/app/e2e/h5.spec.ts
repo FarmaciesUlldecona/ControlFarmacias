@@ -31,7 +31,7 @@ test.describe('Listado PC 1440', () => {
 
   test('columnas, vencimiento próximo con "+N", importe pendiente, diferencia del motor, pago gris e insignias', async ({ page }) => {
     await abrirListado(page);
-    await expect(filas(page)).toHaveCount(8);
+    await expect(filas(page)).toHaveCount(9); // M48: +F09 (FEDEFARMA, no requiere conciliación)
     const cab = await page.locator('.tabla-facturas thead th').allTextContents();
     expect(cab.map((t) => t.replace(/[↑↓↕]/g, '').trim())).toEqual(['Proveedor', 'Nº factura', 'Fecha', 'Total', 'Vencimiento', 'Normalización', 'Conciliación', 'Revisión Pío', 'Pago']);
     // Orden por defecto: fecha descendente.
@@ -49,7 +49,7 @@ test.describe('Listado PC 1440', () => {
     await expect(fila(page, 7).locator('[data-diferencia-motor]')).toHaveText('no evaluable');
     await expect(fila(page, 1).locator('[data-diferencia-motor]')).toHaveCount(0);
     // Pago: gris, "sin datos bancarios", en todas.
-    await expect(page.locator('.tabla-facturas .pago-gris')).toHaveCount(8);
+    await expect(page.locator('.tabla-facturas .pago-gris')).toHaveCount(9); // M48: +F09
     await expect(page.locator('.tabla-facturas .pago-gris').first()).toHaveText('sin datos bancarios');
     // Insignias.
     for (const n of [1, 8]) await expect(fila(page, n).locator('[data-insignia="posible-duplicado"]')).toHaveText('posible duplicado');
@@ -68,7 +68,7 @@ test.describe('Listado PC 1440', () => {
 
   test('pestañas con recuento', async ({ page }) => {
     await abrirListado(page);
-    const esperado: Record<string, string> = { todas: '8', conciliadas: '3', pendientes: '4', revision: '2', 'no-revisadas': '3' };
+    const esperado: Record<string, string> = { todas: '9', conciliadas: '3', pendientes: '4', revision: '2', 'no-revisadas': '3' };
     for (const [k, n] of Object.entries(esperado)) await expect(page.locator(`[data-pestana="${k}"] .pestana-n`)).toHaveText(n);
     await page.locator('[data-pestana="conciliadas"]').click();
     await expect(filas(page)).toHaveCount(3);
@@ -88,11 +88,11 @@ test.describe('Listado PC 1440', () => {
     // Las pestañas cuentan sobre lo filtrado.
     await expect(page.locator('[data-pestana="todas"] .pestana-n')).toHaveText('3');
     await page.getByRole('button', { name: 'Quitar filtros' }).click();
-    await expect(filas(page)).toHaveCount(8);
+    await expect(filas(page)).toHaveCount(9); // M48: +F09
     await sel('importe').selectOption('sin');
     await expect.poll(() => numeros(page)).toEqual(['FD-26/04471']);
     await sel('importe').selectOption('hasta200');
-    await expect.poll(async () => (await numeros(page)).sort()).toEqual(['AL-26-100231', 'AL-26-100231', 'CF-AB-2026-0912']); // abono por su valor absoluto
+    await expect.poll(async () => (await numeros(page)).sort()).toEqual(['AL-26-100231', 'AL-26-100231', 'CF-AB-2026-0912', 'FD-SRV-26/0912']); // abono por su valor absoluto; M48: +F09 (42,35 €)
     await sel('importe').selectOption('');
     // H5-2: cualquier vencimiento con importe null (F04: el 3.º; F06), no solo el próximo.
     await sel('venc').selectOption('pendiente');
@@ -109,7 +109,7 @@ test.describe('Listado PC 1440', () => {
     await expect.poll(async () => (await numeros(page)).sort()).toEqual(['AL-26-100231', 'CF-2026-55811']);
     await sel('revision').selectOption('');
     await sel('fecha').selectOption('mes:2026-10');
-    await expect(filas(page)).toHaveCount(8);
+    await expect(filas(page)).toHaveCount(9); // M48: +F09 (02/10/2026)
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_facturas_filtros.png'), fullPage: true });
   });
 
@@ -474,7 +474,7 @@ test.describe('Móvil 390', () => {
 
   test('listado en tarjetas, sin tabla ni desbordamiento', async ({ page }) => {
     await abrirListado(page);
-    await expect(page.locator('.tarjeta-factura')).toHaveCount(8);
+    await expect(page.locator('.tarjeta-factura')).toHaveCount(9); // M48: +F09
     await expect(page.locator('.tabla-facturas')).toHaveCount(0);
     await expect(page.locator(`.tarjeta-factura[data-factura="${F(4)}"] [data-mas]`)).toHaveText('+3'); // H6-3: 4 vencimientos
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

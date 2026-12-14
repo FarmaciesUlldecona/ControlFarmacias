@@ -637,7 +637,8 @@ export interface InicioDTO extends Cabecera {
   normalizacion: Record<string, number>;
   conciliacion: Record<string, number>;
   revision: Record<string, number>;
-  cobertura: { importe_facturado_conocido: Importe; importe_conciliado_conocido: Importe; facturas_sin_importe: number };
+  /** M48-WEB: sin las facturas que no requieren conciliación (facturas_sin_conciliacion: cuántas se excluyen). */
+  cobertura: { importe_facturado_conocido: Importe; importe_conciliado_conocido: Importe; facturas_sin_importe: number; facturas_sin_conciliacion: number };
   /** Sin INFO ni códigos solo de detalle (MONEDA_NO_DOCUMENTADA). */
   incidencias: { abiertas: number; bloqueantes: number };
   proximos_vencimientos: VencimientoInicio[];
@@ -2079,7 +2080,19 @@ function contar(valores: string[], claves: readonly string[]): Record<string, nu
 
 export const ESTADOS_LECTURA = ['PENDIENTE', 'PROCESANDO', 'EXTRAIDA', 'NORMALIZANDO', 'NORMALIZADA', 'REVISION', 'ERROR', 'PROVEEDOR_NO_SOPORTADO'] as const;
 export const ESTADOS_NORMALIZACION = ['PENDIENTE', 'NORMALIZANDO', 'NORMALIZADA', 'REQUIERE_REVISION'] as const;
-export const ESTADOS_CONCILIACION = ['PENDIENTE_CONCILIAR', 'CONCILIADA', 'REVISION_CONCILIACION'] as const;
+// M48-WEB: NO_REQUIERE_CONCILIACION (migración 48, facturas de servicio: Movistar, cuota cooperativa…).
+export const ESTADOS_CONCILIACION = ['PENDIENTE_CONCILIAR', 'CONCILIADA', 'REVISION_CONCILIACION', 'NO_REQUIERE_CONCILIACION'] as const;
+export const ESTADO_NO_REQUIERE_CONCILIACION = 'NO_REQUIERE_CONCILIACION';
+
+/**
+ * M48-WEB, regla única «no requiere conciliación»: estado NO_REQUIERE_CONCILIACION O requiere_conciliacion_albaranes
+ * = false (la migración 48 deja las dos cosas a la vez; se acepta cualquiera de las dos). Estas facturas quedan fuera de
+ * la bandeja de Conciliación, de sus tramos en euros, de «Necesita tu atención» y del denominador de las coberturas;
+ * siguen visibles en Facturas, Vencimientos y Pagos.
+ */
+export function noRequiereConciliacion(f: { estado_conciliacion_cf: string | null; requiere_conciliacion_albaranes?: boolean | null }): boolean {
+  return f.estado_conciliacion_cf === ESTADO_NO_REQUIERE_CONCILIACION || f.requiere_conciliacion_albaranes === false;
+}
 export const ESTADOS_REVISION = ['NO_REQUERIDA', 'PENDIENTE_REVISION_PIO', 'VALIDADA_PIO'] as const;
 export const ESTADOS_LINEA = ['COINCIDE', 'DIFERENCIA', 'NO_EVALUABLE'] as const;
 const LECTURA_PENDIENTE = ['PENDIENTE', 'PROCESANDO'];
@@ -2703,10 +2716,13 @@ export function construirAtencion(facturas: FacturaResumen[], documentos: Docume
   for (const fa of facturas) {
     const c = fa.conciliacion;
     const fecha = c?.finalizado_at ?? fa.updated_at ?? fa.fecha_factura;
-    if (fa.estado_conciliacion_cf === 'REVISION_CONCILIACION') {
+    // M48-WEB (defensivo): una factura que no requiere conciliación nunca da un caso de conciliación. La normalización
+    // es otro eje y sigue saliendo.
+    const aConciliar = !noRequiereConciliacion(fa);
+    if (aConciliar && fa.estado_conciliacion_cf === 'REVISION_CONCILIACION') {
       anadir('DIFERENCIA_ALBARANES', factura(fa, 'Se han agotado los intentos de conciliar la factura con sus albaranes',
         c?.resultado ?? fa.estado_conciliacion_cf, fecha, { diferencia_motor: c?.diferencia ?? null }));
-    } else if (c && c.resultado && c.resultado !== 'CONCILIADA') {
+    } else if (aConciliar && c && c.resultado && c.resultado !== 'CONCILIADA') {
       anadir('DIFERENCIA_ALBARANES', factura(fa, c.resultado === 'NO_EVALUABLE'
         ? 'No se puede comprobar la factura contra sus albaranes' : 'La factura no cuadra con sus albaranes',
       c.resultado, fecha, { diferencia_motor: c.diferencia }));
@@ -3122,9 +3138,12 @@ export const construir = {
     const inc = filas(f, 'incidencias_abiertas').map(aIncidencia).filter(incidenciaEnInicio);
     const luna = filas(f, 'luna_mes')[0] ?? {};
     const total = sumaConocida(facts.map((x) => x.importe_total));
-    const conciliado = sumaConocida(facts.filter((x) => x.estado_conciliacion_cf === 'CONCILIADA').map((x) => x.importe_total));
+    // M48-WEB: la cobertura en euros no cuenta las facturas que no requieren conciliación (ni en el denominador).
+    const aConciliar = facts.filter((x) => !noRequiereConciliacion(x));
+    const totalCobertura = sumaConocida(aConciliar.map((x) => x.importe_total));
+    const conciliado = sumaConocida(aConciliar.filter((x) => x.estado_conciliacion_cf === 'CONCILIADA').map((x) => x.importe_total));
     const conciliacion = contar(facts.map((x) => x.estado_conciliacion_cf), ESTADOS_CONCILIACION);
-    conciliacion.NO_APLICA = facts.filter((x) => x.requiere_conciliacion_albaranes === false).length;
+    conciliacion.NO_APLICA = facts.length - aConciliar.length;
     const hoy = generado_at.slice(0, 10);
     const alertas = construirAlertas(f);
     // H8: las alertas de albaranes (duplicados, albarán no en Farmatic, correcciones) salen en Conciliación; en Inicio
@@ -3148,9 +3167,10 @@ export const construir = {
       conciliacion,
       revision: contar(facts.map((x) => x.estado_revision), ESTADOS_REVISION),
       cobertura: {
-        importe_facturado_conocido: total.suma,
+        importe_facturado_conocido: totalCobertura.suma,
         importe_conciliado_conocido: conciliado.suma,
-        facturas_sin_importe: total.desconocidos,
+        facturas_sin_importe: totalCobertura.desconocidos,
+        facturas_sin_conciliacion: facts.length - aConciliar.length,
       },
       incidencias: {
         abiertas: inc.length,
@@ -3264,7 +3284,10 @@ export const construir = {
   },
 
   conciliacionBandeja(f: Filas, generado_at: string = ahora()): ConciliacionBandejaDTO {
-    const facts = filas(f, 'facturas').map(aFactura);
+    const todas = filas(f, 'facturas').map(aFactura);
+    // M48-WEB: las facturas que no requieren conciliación no entran en la bandeja (ni en su orden, tramos ni coberturas);
+    // solo cuentan en resumen.NO_APLICA (nota gris «N facturas sin conciliación, excluidas»).
+    const facts = todas.filter((x) => !noRequiereConciliacion(x));
     const lineas = filas(f, 'lineas').map(aLinea);
     const porFactura = new Map<string, LineaConciliacion[]>();
     for (const l of lineas) {
@@ -3297,13 +3320,13 @@ export const construir = {
       };
     });
     bandeja.sort((a, b) => a.prioridad - b.prioridad || (b.fecha_factura ?? '').localeCompare(a.fecha_factura ?? '') || a.factura_id.localeCompare(b.factura_id));
-    const resumen = contar(facts.map((x) => x.estado_conciliacion_cf), ESTADOS_CONCILIACION);
-    resumen.NO_APLICA = facts.filter((x) => x.requiere_conciliacion_albaranes === false).length;
+    const resumen = contar(todas.map((x) => x.estado_conciliacion_cf), ESTADOS_CONCILIACION);
+    resumen.NO_APLICA = todas.length - facts.length;
     return { farmacia: FARMACIA, generado_at, hoy, resumen, facturas: bandeja,
       proveedores_filtro: grupos.map((x) => ({ clave: x.grupo.clave, etiqueta: x.etiqueta, comercial: x.comercial, sin_cif: x.grupo.sin_cif, facturas: x.facturas.length })),
       alertas: construirAlertas(f),
-      sin_factura: construirSinFactura(filas(f, 'albaranes_sin_factura'), facts, hoy),
-      revisar_noche: construirRevisarNoche(filas(f, 'noche_revisar'), facts, filas(f, 'documentos').map(aDocumento)) };
+      sin_factura: construirSinFactura(filas(f, 'albaranes_sin_factura'), todas, hoy),
+      revisar_noche: construirRevisarNoche(filas(f, 'noche_revisar'), todas, filas(f, 'documentos').map(aDocumento)) };
   },
 
   vencimientos(f: Filas, generado_at: string = ahora()): VencimientosDTO {

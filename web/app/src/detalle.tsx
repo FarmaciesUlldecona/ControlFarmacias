@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
+  noRequiereConciliacion, textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
 } from '../server/contrato.ts';
 import {
   ESTADO_LINEA, TEXTO_HEFAME_BASES, agruparLineas, avisosFactura, baseAlbaran, claveEstadoLinea, etiquetaConciliacion, lineasConDiferencia, origenAplicado, etiquetaNormalizacion, etiquetaResultadoMotor, etiquetaRevision,
@@ -71,9 +71,16 @@ function CabeceraFactura({ d }: { d: FacturaDetalleDTO }) {
           <div className="tenue cf-tipo">{tipo}</div>
         </div>
         <div className="cf-botones" aria-label="Acciones (fase 2)">
-          {['Validar factura', 'Deshacer validación', 'Reintentar conciliación', 'Reprocesar factura'].map((b) => (
-            <button key={b} type="button" className="boton-deshabilitado" disabled title="Disponible en fase 2">{b}</button>
-          ))}
+          {['Validar factura', 'Deshacer validación', 'Reintentar conciliación', 'Reprocesar factura'].map((b) => {
+            // M48: el circuito rechaza reintentar la conciliación de una factura que no la requiere (regla única).
+            const noRequiere = b === 'Reintentar conciliación' && noRequiereConciliacion(f);
+            return (
+              <button key={b} type="button" className="boton-deshabilitado" disabled
+                title={noRequiere ? 'No requiere conciliación' : 'Disponible en fase 2'}
+                aria-label={noRequiere ? `${b}: no requiere conciliación` : undefined}
+                data-reintentar-conciliacion={b === 'Reintentar conciliación' ? (noRequiere ? 'no-requiere' : 'fase2') : undefined}>{b}</button>
+            );
+          })}
         </div>
       </div>
       <dl className="kv-rejilla">
@@ -469,11 +476,15 @@ function ConciliacionSeccion({ d }: { d: FacturaDetalleDTO }) {
   const f = d.factura;
   const c = f.conciliacion;
   const res = etiquetaResultadoMotor(c?.resultado ?? null);
+  // M48-WEB: regla única (estado NO_REQUIERE_CONCILIACION o requiere_conciliacion_albaranes = false).
+  const noRequiere = noRequiereConciliacion(f);
   return (
     <Desplegable id="conciliacion" titulo="Conciliación" abierto
-      insignia={c ? <Insignia color={res.color}>{res.texto}</Insignia> : <Insignia color="gris">sin conciliar</Insignia>}>
+      insignia={c ? <Insignia color={res.color}>{res.texto}</Insignia>
+        : noRequiere ? <Insignia color="gris" data-no-requiere-conciliacion="si">No requiere conciliación</Insignia>
+        : <Insignia color="gris">sin conciliar</Insignia>}>
       {c === null ? (
-        <p className="tenue vacio">{f.requiere_conciliacion_albaranes === false
+        <p className="tenue vacio" data-texto-conciliacion>{noRequiere
           ? 'Esta factura no necesita conciliarse con albaranes.'
           : 'La factura todavía no se ha conciliado con Farmatic.'}</p>
       ) : (

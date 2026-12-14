@@ -236,7 +236,51 @@ export const INCIDENCIAS_H4D = [
   incidenciaH4d(61, '05', 'HF-0563-889120', 'ALBARANES_CONSUMIBLES_SOLO_REFERENCIA_DOCUMENTAL', 'AVISO', '2026-10-30T21:09:00+00:00'),
 ];
 
-const detalle = h3a('factura_detalle').map((r) => conCifDocumental({
+// ---------------------------------------------------------------------------
+// M48-WEB: factura de servicio de Fedefarma (soporte Movistar), todo ficticio
+// ---------------------------------------------------------------------------
+
+/**
+ * M48-WEB (migración 48): factura de servicio de FEDEFARMA (P04, sin CIF, como F06) en NO_REQUIERE_CONCILIACION y
+ * requiere_conciliacion_albaranes = false; sin conciliación, sin líneas ni incidencias; un vencimiento FACTURA futuro
+ * (28/12/2026, 42,35 €; en diciembre para no mover los totales de octubre y noviembre de Pagos). Fecha 02/10/2026 (la
+ * más antigua): no cambia el orden ni el primer «próximo vencimiento» de las demás. No está en la lista «para revisar»
+ * de la noche (NOCHE_H8).
+ */
+export const F09_SERVICIO = 'f0000000-0000-4000-8000-000000000009';
+export const M48_SERVICIO = { factura_id: F09_SERVICIO, numero_factura: 'FD-SRV-26/0912', importe: 42.35, base: 35, iva: 7.35,
+  fecha_factura: '2026-10-02', vencimiento_id: '90000000-0000-4000-8000-000000000014', fecha_vencimiento: '2026-12-28',
+  documento_id: D(15), archivo_nombre: 'Fedefarma_soporte_movistar_1002.pdf' };
+const PROV_H3A_M48 = { ficticio: true, fuente: 'FIXTURE_M48' };
+const FACTURA_M48 = {
+  ...h3a('factura_detalle').find((r) => r.factura_id === 'f0000000-0000-4000-8000-000000000006'),
+  factura_id: F09_SERVICIO, documento_id: M48_SERVICIO.documento_id, archivo_nombre: M48_SERVICIO.archivo_nombre,
+  archivo_ruta: `PIO/2026-10/${M48_SERVICIO.archivo_nombre}`, archivo_hash: 'f9'.repeat(32), fecha_importacion: '2026-10-03T21:00:00+00:00',
+  estado_persistencia: 'COMPLETA', categoria: 'SERVICIO', numero_factura: M48_SERVICIO.numero_factura, fecha_factura: M48_SERVICIO.fecha_factura,
+  proveedor_literal: 'FEDEFARMA', id_proveedor_albaranes: '0004',
+  base_imponible_total: M48_SERVICIO.base, iva_total: M48_SERVICIO.iva, recargo_equivalencia_total: null, importe_total: M48_SERVICIO.importe,
+  cuadre_fiscal_correcto: true, diferencia_cuadre: 0,
+  estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', estado_revision: 'NO_REQUERIDA',
+  requiere_conciliacion_albaranes: false, normalizacion_ejecucion_id: 'e0000000-0000-4000-8000-000000000009',
+  normalizacion_ejecucion_estado: 'COMPLETADA', extractor_usado: 'fedefarma-local', uso_ocr: false, uso_luna: false, luna_modelo: null,
+  luna_campos: [], tokens_total: null, coste_luna: null, normalizacion_finalizada_at: '2026-10-03T21:05:00+00:00',
+  factura_provenance: PROV_H3A_M48, updated_at: '2026-10-03T21:05:00+00:00',
+};
+const DOCUMENTO_M48 = {
+  documento_id: M48_SERVICIO.documento_id, farmacia: 'PIO', archivo_nombre: M48_SERVICIO.archivo_nombre, archivo_hash: 'f9'.repeat(32),
+  fecha_importacion: '2026-10-03T21:00:00+00:00', estado_lectura: 'NORMALIZADA', estado_persistencia: 'COMPLETA',
+  intentos_fallo_normalizacion: 0, ultima_clase_fallo: null, ultimo_error_codigo: null, proximo_reintento_at: null, numero_paginas: 1,
+  cantidad_documentos_detectados: 1, facturas: 1, incidencias_documento_abiertas: 0,
+};
+const VENCIMIENTO_M48 = {
+  vencimiento_id: M48_SERVICIO.vencimiento_id, factura_id: F09_SERVICIO, farmacia: 'PIO', numero_factura: M48_SERVICIO.numero_factura,
+  tipo_documento: 'FACTURA', proveedor: 'FEDEFARMA', orden: 1, fecha_vencimiento: M48_SERVICIO.fecha_vencimiento, importe: M48_SERVICIO.importe,
+  importe_conocido: true, literal: 'Vto: 28/12/2026  42,35', importe_factura: M48_SERVICIO.importe, vencimientos_factura: 1,
+  estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', estado_revision: 'NO_REQUERIDA',
+  estado_pago: 'SIN_PAGAR', provenance: PROV_H3A_M48,
+};
+
+const detalle = [...h3a('factura_detalle'), FACTURA_M48].map((r) => conCifDocumental({
   ...r,
   tipo_documento: columnaTipo(tipoDocumental(r)),
   tipo_documento_documental: tipoDocumental(r),
@@ -261,7 +305,7 @@ proveedorDeDocumento.set(D(8), [P(5), 'LABORATORIO DEMO (FICTICIO)']);
 const nombreProveedor = new Map([...proveedoresH3a, PROVEEDOR_BEIERSDORF].map((p) => [p.id, p.nombre]));
 
 const documentos = [
-  ...h3a('documentos_estado').map((d) => {
+  ...[...h3a('documentos_estado'), DOCUMENTO_M48].map((d) => {
     const [proveedor_id, proveedor] = proveedorDeDocumento.get(d.documento_id) ?? [null, null];
     // CIF (columna o datos_extraidos), id R9 y literal de la primera factura del PDF que los tenga (como la consulta `documentos`).
     const fs = detalle.filter((f) => f.documento_id === d.documento_id).sort((a, b) => a.pagina_inicio - b.pagina_inicio);
@@ -303,7 +347,7 @@ export const VENCIMIENTOS_H6_REAL = [
   copiaH3a('08', { vencimiento_id: '90000000-0000-4000-8000-000000000013', orden: 2, fecha_vencimiento: '2026-12-19', importe: 96.8,
     literal: 'VTO. 19/12/2026  96,80' }),
 ];
-const vencimientosBase = [...vencimientosH3a, ...VENCIMIENTOS_H6_3, ...VENCIMIENTOS_H6_REAL];
+const vencimientosBase = [...vencimientosH3a, ...VENCIMIENTOS_H6_3, ...VENCIMIENTOS_H6_REAL, VENCIMIENTO_M48];
 const vencimientos = vencimientosBase.map(({ farmacia, importe_conocido, estado_pago, provenance, ...r }) => ({ // eslint-disable-line no-unused-vars
   ...r,
   vencimientos_factura: vencimientosBase.filter((x) => x.factura_id === r.factura_id).length,

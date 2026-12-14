@@ -77,14 +77,14 @@ test.describe('Resumen del periodo PC 1440', () => {
     expect(c.suma).toBe(c.total);
     await page.locator('[data-calendario-vencimientos]').screenshot({ path: join(CAPTURAS, 'pc1440_resumen_abonos.png') });
     // Día, semana y año: el resumen es del periodo visible y cuadra.
-    for (const [url, pagos] of [['/vencimientos?vista=dia&fecha=2026-11-04', '2'], ['/vencimientos?vista=semana', '2'], ['/vencimientos?vista=anio', '13']] as const) { // H6-REAL: +V13 (diciembre)
+    for (const [url, pagos] of [['/vencimientos?vista=dia&fecha=2026-11-04', '2'], ['/vencimientos?vista=semana', '2'], ['/vencimientos?vista=anio', '14']] as const) { // H6-REAL: +V13 (diciembre); M48: +V14 (28/12)
       await page.goto(url);
       await expect(r).toHaveAttribute('data-resumen-pagos', pagos);
       await expect(r).toHaveAttribute('data-resumen-cuadra', 'true');
       c = await centimos(page);
       expect(c.suma).toBe(c.total);
     }
-    await expect(r.locator('[data-resumen="total"] dd')).toHaveText('1.261,66 €'); // año 2026: octubre + noviembre
+    await expect(r.locator('[data-resumen="total"] dd')).toHaveText('1.304,01 €'); // año 2026: octubre + noviembre; M48: + V14 42,35 € (28/12)
   });
 
   test('el resumen sigue los filtros: con «Vencido sin pagar» solo hay falta por pagar', async ({ page }) => {

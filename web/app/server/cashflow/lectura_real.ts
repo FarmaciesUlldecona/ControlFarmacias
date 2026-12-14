@@ -615,6 +615,7 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  * sentido sigue saliendo de datos_extraidos (regla H4c-2). Vencimientos del sistema (PIO) con fecha en una decena
  * futura de Cashflow (posterior a la última real de PIO), por destino en el cálculo:
  *   vencimientos_futuros (total), vencimientos_futuros_disponible (hay decena real), vencimientos_sin_fecha;
+ *   M48-WEB: vencimientos_no_requiere_conciliacion (futuros de facturas NO_REQUIERE_CONCILIACION; solo recuento);
  *   vencimientos_futuros_incluidos: entran en la previsión de su concepto y decena (comparados con la previsión base:
  *     gane quien gane); _eur + _negativa: neto (cargos − abonos) de los de importe conocido; _importe_null;
  *     _col_<tipo>: por la columna facturas.tipo_documento (etiqueta fija), con su _eur + _negativa;
@@ -636,6 +637,9 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
   out.vencimientos_sin_fecha = vencimientos.filter((v) => v.fecha_vencimiento === null).length;
   const futuros = L === null ? [] : vencimientos.filter((v) => v.fecha_vencimiento !== null && decenaDe(v.fecha_vencimiento.slice(0, 10)) > L);
   out.vencimientos_futuros = futuros.length;
+  // M48-WEB: vencimientos futuros de facturas que no requieren conciliación (servicios; en Cashflow cuentan como los
+  // demás desde aab5d58). Solo recuento.
+  out.vencimientos_no_requiere_conciliacion = futuros.filter((v) => v.estado_conciliacion_cf === ESTADO_NO_REQUIERE_CONCILIACION).length;
 
   // Destino de cada uno, con la precedencia del motor (desgloseVencimientos): ya en el banco > sentido no documentado
   // (con importe) > cargo negativo > incluido. Un incluido de sentido no documentado (importe null) tampoco suma: por tipo.
@@ -661,7 +665,7 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
   }
   marcar(r.fuera.venc_sin_concepto, 'excluidos_sin_concepto');
   marcar(r.fuera.venc_ambiguos, 'excluidos_concepto_ambiguo');
-  const de =(d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
+  const de = (d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
 
   const cent = (v: VencimientoCashflow) => Math.round((v.importe as number) * 100);
   const neto = (vs: readonly VencimientoCashflow[]) => vs.reduce((a, v) => a + (v.importe === null ? 0 : v.sentido === 'ABONO' ? -Math.abs(cent(v)) : v.sentido === 'CARGO' ? cent(v) : 0), 0);

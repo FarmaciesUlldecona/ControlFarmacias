@@ -41,6 +41,10 @@ import { COMERCIAL_POR_CIF, COMERCIAL_POR_LITERAL, nombreComercial, razonSocialS
 import { DEVOLUCIONES_H8_6, ULTIMA_FACTURA_ALLIANCE_H8_6 } from './gen_fixtures.mjs';
 import { NOTA_ABONO_EN_BLOQUE, PROVEEDORES_ABONO_EN_BLOQUE, clasificarAbonoEnBloque } from '../../app/server/contrato.ts';
 import { ALERTA_DUPLICADO, F05_SIN_TIPO_DOCUMENTAL, INCIDENCIAS_H4B, INCIDENCIAS_H4D, TIPO_DOCUMENTAL_H4C, VENCIMIENTOS_H6_3, generar } from './gen_fixtures.mjs';
+import { F09_SERVICIO, M48_SERVICIO, NOCHE_H8 } from './gen_fixtures.mjs';
+import { noRequiereConciliacion } from '../../app/server/contrato.ts';
+import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
+import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
 import {
   DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, MENSAJE_FALTA_CREDENCIAL_PAGOS, construirPantalla, crearAlmacenPagos, totalesPorPeriodo,
 } from '../../app/server/pagos/pagos.ts';
@@ -141,7 +145,8 @@ comprobar('tres estados separados en cada factura', () => {
   return si(malas.length === 0, malas.map((f) => f.factura_id).join(', '));
 });
 comprobar('tolerancia y diferencia: las del motor (sin recalcular)', () => {
-  const fuente = new Map(h3a('factura_detalle').map((r) => [r.factura_id, r]));
+  // M48-WEB: F09 (servicio) no tiene conciliación del motor.
+  const fuente = new Map([...h3a('factura_detalle'), { factura_id: F09_SERVICIO, conciliacion_id: null }].map((r) => [r.factura_id, r]));
   const malas = [];
   for (const f of [...facturas.facturas, ...conciliacionBandeja.facturas, ...Object.values(facturaDetalle).map((d) => d.factura)]) {
     const r = fuente.get(f.factura_id);
@@ -177,8 +182,11 @@ comprobar('abono F07: total y vencimiento con signo impreso (−45,30)', () => {
 });
 
 // --- Inicio --------------------------------------------------------------------
-comprobar('inicio: contadores de facturas iguales a H3a (3 ejes separados)', () => {
-  const r = h3a('inicio_resumen')[0];
+comprobar('inicio: contadores de facturas iguales a H3a (3 ejes separados) más F09 de M48-WEB (normalizada, no requiere conciliación, revisión no requerida)', () => {
+  const r0 = h3a('inicio_resumen')[0];
+  // M48-WEB: F09 (servicio de Fedefarma) suma en la vista como una factura más; conc_no_aplica = not requiere_conciliacion_albaranes.
+  const r = { ...r0, facturas: r0.facturas + 1, norm_ok: r0.norm_ok + 1, conc_no_aplica: r0.conc_no_aplica + 1,
+    rev_no_requerida: r0.rev_no_requerida + 1, importe_total_conocido: Math.round((r0.importe_total_conocido + M48_SERVICIO.importe) * 100) / 100 };
   const o = inicio;
   const pares = [
     [o.facturas.total, r.facturas], [o.requieren_revision, r.requieren_revision],
@@ -310,9 +318,10 @@ comprobar('H3b: mapa proveedor×estado cuadra con documentos y tiene PDF sin fac
   const sumaCeldas = m.filas.every((f) => Object.values(f.por_estado).reduce((a, n) => a + n, 0) === f.total);
   return si(total === inicio.documentos.total && sumaCeldas && m.filas.filter((f) => f.por_estado.PROVEEDOR_NO_SOPORTADO > 0).length >= 3, JSON.stringify(m.filas.map((f) => [f.proveedor, f.total])));
 });
-comprobar('proveedores: importes null-aware (FEDEFARMA, sin CIF, sin importe conocido = null)', () => {
+comprobar('proveedores: importes null-aware (FEDEFARMA, sin CIF: F06 sin importe fuera; solo suma F09 de servicio, 42,35)', () => {
   const fed = proveedores.proveedores.find((p) => p.clave === 'id:4');
-  return si(fed && fed.sin_cif && fed.etiqueta === 'FEDEFARMA' && fed.importe_total_conocido === null && fed.facturas_sin_importe === 1, JSON.stringify(fed));
+  return si(fed && fed.sin_cif && fed.etiqueta === 'FEDEFARMA' && fed.facturas === 2 && fed.importe_total_conocido === M48_SERVICIO.importe
+    && fed.facturas_sin_importe === 1, JSON.stringify(fed));
 });
 
 // --- Casos H4b ---------------------------------------------------------------------
@@ -411,7 +420,7 @@ comprobar('H4c-2: diagnóstico tipo_documento con etiquetas fijas (recuentos de 
   try { validarDiagnostico({ otros_valores: ['PROFORMA X'] }); } catch { rechaza = true; }
   // Solo el tipo documental; nunca la columna f.tipo_documento.
   return si(malos.length === 0 && faltan.length === 0 && rechaza && sql.includes("{tipo_documento,valor}") && !/\bf\.tipo_documento\b/.test(sql)
-    && isDeepStrictEqual(n, { factura: 3, factura_duplicado: 1, abono: 1, factura_rectificativa: 1, otro: 1, vacio_o_null: 1, otros_valores: 0 }),
+    && isDeepStrictEqual(n, { factura: 4, factura_duplicado: 1, abono: 1, factura_rectificativa: 1, otro: 1, vacio_o_null: 1, otros_valores: 0 }),
   `${malos.join(', ')} faltan=${faltan.join(',')} n=${JSON.stringify(n)}`);
 });
 comprobar('H4c: F05 sin tipo documental → sentido no documentado; nunca suma como cargo ni abono', () => {
@@ -1023,7 +1032,7 @@ comprobar('H5: listado: hoy, vencimiento próximo y "+N", importe pendiente, pos
 comprobar('H5: insignias del listado (posible duplicado, abono y sentido no documentado por la regla de Pío)', () => {
   const ins = Object.fromEntries(facturas.facturas.map((x) => [x.factura_id.slice(-2), insigniasFactura(x).map((i) => i.clave).join('+')]));
   return si(isDeepStrictEqual(ins, { '01': 'posible-duplicado', '02': '', '03': 'sentido-no-documentado', '04': '', '05': 'sentido-no-documentado',
-    '06': 'sentido-no-documentado', '07': 'abono', '08': 'posible-duplicado' }), JSON.stringify(ins));
+    '06': 'sentido-no-documentado', '07': 'abono', '08': 'posible-duplicado', '09': '' }), JSON.stringify(ins));
 });
 comprobar('H5: impuestos de las fixtures coherentes con los totales de cada factura (sin tramos si faltan base o IVA)', () => {
   const malas = Object.values(facturaDetalle).filter((d) => {
@@ -1440,7 +1449,7 @@ comprobar('H6: vencimientos con nombre comercial (como Facturas) y CIF comparabl
   const fact = new Map(facturas.facturas.map((f) => [f.factura_id, f]));
   const igual = vs.every((v) => v.proveedor_comercial === fact.get(v.factura_id).proveedor_comercial && v.proveedor_cif_comparable === fact.get(v.factura_id).proveedor_cif_comparable);
   const sinCif = vs.filter((v) => v.proveedor_cif_comparable === null).map((v) => v.numero_factura);
-  return si(igual && isDeepStrictEqual(sinCif, ['FD-26/04471', 'FD-26/04471']) && CONSULTAS.vencimientos.sql.includes('f.proveedor_literal')
+  return si(igual && isDeepStrictEqual(sinCif, ['FD-26/04471', 'FD-26/04471', M48_SERVICIO.numero_factura]) && CONSULTAS.vencimientos.sql.includes('f.proveedor_literal')
     && CONSULTAS.vencimientos.objetos.every((o) => OBJETOS_PERMITIDOS.includes(o)), JSON.stringify({ igual, sinCif }));
 });
 comprobar('H6/H6-REAL: semilla de pagos coherente (hoy 16/11/2026; marcas por (factura, orden) con fecha e importe copiados del vencimiento; una vigente por vencimiento y una forma por CIF)', () => {
@@ -1454,9 +1463,9 @@ comprobar('H6/H6-REAL: semilla de pagos coherente (hoy 16/11/2026; marcas por (f
     && new Set(vig.map((m) => `${m.factura_id}#${m.vencimiento_orden}`)).size === vig.length && new Set(fvig.map((f) => f.cif)).size === fvig.length
     && semillaPagos.marcas.some((m) => m.anulada) && semillaPagos.marcas.every((m) => m.fecha_pago <= semillaPagos.hoy), 'semilla incoherente');
 });
-comprobar('H6/H6-3/H6-REAL: los fixtures cubren los estados (4 pendientes, 3 rojos, 4 domiciliados previstos, 1 abono pendiente de compensar, 1 pagado a mano; ninguno a revisar); PAGADO_BANCO solo reservado', () => {
+comprobar('H6/H6-3/H6-REAL: los fixtures cubren los estados (4 pendientes + F09 de M48, 3 rojos, 4 domiciliados previstos, 1 abono pendiente de compensar, 1 pagado a mano; ninguno a revisar); PAGADO_BANCO solo reservado', () => {
   const n = Object.fromEntries(ESTADOS_IMPLEMENTADOS.map((e) => [e, pantallaH6.filas.filter((f) => f.estado_pago === e).length]));
-  return si(isDeepStrictEqual(n, { PENDIENTE: 4, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1 })
+  return si(isDeepStrictEqual(n, { PENDIENTE: 5, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1 })
     && pantallaH6.a_revisar === 0 && pantallaH6.marcas_huerfanas.length === 0
     && !pantallaH6.filas.some((f) => f.estado_pago === 'PAGADO_BANCO') && DICCIONARIO_ESTADOS.PAGADO_BANCO.implementado === false
     && DICCIONARIO_ESTADOS.DOMICILIADO_PREVISTO.color !== 'rojo', JSON.stringify(n));
@@ -1466,7 +1475,7 @@ comprobar('H6: sin CIF = forma sin determinar con aviso (V08 sin importe: no mar
   const f13 = pantallaH6.filas.find((f) => f.vencimiento_id.endsWith('13'));
   const cof = pantallaH6.proveedores.find((p) => p.cif === 'A00000001');
   return si(f8.forma_pago === 'SIN_DETERMINAR' && f8.sin_cif && f8.no_marcable === 'SIN_IMPORTE' && f13.sin_cif && f13.no_marcable === null && f13.importe === 96.8
-    && f13.sentido === 'NO_DOCUMENTADO' && pantallaH6.sin_cif.vencimientos === 2 && cof.forma === 'DOMICILIACION' && cof.por_defecto,
+    && f13.sentido === 'NO_DOCUMENTADO' && pantallaH6.sin_cif.vencimientos === 3 /* V08, V13 y V14 (F09, M48-WEB) */ && cof.forma === 'DOMICILIACION' && cof.por_defecto,
     JSON.stringify({ f8: f8.forma_pago, cof }));
 });
 comprobar('H6-6: totales por mes por estado (noviembre: falta por pagar 731,66 con el abono domiciliado no vencido −45,30; domiciliado previsto 150; octubre: domiciliado 400, abono por compensar −20 aparte, cargo negativo fuera)', () => {
@@ -1519,20 +1528,22 @@ comprobar('H6-4: calendario: 04/11 con 2 pagos (304,74 €, rojo); noviembre 9 p
     '2026-10-29': 'azul', '2026-10-30': 'domiciliado', '2026-10-31': 'domiciliado', '2026-11-04': 'rojo', '2026-11-07': 'verde',
     '2026-11-11': 'rojo', '2026-11-14': 'domiciliado', '2026-11-15': 'domiciliado', '2026-11-19': 'neutro', '2026-11-21': 'neutro', '2026-11-30': 'neutro',
     '2026-12-19': 'neutro', // H6-REAL: V13 (FEDEFARMA, sentido no documentado: no suma)
+    '2026-12-28': 'neutro', // M48-WEB: V14 (F09, servicio de FEDEFARMA, pendiente)
   };
   const dic = anio[11];
   return si(d4.pagos === 2 && d4.total.neto === 304.74 && d4.color === 'rojo'
     && nov.pagos === 9 && nov.total.neto === 881.66 && nov.sin_importe === 2 && nov.sentido_no_documentado === 2 && nov.color === 'rojo'
     && oct.pagos === 3 && oct.total.neto === 380 && oct.cargo_negativo === 1 && oct.color === 'domiciliado'
-    && dic.pagos === 1 && dic.total.neto === null && dic.sentido_no_documentado === 1
+    && dic.pagos === 2 && dic.total.neto === M48_SERVICIO.importe && dic.sentido_no_documentado === 1
     && anio.filter((m) => m.pagos > 0).length === 3 && nov.intensidad === 4 && isDeepStrictEqual(colores, esperado)
-    && sinFechaCalendario(pantallaH6.filas) === 0 && pantallaH6.filas.length === 13,
-  JSON.stringify({ d4: d4 && [d4.pagos, d4.total.neto, d4.color], nov: [nov.pagos, nov.total.neto], oct: [oct.pagos, oct.total.neto], colores }));
+    && sinFechaCalendario(pantallaH6.filas) === 0 && pantallaH6.filas.length === 14,
+  JSON.stringify({ d4: d4 && [d4.pagos, d4.total.neto, d4.color], nov: [nov.pagos, nov.total.neto], oct: [oct.pagos, oct.total.neto],
+    dic: [dic.pagos, dic.total.neto, dic.sentido_no_documentado], colores }));
 });
-comprobar('H6-4: lista con las pestañas de Facturas (13 / 6 conciliadas / 6 pendientes / 3 en revisión / 4 no revisadas; H6-REAL: +V13) y búsqueda por importe', () => {
+comprobar('H6-4: lista con las pestañas de Facturas (14 / 6 conciliadas / 6 pendientes / 3 en revisión / 4 no revisadas; H6-REAL: +V13; M48-WEB: +V14 solo en «Todas») y búsqueda por importe', () => {
   const n = Object.fromEntries(PESTANAS_VENCIMIENTOS.map((t) => [t.clave, pantallaH6.filas.filter(t.cumple).length]));
   const porImporte = pantallaH6.filas.filter((f) => cumpleBusquedaLista(f, '152,37')).length;
-  return si(isDeepStrictEqual(n, { todas: 13, conciliadas: 6, pendientes: 6, revision: 3, 'no-revisadas': 4 }) && porImporte === 2, JSON.stringify({ n, porImporte }));
+  return si(isDeepStrictEqual(n, { todas: 14, conciliadas: 6, pendientes: 6, revision: 3, 'no-revisadas': 4 }) && porImporte === 2, JSON.stringify({ n, porImporte }));
 });
 
 // --- H6-REAL: marcas de pago en REAL (migración 35) ------------------------------------------------------------------
@@ -1557,6 +1568,81 @@ comprobar('H6-REAL: SQL de pagos: la web no envía fecha ni importe; ON CONFLICT
     && updates.length === 2 && updates.every((q) => / set anulada = true where .* and not anulada returning /.test(q))
     && !Object.values(s).some((q) => /\bdelete\b/i.test(q)) && s.autor === "select set_config('cf.autor', $1, true)"
     && !/facturas/.test([s.insertarMarcas, s.anularMarca, s.marcaPorId, s.formaBloqueo, s.anularForma, s.insertarForma, s.prueba].join(' ')), 'SQL de pagos fuera de las reglas');
+});
+
+// --- M48-WEB: facturas que no requieren conciliación (F09, servicio de Fedefarma) -------------------------------------
+const f09 = () => facturas.facturas.find((f) => f.factura_id === F09_SERVICIO);
+/** Variante «de bandeja» de una factura para inyectarla en las funciones puras (comprobación defensiva). */
+const bandejaComo = (cambios) => ({ ...conciliacionBandeja.facturas.find((f) => f.estado_conciliacion_cf === 'PENDIENTE_CONCILIAR' && f.importe_total !== null),
+  factura_id: F09_SERVICIO, numero_factura: M48_SERVICIO.numero_factura, importe_total: M48_SERVICIO.importe, conciliacion: null, lineas: [], ...cambios });
+comprobar('M48-WEB: estado NO_REQUIERE_CONCILIACION en la lista cerrada, etiqueta «No requiere conciliación» gris y opción del filtro «Conciliación»; F09 con el estado y requiere_conciliacion_albaranes = false, sin conciliación ni líneas', () => {
+  const e = etiquetaConciliacion('NO_REQUIERE_CONCILIACION');
+  const d = facturaDetalle[F09_SERVICIO];
+  return si(e.texto === 'No requiere conciliación' && e.color === 'gris' && OPCIONES_CONCILIACION.includes('NO_REQUIERE_CONCILIACION')
+    && f09()?.estado_conciliacion_cf === 'NO_REQUIERE_CONCILIACION' && f09()?.requiere_conciliacion_albaranes === false
+    && d.factura.conciliacion === null && d.lineas.length === 0 && d.vencimientos.length === 1, JSON.stringify({ e, f: f09()?.estado_conciliacion_cf }));
+});
+comprobar('M48-WEB: regla única «no requiere» = estado NO_REQUIERE_CONCILIACION o requiere_conciliacion_albaranes = false (cualquiera de las dos)', () => {
+  const casos = [
+    [{ estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', requiere_conciliacion_albaranes: false }, true],
+    [{ estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', requiere_conciliacion_albaranes: null }, true],
+    [{ estado_conciliacion_cf: 'PENDIENTE_CONCILIAR', requiere_conciliacion_albaranes: false }, true],
+    [{ estado_conciliacion_cf: 'PENDIENTE_CONCILIAR', requiere_conciliacion_albaranes: true }, false],
+    [{ estado_conciliacion_cf: 'CONCILIADA', requiere_conciliacion_albaranes: null }, false],
+  ];
+  const malos = casos.filter(([f, esperado]) => noRequiereConciliacion(f) !== esperado);
+  return si(malos.length === 0, JSON.stringify(malos));
+});
+comprobar('M48-WEB: recuentos unificados: Inicio y bandeja NO_APLICA = 1 (F09), NO_REQUIERE_CONCILIACION = 1; nota «1 factura sin conciliación, excluida»', () => {
+  return si(inicio.conciliacion.NO_APLICA === 1 && inicio.conciliacion.NO_REQUIERE_CONCILIACION === 1
+    && conciliacionBandeja.resumen.NO_APLICA === 1 && conciliacionBandeja.resumen.NO_REQUIERE_CONCILIACION === 1
+    && inicio.cobertura.facturas_sin_conciliacion === 1 && notaSinConciliacion(1) === '1 factura sin conciliación, excluida'
+    && notaSinConciliacion(3) === '3 facturas sin conciliación, excluidas' && notaSinConciliacion(0) === null,
+  JSON.stringify({ i: inicio.conciliacion, b: conciliacionBandeja.resumen }));
+});
+comprobar('M48-WEB: cobertura en euros (Inicio y Conciliación) y por proveedor sin F09 en el denominador; FEDEFARMA sigue con F06 sola', () => {
+  const conocidas = facturas.facturas.filter((f) => f.factura_id !== F09_SERVICIO && f.importe_total !== null);
+  const esperado = Math.round(conocidas.reduce((a, f) => a + f.importe_total * 10000, 0)) / 10000;
+  const cab = cabeceraAlbaranes(conciliacionBandeja);
+  const fed = coberturaProveedores(conciliacionBandeja.facturas, conciliacionBandeja.sin_factura).find((x) => x.tipo === 'LECTOR' && x.proveedor_grupo === 'id:4');
+  // Defensivo: con F09 inyectada en la lista, las funciones puras dan lo mismo.
+  const conF09 = [...conciliacionBandeja.facturas, bandejaComo({ proveedor_grupo: 'id:4', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', requiere_conciliacion_albaranes: false })];
+  const fedIny = coberturaProveedores(conF09, conciliacionBandeja.sin_factura).find((x) => x.tipo === 'LECTOR' && x.proveedor_grupo === 'id:4');
+  return si(inicio.cobertura.importe_facturado_conocido === esperado && cab.cobertura.facturado === esperado
+    && inicio.facturas.importe_total_conocido === Math.round((esperado + M48_SERVICIO.importe) * 100) / 100
+    && fed?.facturas === 1 && isDeepStrictEqual(fed, fedIny) && isDeepStrictEqual(cabeceraAlbaranes({ facturas: conF09 }), cab),
+  JSON.stringify({ ini: inicio.cobertura, cab: cab.cobertura, esperado, fed }));
+});
+comprobar('M48-WEB: fuera de la bandeja de Conciliación, de su orden y de los tramos en euros (también si llegara en la lista: defensivo)', () => {
+  const iny = bandejaComo({ estado_conciliacion_cf: 'PENDIENTE_CONCILIAR', requiere_conciliacion_albaranes: false });
+  const conF09 = [...conciliacionBandeja.facturas, iny];
+  const enBandeja = bandejaAlbaranes(conF09).some((g) => g.motivos.some((m) => m.facturas.some((f) => f.factura_id === F09_SERVICIO)));
+  return si(!conciliacionBandeja.facturas.some((f) => f.factura_id === F09_SERVICIO) && !enBandeja
+    && isDeepStrictEqual(resumenDoble(conF09), resumenDoble(conciliacionBandeja.facturas))
+    && !conciliacionBandeja.proveedores_filtro.some((o) => o.clave === 'id:4' && o.facturas !== 1), 'F09 en la bandeja o en los tramos');
+});
+comprobar('M48-WEB: «Necesita tu atención» sin casos de conciliación de F09 (defensivo: aunque llegue en REVISION_CONCILIACION o con diferencia); la normalización sí sale', () => {
+  const base = f09();
+  const revision = { ...base, estado_conciliacion_cf: 'REVISION_CONCILIACION', estado_normalizacion: 'REQUIERE_REVISION' };
+  const conDif = { ...base, conciliacion: { ...(base.conciliacion ?? {}), resultado: 'DIFERENCIA', diferencia: 1.5 } };
+  const g1 = construirAtencion([revision], [], [], [], []);
+  const g2 = construirAtencion([conDif], [], [], [], []);
+  const casos = (gs, cat) => gs.filter((g) => g.categoria === cat).flatMap((g) => g.casos);
+  return si(!casosAtencion.some((c) => c.factura_id === F09_SERVICIO)
+    && casos(g1, 'DIFERENCIA_ALBARANES').length === 0 && casos(g2, 'DIFERENCIA_ALBARANES').length === 0
+    && casos(g1, 'INCIDENCIA_ERROR').length === 1, JSON.stringify({ g1: g1.map((g) => g.clave), g2: g2.map((g) => g.clave) }));
+});
+comprobar('M48-WEB: visible en Facturas («Todas»), en Vencimientos (V14 FACTURA futuro, CARGO) y en Pagos (pendiente)', () => {
+  const v = vencimientos.vencimientos.find((x) => x.vencimiento_id === M48_SERVICIO.vencimiento_id);
+  const p = pantallaH6.filas.find((x) => x.vencimiento_id === M48_SERVICIO.vencimiento_id);
+  return si(Boolean(f09()) && v?.factura_id === F09_SERVICIO && v.sentido === 'CARGO' && v.importe === M48_SERVICIO.importe
+    && v.estado_conciliacion_cf === 'NO_REQUIERE_CONCILIACION' && v.fecha_vencimiento.slice(0, 10) > semillaPagos.hoy
+    && p?.estado_pago === 'PENDIENTE' && p.importe === M48_SERVICIO.importe, JSON.stringify({ v: v?.sentido, p: p?.estado_pago }));
+});
+comprobar('M48-WEB: F09 no entra en «revisar la noche» (ni en la lista de la noche ni en el DTO)', () => {
+  return si(!NOCHE_H8.para_revisar.some((e) => e.factura_id === F09_SERVICIO)
+    && !conciliacionBandeja.revisar_noche.elementos.some((e) => e.factura_id === F09_SERVICIO)
+    && !inicio.revisar_noche.elementos.some((e) => e.factura_id === F09_SERVICIO), 'F09 en revisar la noche');
 });
 
 // --- Casos H7: Cashflow (datos ficticios con la forma del contrato del circuito) -------------------------------------

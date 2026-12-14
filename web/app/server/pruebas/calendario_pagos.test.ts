@@ -179,7 +179,8 @@ describe('fixtures: calendario de noviembre y octubre de 2026', () => {
     const [oct, nov] = [anio[9], anio[10]];
     assert.deepEqual([oct.pagos, oct.total.neto, oct.cargo_negativo, oct.color], [3, 380, 1, 'domiciliado']);
     assert.deepEqual([nov.pagos, nov.total.neto, nov.sin_importe, nov.sentido_no_documentado, nov.color], [9, 881.66, 2, 2, 'rojo']);
-    assert.deepEqual(anio.map((m) => m.intensidad), [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 0]);
+    // M48-WEB: diciembre suma V14 (F09, 42,35 €): intensidad 1.
+    assert.deepEqual(anio.map((m) => m.intensidad), [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 1]);
     assert.equal(agregar(p.filas, 'semana').get('2026-11-02')?.total.neto, 304.74);
   });
 });
@@ -302,11 +303,12 @@ describe('lista: pestañas, filtros y orden de Facturas', () => {
   test('pestañas por el estado de la factura, como Facturas', () => {
     const n = Object.fromEntries(PESTANAS_VENCIMIENTOS.map((t) => [t.clave, p.filas.filter(t.cumple).length]));
     // H6-REAL: +1 vencimiento de FEDEFARMA (F06: pendiente, en revisión, no revisada por Pío).
-    assert.deepEqual(n, { todas: 13, conciliadas: 6, pendientes: 6, revision: 3, 'no-revisadas': 4 });
+    // M48-WEB: +V14 (F09, no requiere conciliación): solo en «Todas».
+    assert.deepEqual(n, { todas: 14, conciliadas: 6, pendientes: 6, revision: 3, 'no-revisadas': 4 });
   });
   test('proveedor por CIF (sin CIF: por nombre), sentido, importe (valor absoluto) y estado de la factura', () => {
     const ops = opcionesProveedor(p.filas);
-    assert.deepEqual(ops.map((o) => [o.clave, o.vencimientos]), [['B00000003', 3], ['A00000001', 7], ['sin-cif:fedefarma', 2], ['F30004444', 1]]);
+    assert.deepEqual(ops.map((o) => [o.clave, o.vencimientos]), [['B00000003', 3], ['A00000001', 7], ['sin-cif:fedefarma', 3], ['F30004444', 1]]); // M48-WEB: +V14 (F09, FEDEFARMA sin CIF)
     assert.match(ops.find((o) => o.clave === 'sin-cif:fedefarma')?.texto ?? '', /\(sin CIF\)$/);
     assert.equal(p.filas.filter((f) => claveProveedor(f) === 'A00000001').length, 7);
     assert.equal(cumpleImporte(-45.3, 'hasta200'), true);
@@ -322,7 +324,7 @@ describe('lista: pestañas, filtros y orden de Facturas', () => {
     assert.deepEqual(q('152,37'), ['01', '10']);
     assert.deepEqual(q('45,30 €'), ['09', '12']);
     assert.deepEqual(q('568'), ['04', '05', '06', '11']); // total de la factura CF-2026-55811
-    assert.deepEqual(q('fedefarma'), ['08', '13']);
+    assert.deepEqual(q('fedefarma'), ['08', '13', '14']); // M48-WEB: V14 (F09)
     assert.deepEqual(q('96,80'), ['13']);
   });
   test('orden por columna: nulos al final, estable; estado por gravedad', () => {
@@ -334,7 +336,7 @@ describe('lista: pestañas, filtros y orden de Facturas', () => {
     assert.deepEqual(ids(ordenar(p.filas, 'estado', 'asc')).slice(0, 3), ['01', '10', '02']);
     assert.equal(ordenar(p.filas, 'estado', 'asc').at(-1)?.estado_pago, 'PAGADO_MANUAL');
     assert.equal(ordenar(p.filas, 'proveedor', 'asc')[0].proveedor_comercial, 'ALLIANCE');
-    assert.equal(ordenar(p.filas, 'desconocida', null).length, 13); // columna no válida: fecha
+    assert.equal(ordenar(p.filas, 'desconocida', null).length, 14); // columna no válida: fecha (M48-WEB: +V14)
     assert.equal(p.filas.find((f) => f.vencimiento_id === V(7))?.estado_pago, 'PAGADO_MANUAL');
   });
 });

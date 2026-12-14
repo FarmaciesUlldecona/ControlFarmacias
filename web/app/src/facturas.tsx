@@ -3,7 +3,7 @@
 // Pestañas, filtros, búsqueda, orden y página viven en la URL (?pestana=…&q=…), así "Volver" conserva el listado.
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { FacturaListado, FacturasDTO, OpcionFiltroProveedor } from '../server/contrato.ts';
+import { ESTADO_NO_REQUIERE_CONCILIACION, noRequiereConciliacion, type FacturaListado, type FacturasDTO, type OpcionFiltroProveedor } from '../server/contrato.ts';
 import {
   OPCIONES_CONCILIACION, OPCIONES_NORMALIZACION, OPCIONES_REVISION, etiquetaConciliacion, etiquetaNormalizacion,
   coincideImporte, etiquetaRevision, insigniasFactura,
@@ -116,7 +116,8 @@ function cumpleFiltros(f: FacturaListado, x: Filtros, hoy: string): boolean {
   if (x.estado) {
     const [eje, valor] = x.estado.split(':');
     if (eje === 'norm' && f.estado_normalizacion !== valor) return false;
-    if (eje === 'conc' && f.estado_conciliacion_cf !== valor) return false;
+    // M48-WEB: «No requiere conciliación» con la regla única (estado o requiere_conciliacion_albaranes = false).
+    if (eje === 'conc' && (valor === ESTADO_NO_REQUIERE_CONCILIACION ? !noRequiereConciliacion(f) : f.estado_conciliacion_cf !== valor)) return false;
     if (eje === 'dif' && !(f.conciliacion?.diferencia != null && f.conciliacion.diferencia !== 0)) return false;
   }
   if (x.importe) {
