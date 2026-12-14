@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -585,6 +585,14 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   Hygie31 llega a K = 12 (12 SÍ, 9 meses); decisión de Pio: sin lector propio por ahora, candidata a la primera
   tanda de guardado. Arkopharma A2007731: SÍ de Pio (lectura correcta, error del laboratorio en la fecha; no es un
   `AUTO_OK` falso).
+- **Paso 2, migración 50 PREPARADA SIN DESPLEGAR (decisiones de Pio, 2026-12-14, tarde):** la 50 es el rol
+  `cf_lector_ia` con dos funciones de registro (solo inserción en las tablas de la 49) y la persistencia de facturas
+  confirmadas pasa a la 52 (la 51 es de la web). `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback,
+  `pruebas/auditoria_50/desplegar_50.py`, plantillas `50` y `50_rollback` en `pg17_local.py` y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_50.py` (24 en verde, con el escritor de punta a punta).
+  Escritor `src/facturas/lector_ia/escritor_supabase.py` 1.0.0 y orquestador 0.9.0: sin la variable de Pio no
+  conecta. Ventana, con Pio: push, flags apagados, preflight, `desplegar_50` una vez, postcheck, contraseña del rol y
+  variable, carga inicial de las 31 marcas vigentes (todas SÍ), flags encendidos y comprobación.
 - **Decisión 5, aceptada por la web (2026-12-14):** tabla `cf_cashflow_cif_fila` en la migración 51 de la web (la 50
   sigue siendo de Programa); laboratorios con `GANA_MAYOR`; abonos de laboratorio fuera de la previsión hasta la
   Norma 43; CIF sin fila, aparte. Sigue el bloqueo: ninguna factura de laboratorio se guarda hasta que exista la tabla

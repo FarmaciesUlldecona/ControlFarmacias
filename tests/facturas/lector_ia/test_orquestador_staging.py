@@ -1363,4 +1363,52 @@ def test_pasada_manda_a_revision_una_fecha_fuera_de_rango(tmp_path):
     assert viejo["resultado"] == "REVISION" and viejo["causas"] == ["FECHA:FUERA_DE_RANGO"]
     bueno = lecturas["bueno.pdf"]["facturas"][0]["validacion"]
     assert bueno["resultado"] == "AUTO_OK" and bueno["validadores"]["FECHA"] == "OK"
-    assert lecturas["viejo.pdf"]["validadores"] == "2.6.0" and lecturas["viejo.pdf"]["orquestador"] == "0.8.0"
+    assert lecturas["viejo.pdf"]["validadores"] == "2.6.0" and lecturas["viejo.pdf"]["orquestador"] == o.VERSION
+
+
+# ------------------- 0.9.0: lecturas y marcas a Supabase al final de la pasada (DECISIONES DE PIO, 2026-12-14)
+
+
+def test_la_pasada_llama_al_escritor_con_la_salida_y_el_entorno(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    llamadas = []
+    dep = e.dep()
+    dep.escritor = lambda salida, entorno: llamadas.append((salida, dict(entorno))) or {"estado": "OK"}
+    informe = o.pasada(e.salida, dep)
+    assert informe["resultado"] == "PASADA_OK" and informe["supabase"] == {"estado": "OK"}
+    [(salida, entorno)] = llamadas
+    assert salida == e.salida and entorno == e.entorno
+    # Cuando se llama, la lectura ya esta en el staging.
+    assert list((e.salida / "lecturas").glob("*.json"))
+
+
+def test_un_fallo_del_escritor_no_para_la_pasada_ni_toca_el_staging(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    dep = e.dep()
+
+    def falla(salida, entorno):
+        raise ConnectionError("sin red")
+
+    dep.escritor = falla
+    informe = o.pasada(e.salida, dep)
+    assert informe["resultado"] == "PASADA_OK"
+    assert informe["supabase"] == {"estado": "ERROR", "error": "ConnectionError"}
+    assert (e.salida / "revision_ia.xlsx").exists() and len(list((e.salida / "lecturas").glob("*.json"))) == 1
+
+
+def test_sin_la_variable_de_pio_el_escritor_no_conecta(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, e.dep())  # escritor por defecto, entorno sin la variable
+    assert informe["supabase"]["estado"] == "NO_CONFIGURADO"
+
+
+def test_solo_seleccion_no_llama_al_escritor(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("bueno.pdf", respuesta=respuesta_ok(factura()))
+    dep = e.dep()
+    dep.escritor = lambda salida, entorno: pytest.fail("no debe llamarse")
+    informe = o.pasada(e.salida, dep, solo_seleccion=True)
+    assert "supabase" not in informe

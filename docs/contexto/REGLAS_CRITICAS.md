@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-14 (migración 49 APLICADA en producción, 49-D; decisión de Pio); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
+Actualizado: 2026-12-14 (diseño B, paso 2: migración 50 PREPARADA SIN DESPLEGAR, rol `cf_lector_ia` y escritor del
+orquestador 0.9.0; la persistencia pasa a la 52; decisiones de Pio); 2026-12-14 (migración 49 APLICADA en producción, 49-D; decisión de Pio); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
 `REVISION`; decisión de Pio); 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
 lecturas IA y confirmaciones de solo inserción; `cf_lecturas_ia` ya no va en la 44 sino en la 49); 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
 documento; Cashflow «manda la factura» registrado desde la web y orden revisor antes de la suite; decisiones de Pio);
@@ -470,9 +471,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         existen y ya no pueden usarse: cada migración exige la anterior), con preflight y la confirmación de Pio;
       - **diseño B, de lectura IA confirmada a factura guardada (DECISIONES DE PIO, 2026-12-14; diseño en
         `C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_PROMOCION_IA.md`):**
-        1. dos migraciones y dos ventanas: la **49** solo crea las tablas de lecturas (`cf_lecturas_ia`) y de
-           confirmaciones (`cf_lecturas_ia_confirmaciones`), de solo inserción, sin cambiar nada de lo existente; la
-           **50** hace que la persistencia acepte la confirmación de Pio como evidencia;
+        1. la **49** solo crea las tablas de lecturas (`cf_lecturas_ia`) y de confirmaciones
+           (`cf_lecturas_ia_confirmaciones`), de solo inserción, sin cambiar nada de lo existente; la **50** (DECISIÓN
+           DE PIO, 2026-12-14, tarde) crea el rol `cf_lector_ia` del orquestador con dos funciones de registro; la
+           **52** hace que la persistencia acepte la confirmación de Pio como evidencia (la **51** es de la web:
+           `cf_cashflow_cif_fila`). Tres ventanas;
         2. la evidencia es la confirmación de Pio (la de página + literal de la IA queda como mejora);
         3. los SÍ ya dados cuentan, atados al hash de la lectura actual; si la lectura cambia, se confirma otra vez;
         4. las facturas de laboratorio se guardan `PENDIENTE_CONCILIAR` y fuera de la noche hasta que haya regla; las
@@ -1213,6 +1216,26 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   escribe se decide en el paso 2. Ningún dato ni objeto existente cambia (las postcondiciones comparan conteos,
   huellas, configuración y todas las funciones anteriores de `public`). Rollback exacto al esquema 48 solo con las
   tablas vacías; con datos, `ROLLBACK_49_CON_DATOS`. Exige la 48 (`MIGRACION_48_AUSENTE`).
+  **Migración 50 (diseño B, paso 2; DECISIONES DE PIO del 2026-12-14, tarde; PREPARADA SIN DESPLEGAR:
+  `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback, `pruebas/auditoria_50/desplegar_50.py`, ensayo en
+  `tests/facturas/runtime_supabase/test_integracion_pg17_50.py`; la ventana, con Pio):** solo crea objetos nuevos. Rol
+  `cf_lector_ia` (LOGIN, sin atributos de administración, 2 conexiones; la contraseña la fija Pio fuera del
+  repositorio) **sin ningún privilegio sobre tablas**: solo EXECUTE de dos funciones `security definer` que solo
+  insertan en las tablas de la 49. `cf_lector_ia_registrar_lectura`: siempre PIO, idempotente por (sha del PDF,
+  número, `leido_at`); la misma clave con otra lectura falla cerrado (`LECTURA_IA_DISTINTA`); enlaza el documento por
+  el sha del PDF y uno de otra farmacia falla cerrado (`LECTURA_IA_DOCUMENTO_DE_OTRA_FARMACIA`).
+  `cf_lector_ia_registrar_confirmacion`: solo orígenes `EXCEL` y `CARGA_INICIAL` (`WEB` será de la web, con su rol);
+  idempotente si la vigente tiene el mismo valor, la misma hora y el mismo hash. Nadie más ejecuta las funciones (se
+  retira todo beneficiario recorriendo la ACL). Rollback exacto al esquema 49 (quita las funciones y el rol; lo
+  registrado se queda: es de la 49). Exige la 49 (`MIGRACION_49_AUSENTE`). **Escritor** (`escritor_supabase` 1.0.0,
+  orquestador 0.9.0, en sombra y sin autoridad): al final de cada pasada, con el bloqueo, registra las lecturas
+  vigentes del staging (sin RITA, APARTAR, PDF retirado ni factura sin número) y las marcas vigentes de Pio, atadas al
+  hash que devuelve la BD; un NO sin comentario lleva el motivo `NO_DE_PIO_SIN_COMENTARIO` (un NO nunca deja de
+  registrarse). Sin la variable `CONTROLFARMACIAS_LECTOR_IA_DB_URL` no conecta (`NO_CONFIGURADO`): la pone Pio tras
+  la ventana. Con ella, el destino tiene que ser el proyecto de producción y el usuario `cf_lector_ia`. Un error se
+  anota en el informe de la pasada y no toca el staging. **Carga inicial** (DECISIÓN DE PIO: todas las marcas
+  vigentes, no solo los 26 SÍ del 10/12): `python -m src.facturas.lector_ia.escritor_supabase --carga-inicial`, una
+  vez, la lanza Pio tras la ventana, con origen `CARGA_INICIAL`.
 - **Puente de Cofares (DECISIONES DE PIO, 2026-12-02):** ruta automática como Alliance (y la manual por el
   registro); contrato y literalidad en el modo general; la regla `FORMATO_COFARES` como constante en el código, que se
   enciende en el mismo commit que la autoridad de Cofares (sin migración); antes de construir, la comprobación R18 de

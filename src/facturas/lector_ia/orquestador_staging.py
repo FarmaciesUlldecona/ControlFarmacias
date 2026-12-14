@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.8.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.9.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -81,6 +81,9 @@ VERSION = "0.8.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # RITA, APARTAR y PDF retirado salen del Excel y de los contadores de N=5.
 # 0.8.0 (DECISION DE PIO, 2026-12-14): la validacion recibe el dia de ``leido_at`` (validadores 2.6.0, validador FECHA:
 # fecha de factura y vencimientos en un rango razonable). Obligatorio: sin dia de lectura no se valida.
+# 0.9.0 (DECISIONES DE PIO, 2026-12-14; diseno B, paso 2): al final de cada pasada, con el bloqueo, las lecturas y las
+# marcas de Pio se registran en Supabase (``escritor_supabase``, rol cf_lector_ia de la migracion 50), en sombra y sin
+# autoridad. Sin la variable de Pio no conecta (NO_CONFIGURADO). Un fallo queda en el informe y no toca el staging.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
 PROMPT_VERSION = "v3-2026-12-07"
 MAX_CONDICIONES_PAGO = 200
@@ -262,6 +265,15 @@ class Dependencias:
     ahora: Callable[[], dt.datetime] = ahora_madrid
     entorno: dict[str, str] = field(default_factory=lambda: dict(os.environ))
     directorio_temporal: Callable[[], Path] = lambda: Path(tempfile.mkdtemp(prefix="cf_ia_"))
+    # 0.9.0: registra lecturas y marcas en Supabase (migracion 50). Recibe la salida y el entorno; sin la variable de
+    # Pio devuelve NO_CONFIGURADO sin conectar.
+    escritor: Callable[[Path, dict], dict] = lambda salida, entorno: _escritor_produccion(salida, entorno)
+
+
+def _escritor_produccion(salida: Path, entorno: dict) -> dict:
+    from src.facturas.lector_ia.escritor_supabase import escritor_produccion
+
+    return escritor_produccion(salida, entorno)
 
 
 # ------------------------------------------------------------------------------------------- respuesta de la IA
@@ -476,6 +488,12 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
             # 0.6.0: los comentarios, las notas y el texto libre, tambien antes de releer nada.
             informe["comentarios"] = None if solo_seleccion else registrar_comentarios(salida, dep.ahora())
             _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
+            # 0.9.0: despues de leer, con el bloqueo. Un fallo no toca el staging ni para la pasada.
+            if not solo_seleccion:
+                try:
+                    informe["supabase"] = dep.escritor(salida, dep.entorno)
+                except Exception as exc:  # falla cerrado: se anota y se sigue en local
+                    informe["supabase"] = {"estado": "ERROR", "error": type(exc).__name__}
     except PuertaCerrada as e:
         informe |= {"puerta": str(e), "resultado": "PUERTA_CERRADA"}
         return informe
@@ -1189,7 +1207,8 @@ def main(argv: list[str] | None = None) -> int:
                "estados": dict(Counter(d["estado"] for d in informe["documentos"])),
                "confirmaciones": (informe.get("confirmaciones") or {}).get("estado"),
                "comentarios": (informe.get("comentarios") or {}).get("estado"),
-               "pdf_retirados": informe.get("pdf_retirados")}
+               "pdf_retirados": informe.get("pdf_retirados"),
+               "supabase": (informe.get("supabase") or {}).get("estado")}
     print(json.dumps(resumen, ensure_ascii=False))
     return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)
 
