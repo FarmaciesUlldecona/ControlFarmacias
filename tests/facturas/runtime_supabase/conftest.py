@@ -172,6 +172,16 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_47_y_segundo_intento_revierte",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_47_es_de_solo_lectura",
         "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_47"),
+    # 48-D (2026-12-12): FACTURA DE SERVICIO sin conciliacion, desplegada en produccion (APLICADA desde 4047528).
+    # Entran en un commit de codigo posterior al de docs que registro el despliegue (ae8fbc4), como con la 45.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_48.py
+    "test_integracion_pg17_48.py": (
+        "test_rollback_48_devuelve_exactamente_el_esquema_47",
+        "test_rollback_falla_cerrado_con_facturas_de_servicio",
+        "test_ensayo_completo_despliegue_48_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_48_es_de_solo_lectura",
+        "test_prosrc_vigente_es_el_de_la_plantilla_47", "test_precondicion_exige_la_47",
+        "test_postcondiciones_en_una_base_con_la_48"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

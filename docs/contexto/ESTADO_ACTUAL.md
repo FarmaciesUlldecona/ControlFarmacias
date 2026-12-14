@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -567,7 +567,10 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `desplegar_48` `APLICADA` una sola vez desde `4047528` (12:18:25–12:18:36 UTC, sha LF `eaa27791…e633`) y
   `POSTCHECK_48_OK` (12:19:01 UTC; el check de `estado_conciliacion_cf` admite `NO_REQUIERE_CONCILIACION`).
   Evidencias en `C:\ControlFarmacias\evidencias_48\` (`VENTANA_48.md`, `SHA256SUMS.txt`). `desplegar_48` no se vuelve
-  a ejecutar. Pendiente: pasar los ensayos de la 48 a `SUITE_HISTORICA` (commit con código).
+  a ejecutar. Sus 8 ensayos de despliegue y rollback de `test_integracion_pg17_48.py` (rollback al esquema 47 y
+  cerrado con facturas de servicio, ensayo completo, SQL distinto del commit, precondiciones de solo lectura,
+  `prosrc` vigente de la 47, precondición que exige la 47 y postcondiciones) pasan a `SUITE_HISTORICA`
+  (`tests/facturas/runtime_supabase/conftest.py`) el 2026-12-14, en un commit de código.
 - **Tanda 1 (2026-12-12, los 13 documentos sin factura de servicio; `evidencias_48\tanda1`):** 2BJ 13/13
   `NORMALIZADA`; la 04 (segundo PDF de VN2605-0006193, la factura ya existía) correcta por decisión de Pio. 2BP: 4
   `CONCILIADA` (VN2605-0002771, -0003041, -0003545 y -0004858). La noche 12→13 (flags encendidos por Pio, excepción
@@ -583,6 +586,14 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   conciliación, 3 con `DIFERENCIA` apartadas (para Pio), VN2605-0003544-NVE `NO_APTA`, y VN2605-0005656, -0008095 y
   -0008902 para la noche 13→14. Los 3 PDF que fallan cerrado (sin lector o `DOCUMENTO_INCOMPLETO`) no tienen
   vencimientos desde el 12/12.
+- **Noche 13→14 (READ_ONLY, `C:\ControlFarmacias\evidencias_noche_1314\`):** `NOCHE_OK` con `ae8fbc4`, 0 defectos,
+  0 documentos, 0 facturas creadas. Concilió (AUTOMATICO) VN2605-0005656 (0,00), -0008095 (−0,02) y -0008902 (0,01)
+  y volvió a apartar las 3 con `DIFERENCIA` (5,31, 9,05 y 13,49; 3 de 20). De las 36 de las tandas, 14
+  `CONCILIADA`; Fedefarma en total (con las 5 del 10/12): 19 `CONCILIADA`, 18 de servicio y 4 pendientes (las 3
+  `DIFERENCIA` y la NVE `NO_APTA`). PIO: 138 `CONCILIADA`, 18
+  `NO_REQUIERE_CONCILIACION` y 7 `PENDIENTE_CONCILIAR`. Alliance y Cofares sin facturas nuevas; albaranes sin
+  novedades desde la sincronización del 11/12. Cashflow de las 23:45 sin importación nueva: el Excel es el mismo
+  (hash `aea43a07`, vigente la del 11/12 con 5274 filas). Flags `t | t | f | {PIO}`, las 5 tareas con resultado 0.
 
 ### Noche 11→12/12 y migración 48 preparada (2026-12-12)
 
