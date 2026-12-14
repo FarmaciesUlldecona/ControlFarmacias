@@ -1,6 +1,6 @@
 # Reglas críticas
 
-Actualizado: 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
+Actualizado: 2026-12-14 (migración 49 APLICADA en producción, 49-D; decisión de Pio); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
 `REVISION`; decisión de Pio); 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
 lecturas IA y confirmaciones de solo inserción; `cf_lecturas_ia` ya no va en la 44 sino en la 49); 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
 documento; Cashflow «manda la factura» registrado desde la web y orden revisor antes de la suite; decisiones de Pio);
@@ -1196,9 +1196,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   falla, ninguna marca y, de noche, F2 (a) como hasta ahora. El recuento de servicio va al `informe.json` y al
   `resumen.txt` de la noche, no a `cf_noches_automaticas` (columnas fijas de la 32). La web debe saber que existe el
   estado nuevo antes de la ventana.
-  **Migración 49 (diseño B, paso 1; DECISIONES DE PIO del 2026-12-14; PREPARADA SIN DESPLEGAR:
-  `sql/migrations/49_cf_lecturas_ia.sql` y su rollback, `pruebas/auditoria_49/desplegar_49.py`, ensayo en
-  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py`; la ventana, con Pio):** solo crea objetos nuevos.
+  **Migración 49 (diseño B, paso 1; DECISIONES DE PIO del 2026-12-14; APLICADA en producción el 2026-12-14 con
+  CONFIRMACIÓN EXPLÍCITA DE PIO: `desplegar_49` una sola vez desde `5ea28cb`, 13:57:45–13:57:54 UTC, con
+  `PREFLIGHT_49_OK`, `POSTCHECK_49_OK` y `FLAGS_OK`; evidencias en `C:\ControlFarmacias\evidencias_49\`;
+  `desplegar_49` no se vuelve a ejecutar. `sql/migrations/49_cf_lecturas_ia.sql` y su rollback, ensayo en
+  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py`, sus ensayos de despliegue en `SUITE_HISTORICA`):**
+  solo crea objetos nuevos.
   `cf_lecturas_ia`: una fila por factura y lectura del lector IA (solo PIO; relectura = fila nueva, unicidad por sha
   del PDF + número + `leido_at`), con el hash `lectura_sha256` calculado por la BD al insertar (sha256 de
   `lectura::text` en UTF-8; si quien inserta trae otro, `LECTURA_IA_SHA256_NO_COINCIDE`).

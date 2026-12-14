@@ -182,6 +182,16 @@ SUITE_HISTORICA = {
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_48_es_de_solo_lectura",
         "test_prosrc_vigente_es_el_de_la_plantilla_47", "test_precondicion_exige_la_47",
         "test_postcondiciones_en_una_base_con_la_48"),
+    # 49-D (2026-12-14): tablas de lecturas IA y confirmaciones de Pio, desplegada en produccion (APLICADA desde
+    # 5ea28cb, 13:57:45-13:57:54 UTC). Las pruebas de comportamiento (hash, checks, solo insercion, privilegios) se
+    # quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_49.py
+    "test_integracion_pg17_49.py": (
+        "test_rollback_49_devuelve_exactamente_el_esquema_48", "test_rollback_falla_cerrado_con_datos",
+        "test_ensayo_completo_despliegue_49_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_49_es_de_solo_lectura",
+        "test_precondicion_exige_la_48", "test_postcondiciones_en_una_base_con_la_49",
+        "test_postcondiciones_detectan_una_tabla_con_datos"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

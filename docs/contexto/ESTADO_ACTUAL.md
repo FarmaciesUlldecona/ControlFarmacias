@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -566,17 +566,30 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
-### Diseño B y migración 49 preparada (2026-12-14)
+### Diseño B y migración 49 aplicada (2026-12-14)
 
 - **Decisiones de Pio (2026-12-14):** aprobadas las 8 recomendaciones del diseño B (de lectura IA confirmada a
   factura guardada); diseño reescrito en `C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_PROMOCION_IA.md`
   y reglas en REGLAS_CRITICAS (lector genérico con IA).
-- **Paso 1, migración 49 PREPARADA SIN DESPLEGAR:** `sql/migrations/49_cf_lecturas_ia.sql` y su rollback,
+- **Paso 1, migración 49:** `sql/migrations/49_cf_lecturas_ia.sql` y su rollback,
   `pruebas/auditoria_49/desplegar_49.py`, plantillas `49` y `49_rollback` en `pg17_local.py` y
-  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py` (33 en verde). Preflight de ensayo en producción
-  (solo lectura): `OK_SALVO_FLAGS` (las 7 salvo la 5, flags encendidos), en `C:\ControlFarmacias\evidencias_49\`.
-  La ventana, con Pio y antes de las 20:00: push, flags apagados, preflight, `desplegar_49` una vez, postcheck, flags
-  encendidos y comprobación.
+  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py` (33 en verde), en `5ea28cb`.
+- **49-D (2026-12-14, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_49_OK` (13:56:16 UTC),
+  `desplegar_49` `APLICADA` una sola vez desde `5ea28cb` (13:57:45–13:57:54 UTC, sha LF `a9b4ccb3…10e0`),
+  `POSTCHECK_49_OK` (13:58:31 UTC; tablas vacías, RLS sin políticas, solo el propietario con privilegios) y, con los
+  flags encendidos por Pio, `FLAGS_OK` `t|t|f|{PIO}` con la 49 presente (13:59:56 UTC). Evidencias en
+  `C:\ControlFarmacias\evidencias_49\` (`VENTANA_49.md`, `SHA256SUMS.txt`). `desplegar_49` no se vuelve a ejecutar.
+  Sus 8 ensayos de despliegue y rollback de `test_integracion_pg17_49.py` pasan a `SUITE_HISTORICA`; las pruebas de
+  comportamiento de las tablas siguen en la suite principal. Las tablas siguen vacías: quién escribe es el paso 2.
+- **Pasada IA de las 16:00 (0.8.0 y 2.6.0):** Urgo y Beiersdorf leídos, los dos `AUTO_OK`; 5 confirmaciones nuevas.
+  Hygie31 llega a K = 12 (12 SÍ, 9 meses); decisión de Pio: sin lector propio por ahora, candidata a la primera
+  tanda de guardado. Arkopharma A2007731: SÍ de Pio (lectura correcta, error del laboratorio en la fecha; no es un
+  `AUTO_OK` falso).
+- **Decisión 5, aceptada por la web (2026-12-14):** tabla `cf_cashflow_cif_fila` en la migración 51 de la web (la 50
+  sigue siendo de Programa); laboratorios con `GANA_MAYOR`; abonos de laboratorio fuera de la previsión hasta la
+  Norma 43; CIF sin fila, aparte. Sigue el bloqueo: ninguna factura de laboratorio se guarda hasta que exista la tabla
+  y su CIF tenga fila. Lista CIF → fila revisada por Pio (31 CIF; Dermofarm pendiente del reparto por marca) en
+  `C:\ControlFarmacias\estrategia_facturas\ia_promocion\MENSAJE_WEB_CARGA_CIF_FILA_1412.md`.
 - **Contadores del lector IA (pasada del 14/12 10:30, sin PDF nuevos):** N = 5 alcanzado por Dermofarm (11), Hygie31
   (9) y Pierre Fabre (6); K = 12 por nadie; 71 `AUTO_OK` sin confirmar. Arkopharma A2007731 sale `AUTO_OK` con fecha
   27/07/2020: el PDF dice esa fecha (abono antiguo) y los validadores no comprueban el rango de fechas (propuesta a
