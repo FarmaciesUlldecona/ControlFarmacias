@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-14 (diseño B, paso 2: migración 50 PREPARADA SIN DESPLEGAR, rol `cf_lector_ia` y escritor del
+Actualizado: 2026-12-15 (migración 50 APLICADA en producción, 50-D; contraseña de `cf_lector_ia` y carga inicial
+hechas por Pio; decisión de Pio); 2026-12-14 (diseño B, paso 2: migración 50 PREPARADA SIN DESPLEGAR, rol `cf_lector_ia` y escritor del
 orquestador 0.9.0; la persistencia pasa a la 52; decisiones de Pio); 2026-12-14 (migración 49 APLICADA en producción, 49-D; decisión de Pio); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
 `REVISION`; decisión de Pio); 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
 lecturas IA y confirmaciones de solo inserción; `cf_lecturas_ia` ya no va en la 44 sino en la 49); 2026-12-13 (migración 48 APLICADA en producción el 2026-12-12; `MARCA_SERVICIO_INVALIDA` es defecto del
@@ -1216,9 +1217,17 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   escribe se decide en el paso 2. Ningún dato ni objeto existente cambia (las postcondiciones comparan conteos,
   huellas, configuración y todas las funciones anteriores de `public`). Rollback exacto al esquema 48 solo con las
   tablas vacías; con datos, `ROLLBACK_49_CON_DATOS`. Exige la 48 (`MIGRACION_48_AUSENTE`).
-  **Migración 50 (diseño B, paso 2; DECISIONES DE PIO del 2026-12-14, tarde; PREPARADA SIN DESPLEGAR:
-  `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback, `pruebas/auditoria_50/desplegar_50.py`, ensayo en
-  `tests/facturas/runtime_supabase/test_integracion_pg17_50.py`; la ventana, con Pio):** solo crea objetos nuevos. Rol
+  **Migración 50 (diseño B, paso 2; DECISIONES DE PIO del 2026-12-14, tarde; APLICADA en producción el 2026-12-15
+  con CONFIRMACIÓN EXPLÍCITA DE PIO: `desplegar_50` una sola vez desde `0b0577c`, 16:19:54–16:20:03 UTC, con
+  `PREFLIGHT_50_OK`, `POSTCHECK_50_OK` y `FLAGS_OK`; evidencias en `C:\ControlFarmacias\evidencias_50\`;
+  `desplegar_50` no se vuelve a ejecutar. `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback, ensayo en
+  `tests/facturas/runtime_supabase/test_integracion_pg17_50.py`, sus ensayos de despliegue en `SUITE_HISTORICA`.
+  Contraseña fijada por Pio con `pruebas/auditoria_50/fijar_contrasena_cf_lector_ia.py` (solo sale del PC el
+  verificador SCRAM; destino, puerta git y ensayo PG17) y carga inicial con `pruebas/auditoria_50/carga_inicial_50.ps1`
+  (la variable solo dentro de ese proceso; por el pooler, así que también es la prueba de acceso), los dos desde
+  `40d5eda`. **Para cambiar la contraseña, el mismo script.** La conexión de las pasadas aún no está puesta: sin la
+  variable, el escritor sigue en `NO_CONFIGURADO`; la contraseña nunca en claro en un fichero (DECISIÓN DE PIO,
+  2026-12-15; propuesta DPAPI, commit propio):** solo crea objetos nuevos. Rol
   `cf_lector_ia` (LOGIN, sin atributos de administración, 2 conexiones; la contraseña la fija Pio fuera del
   repositorio) **sin ningún privilegio sobre tablas**: solo EXECUTE de dos funciones `security definer` que solo
   insertan en las tablas de la 49. `cf_lector_ia_registrar_lectura`: siempre PIO, idempotente por (sha del PDF,

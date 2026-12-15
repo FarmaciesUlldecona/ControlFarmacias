@@ -192,6 +192,16 @@ SUITE_HISTORICA = {
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_49_es_de_solo_lectura",
         "test_precondicion_exige_la_48", "test_postcondiciones_en_una_base_con_la_49",
         "test_postcondiciones_detectan_una_tabla_con_datos"),
+    # 50-D (2026-12-15): rol cf_lector_ia y sus dos funciones de registro, desplegada en produccion (APLICADA desde
+    # 0b0577c, 16:19:54-16:20:03 UTC). Las pruebas de comportamiento (rol, funciones, escritor) se quedan en la suite
+    # principal, igual que el ensayo de fijar_contrasena_cf_lector_ia.py (sirve para cambiar la contrasena).
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_50.py
+    "test_integracion_pg17_50.py": (
+        "test_rollback_50_devuelve_exactamente_el_esquema_49",
+        "test_ensayo_completo_despliegue_50_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_50_es_de_solo_lectura",
+        "test_precondicion_exige_la_49", "test_postcondiciones_en_una_base_con_la_50",
+        "test_postcondiciones_detectan_un_privilegio_de_mas"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

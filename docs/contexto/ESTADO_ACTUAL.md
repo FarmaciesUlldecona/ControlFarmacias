@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -566,6 +566,30 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
+### Migración 50 aplicada y noche 14→15 (2026-12-15)
+
+- **50-D (2026-12-15, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_50_OK` (16:17:01 UTC;
+  el rol aún no existía), `desplegar_50` `APLICADA` una sola vez desde `0b0577c` (16:19:54–16:20:03 UTC, sha LF
+  `2c3fac8b…1307`) y `POSTCHECK_50_OK` (16:20:52 UTC; datos y funciones anteriores idénticos al preflight). Después
+  Pio fijó la contraseña de `cf_lector_ia` (`CONTRASENA_FIJADA`; solo salió del PC el verificador SCRAM) y lanzó la
+  carga inicial por el pooler (`OK`), con los scripts de `pruebas/auditoria_50/` del commit `40d5eda` (revisados,
+  con ensayo PG17). Con los flags encendidos por Pio, `FLAGS_OK` `t|t|f|{PIO}` con la 50 presente (16:49:54 UTC):
+  129 lecturas (80 `AUTO_OK`, 49 `REVISION`; las de 2 PDF retirados, fuera) y 48 confirmaciones SÍ `CARGA_INICIAL`,
+  idénticas a lo calculado en local (las 31 marcas de la mañana más 17 de las pasadas de las 10:30 y las 16:00).
+  Evidencias en `C:\ControlFarmacias\evidencias_50\` (`VENTANA_50.md`). `desplegar_50` no se vuelve a ejecutar. Sus
+  7 ensayos de despliegue y rollback de `test_integracion_pg17_50.py` pasan a `SUITE_HISTORICA`; las pruebas del rol,
+  las funciones y el escritor siguen en la suite principal.
+- **Pendiente (Pio, 2026-12-15):** la conexión de las pasadas (hasta entonces el escritor sigue en `NO_CONFIGURADO`)
+  con la contraseña cifrada con DPAPI para Usuari, nunca en claro en un fichero; y los manifiestos de los bancos de
+  PDF. Los dos, el 2026-12-16, en commits propios.
+- **Noche 14→15:** `NOCHE_OK`. Alliance 08014786/88/89/90 conciliadas; 08014787 apartada (DIFERENCIA 8,45 por el
+  albarán 08E17941 con proveedor 0143). Fedefarma VN2605-0009173 conciliada; 0005112, 0007823 y 0008346 siguen
+  apartadas. Cofares, sin novedades. Hashes de PDF: 296 de 296 únicos.
+- **R18 pendientes (Pio corrigió en Farmatic el 2026-12-15):** 08E17941 de 0143 a 0002 (Alliance 08014787) y
+  2620-2980194 de SAFA a Fedefarma (VN2605-0007823). La sincronización de la noche registra los cambios de identidad
+  como revisiones R18 pendientes; no se aplican solas. El 2026-12-16: comprobación de solo lectura, propuesta R18,
+  aprobación de Pio y aplicación con flags apagados.
+
 ### Diseño B y migración 49 aplicada (2026-12-14)
 
 - **Decisiones de Pio (2026-12-14):** aprobadas las 8 recomendaciones del diseño B (de lectura IA confirmada a
@@ -585,7 +609,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   Hygie31 llega a K = 12 (12 SÍ, 9 meses); decisión de Pio: sin lector propio por ahora, candidata a la primera
   tanda de guardado. Arkopharma A2007731: SÍ de Pio (lectura correcta, error del laboratorio en la fecha; no es un
   `AUTO_OK` falso).
-- **Paso 2, migración 50 PREPARADA SIN DESPLEGAR (decisiones de Pio, 2026-12-14, tarde):** la 50 es el rol
+- **Paso 2, migración 50 (decisiones de Pio, 2026-12-14, tarde; APLICADA el 2026-12-15, ver 50-D):** la 50 es el rol
   `cf_lector_ia` con dos funciones de registro (solo inserción en las tablas de la 49) y la persistencia de facturas
   confirmadas pasa a la 52 (la 51 es de la web). `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback,
   `pruebas/auditoria_50/desplegar_50.py`, plantillas `50` y `50_rollback` en `pg17_local.py` y
