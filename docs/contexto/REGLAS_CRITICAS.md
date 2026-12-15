@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-15 (migración 50 APLICADA en producción, 50-D; contraseña de `cf_lector_ia` y carga inicial
+Actualizado: 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
+por CIF, `CONCEPTOS_SIN_PREVISION` del Cashflow y COFARES 5460017198 en la web; decisiones de Pio del 2026-12-14);
+2026-12-15 (migración 50 APLICADA en producción, 50-D; contraseña de `cf_lector_ia` y carga inicial
 hechas por Pio; decisión de Pio); 2026-12-14 (diseño B, paso 2: migración 50 PREPARADA SIN DESPLEGAR, rol `cf_lector_ia` y escritor del
 orquestador 0.9.0; la persistencia pasa a la 52; decisiones de Pio); 2026-12-14 (migración 49 APLICADA en producción, 49-D; decisión de Pio); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: validador `FECHA`, fechas fuera de rango a
 `REVISION`; decisión de Pio); 2026-12-14 (diseño B: las 8 decisiones de Pio y la migración 49 PREPARADA SIN DESPLEGAR, tablas de
@@ -704,7 +706,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 | DERMOFARM | Conserva evidencia y no inventa importes. La relación de abonos descontados en la primera factura del mes siguiente sigue pendiente de decisión funcional. |
 | Suavinex | Conserva cuota IVA+RE agregada, vencimiento y punto verde documentados. Cualquier regla de albarán único debe ser explícita, nunca inferida. **`suavinex-local` 1.0.0 implementado solo en local** (2026-11-27, FACTURAS-0, `pruebas/auditoria_suavinex/DISENO.md`): facturas y abonos (rectificativas) por número impreso y paginación; punto verde informativo; el importe por albarán no está impreso (suma de líneas, dato derivado); Σ líneas = bruto con el redondeo documental F0-8. Banco de 26 documentos: 26/26 iguales a la verdad escrita a mano y con los cuadres OK; literalidad 24/26 (3 filas partidas por pdfium, explicadas). **`suavinex-local` 1.1.0 (decisión de Pio, 2026-11-28, F0-12):** recoge la «Su Referencia: O-…» de cada albarán (falla cerrado si la etiqueta está y el valor no es legible) y está **registrado en sombra** en `REGISTRO_ADAPTADORES_LOCALES` en lugar de `suavinex-historico-local`, **retirado** con su texto fijo de datos personales; completitud `COBERTURA_PARCIAL_FAIL_CLOSED`. **Sin migración, sin noche y sin autoridad productiva.** Conciliación (decisión de Pio, 2026-11-28, F0-13): primero la referencia `O-…` normalizada (mayúsculas, sin `O`, sin guion y sin ceros a la izquierda, en los dos lados) como número a ±15 días; sin referencia que case, por importe con candidato único entre −3 y +10 días respecto a la factura; 0,05 por línea y R11. La referencia es el pedido de la farmacia y se repite entre facturas: la simulación solo la casa con importe dentro de 0,05 y candidato único (lectura confirmada por Pio el 2026-11-28: nunca da `DIFERENCIA`). `NO IMPLEMENTADO` en la conciliación productiva. |
 | Ecoceutics, Eports, Logista Pharma, L'Oréal, Moretti y Totalcare | Existen adaptadores locales basados en layouts certificados del corpus. Su presencia no autoriza generalizar a layouts no certificados ni inferir naturaleza o sentido solo por proveedor. |
-| HPlus Consumo / Gas Casa / Pierre Fabre | Las clasificaciones y relaciones deben salir del contenido visible y de reglas aprobadas; el proveedor por sí solo no determina naturaleza, conciliación ni sentido. HPlus Consumo se muestra en la web como HEFAME, solo como nombre comercial (decisión de Pio, 2026-11-22; ver R9 en «Persistencia y conciliación»). |
+| HPlus Consumo / Gas Casa / Pierre Fabre | Las clasificaciones y relaciones deben salir del contenido visible y de reglas aprobadas; el proveedor por sí solo no determina naturaleza, conciliación ni sentido. HPlus Consumo se muestra en la web como HEFAME, solo como nombre comercial y solo con el CIF `F30004444`; `B30462451` (ARTICULOS DE CONSUMO INTERHOGAR) con su nombre (decisiones de Pio, 2026-11-22 y 2026-12-14; ver R9 en «Persistencia y conciliación»). |
 
 ## Persistencia y conciliación
 
@@ -798,7 +800,15 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     **Presentaciones de la web (DECISIONES DE PIO, 2026-11-22; la web ya las aplica):**
     - **HPLUS CONSUMO = HEFAME** solo como nombre comercial en la web: son bolsas de papel compradas a Hefame. No
       cambia el motor, la extracción, la normalización ni la conciliación, y no autoriza a casar documentos de uno
-      con albaranes del otro.
+      con albaranes del otro. **Acotada (DECISIÓN DE PIO, 2026-12-14):** solo cuando el CIF es `F30004444`. El CIF
+      `B30462451` (ARTICULOS DE CONSUMO INTERHOGAR) se muestra con su propio nombre, nunca como HEFAME.
+    - **Nombre comercial por CIF (2026-12-14):** si el documento tiene CIF, el nombre que muestra la web sale del
+      CIF, por encima del literal del proveedor y del nombre del PDF. Solo presentación: no cambia datos, identidad,
+      extracción ni conciliación (R13: el nombre del archivo nunca es fuente de ningún dato; sin CIF, el nombre del
+      PDF tampoco es dato de proveedor).
+    - **COFARES 5460017198 en la web (2026-12-14):** el sentido sigue la regla general (el sentido no documentado no
+      se infiere y no suma); no se cambia por presentación. La web solo muestra su CIF `A80904576` como dato derivado
+      y una etiqueta gris «Tipo no impreso (migración 47)» (ver R14, migración 47).
     - **Decisión 6A:** los albaranes de Farmatic de PIO con proveedor `4.- FFARMACIA RITA` son traspasos entre
       farmacias, sin factura. La web los muestra aparte y **nunca como alerta** (por ejemplo, de albarán sin
       factura). No cambia la conciliación ni habilita a RITA: siguen siendo albaranes de PIO.
@@ -1552,6 +1562,9 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
     (`server/cashflow/cashflow.ts`, otro repositorio; la web es la autoridad): por cuenta + concepto, misma posición
     de decena (1–10, 11–20, 21–fin) de los **últimos 12 meses reales** (DECISIÓN DE PIO, 2026-11-25); RS Modelo, el
     mismo mes del año anterior.
+  - **`CONCEPTOS_SIN_PREVISION` (DECISIÓN DE PIO, 2026-12-14; la web es la autoridad del motor, aquí solo se
+    registra):** PAGOS PARA MEJORAR FARMA (PIO) y PAGOS MEJORAR FARMA (RITA) no llevan previsión por media ni por el
+    año anterior. El Excel y los apuntes manuales de esos conceptos siguen contando.
   - **40-D (2026-11-26):** `desplegar_40` `APLICADA` una sola vez (7/7 precondiciones, 5/5 postcondiciones); **no se
     vuelve a ejecutar**: con la 40 aplicada su precondición 1 falla cerrado. Se informa a la web del nombre del rol
     `cf_cashflow_web`, sin credenciales (`docs/web/ESQUEMA_CASHFLOW.md`).
