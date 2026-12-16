@@ -30,6 +30,7 @@ BANCOS_PDF: dict[str, str] = {
         "facturas/motor_local/test_guimera_ocr_local_v1.py",
         "facturas/motor_local/test_suavinex_local_120.py",
         "facturas/runtime_supabase/test_puente_cofares.py",
+        "test_manifiestos_bancos.py",  # lista informativa de PDF fuera de los manifiestos (2026-12-16)
     )
 }
 

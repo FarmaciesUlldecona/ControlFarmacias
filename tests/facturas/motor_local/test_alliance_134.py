@@ -22,8 +22,8 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import manifiesto_banco
 import pytest
-from espejo_local import ESPEJO_PIO, exigir_espejo
 
 from src.facturas.certificacion import contrato as c
 from src.facturas.certificacion import literalidad as lit
@@ -84,27 +84,16 @@ def test_clasificacion_134(tipo, sentido, total, concepto, motivo):
 
 @pytest.fixture(scope="module")
 def banco():
-    exigir_espejo()
-    import pypdfium2 as pdfium
-
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
     from src.facturas.motor_local.servicio import MotorDocumentoLocal
 
-    vistos = set()
     salida = {"133": [], "134": [], "literalidad_134": collections.Counter(), "facturas_134": {}, "repeticion": {}}
-    for pdf in sorted(p for p in ESPEJO_PIO.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"):
+    # Desde el 2026-12-16 (DECISION DE PIO): el manifiesto del banco Alliance, no el recorrido del Drive.
+    for entrada in manifiesto_banco.cargar("alliance"):
+        pdf = manifiesto_banco.ruta_pdf(entrada)
         datos = pdf.read_bytes()
         sha = hashlib.sha256(datos).hexdigest()
-        if sha in vistos:
-            continue
-        vistos.add(sha)
-        doc = pdfium.PdfDocument(datos)
-        try:
-            texto = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
-        finally:
-            doc.close()
-        if "A50004324" not in texto.upper():
-            continue
+        assert sha == entrada["sha256"]
         a = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorAlliance133(),)).extraer(pdf)
         if a.documento.get("layout") != "alliance-local":
             continue

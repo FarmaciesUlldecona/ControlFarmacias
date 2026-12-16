@@ -7,6 +7,7 @@ from __future__ import annotations
 import collections
 import re
 
+import manifiesto_banco
 import pytest
 from espejo_local import exigir_espejo, pdf_por_sha
 
@@ -19,14 +20,7 @@ from src.facturas.motor_local.adaptadores.fedefarma_132 import AdaptadorFedefarm
 from src.facturas.motor_local.autoridad import AUTORIDADES_EXTRACTORES_LOCALES
 from src.facturas.runtime_supabase import normalizador_generico as ng
 
-PDF_PIO = ("03ecadaed70e 08c03d8a9cc1 0a85bc3a2d5b 0c2073deedbd 10e2221c45cd 11c5b3c5bb32 12e4fdde5aa4 1edaff09bc55 "
-           "2619e9f83fbd 2d64ffe4599d 30c7d81d9f33 38ae7b387525 447e3c9620b3 562735a24345 5b627eb4addd 5bd0f50080cc "
-           "5c5e1437b71a 5dbb3bd55034 62923ecd19af 67321698be35 691d8f2eb02b 717b5c3dd681 72bf72129045 7380327909d2 "
-           "7a04a32a105d 7b664c7cda23 86cf2ef88b23 881d00753bbe 8a9fba8dafff 8e5f1e9b91d3 902da19eada8 98f15768395f "
-           "9ad6bb071bf4 9cf2ae811d4a 9edf4c35ae27 a0cc89db9f20 a25434f758e1 a630b08bb6df a9376431bbfd a98d358aad17 "
-           "ab66796e32ea bd211151c24a bf0dd314742d c0b41f5950b7 c33996ee3300 c96878e2fa4d c9c1b1029cb6 d48964a71b96 "
-           "d880b60009eb dd37b51cf042 e130b216ca28 e9bea97f9a2b eed523b751db f036ec1f85ae f9707a7e9aad fb2dcabdcaa3 "
-           "fbc3205d2161 fd4e51104638 fe88feb306e8").split()
+PDF_PIO = manifiesto_banco.prefijos("fedefarma")  # los 59 de tests/manifiestos_bancos/fedefarma.json (2026-12-16)
 
 
 def test_en_el_registro_sin_autoridad_local():

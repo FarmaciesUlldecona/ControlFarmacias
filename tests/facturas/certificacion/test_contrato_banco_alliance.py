@@ -31,10 +31,8 @@ import collections
 import hashlib
 import json
 
+import manifiesto_banco
 import pytest
-from espejo_local import ESPEJO_PIO, exigir_espejo
-
-ESPEJO = ESPEJO_PIO  # el banco es de PIO: solo FACTURES PIO
 PACTO = "PACTO_COMERCIAL_SOLO_EN_EL_RESUMEN"
 RAPPEL = "RAPPEL_MENSUAL_SOLO_EN_EL_RESUMEN"
 NO_PROMOVIDAS = "FILAS_NO_PROMOVIDAS_TIPO_PEDIDO_NO_CERTIFICADO"
@@ -60,7 +58,7 @@ RECHAZOS_ESPERADOS_134 = {"08014334": "106.17"}
 
 @pytest.fixture(scope="module")
 def banco():
-    exigir_espejo()  # sin espejo, salta; con el espejo presente, un PDF que falte hace fallar los recuentos
+    # Sin espejo ni copia congelada, salta (manifiesto_banco.ruta_pdf); un PDF del manifiesto que falte hace fallar.
     import pypdfium2 as pdfium
 
     from src.facturas.certificacion import contrato as c
@@ -73,29 +71,32 @@ def banco():
     from src.facturas.motor_local.adaptadores.alliance_133 import AdaptadorAlliance133
     from src.facturas.motor_local.adaptadores.alliance_134 import AdaptadorAlliance134
 
-    vistos, documentos, sin_salida, facturas_132, facturas_133, literalidad = set(), 0, 0, [], [], collections.Counter()
+    documentos, sin_salida, facturas_132, facturas_133, literalidad = 0, 0, [], [], collections.Counter()
     versiones, facturas_registro, facturas_134 = set(), [], []
-    for pdf in sorted(p for p in ESPEJO.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"):
+    # Desde el 2026-12-16 (DECISION DE PIO): el manifiesto (los 96 PDF con el CIF de Alliance en el texto que daba el
+    # recorrido del Drive), no el Drive; un PDF nuevo no cambia el banco y uno que falte hace fallar.
+    for entrada in manifiesto_banco.cargar("alliance"):
+        pdf = manifiesto_banco.ruta_pdf(entrada)
         datos = pdf.read_bytes()
-        sha = hashlib.sha256(datos).hexdigest()
-        if sha in vistos:
-            continue
-        vistos.add(sha)
+        assert hashlib.sha256(datos).hexdigest() == entrada["sha256"]
         doc = pdfium.PdfDocument(datos)
         try:
             texto = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
         finally:
             doc.close()
-        if "A50004324" not in texto.upper():
-            continue
+        assert "A50004324" in texto.upper(), entrada["ruta"]
         documentos += 1
         local = MotorDocumentoLocal(BackendPdfium()).extraer(pdf)  # el registro: alliance-local 1.3.5 (Pio, 2026-12-07)
+        assert (local.documento.get("layout") == "alliance-local") == (
+            entrada["esperado"]["layout"] == "alliance-local"), entrada["ruta"]
         if local.documento.get("layout") != "alliance-local":
             sin_salida += 1  # con el CIF de Alliance en el texto pero sin factura Alliance (como el banco 0a)
             continue
         versiones.add(local.documento.get("layout_version"))
         normalizado = json.loads(json.dumps(adaptar_resultado_local(local), ensure_ascii=False, default=str))
-        facturas_registro.extend(c.evaluar_documento(normalizado))
+        informes = c.evaluar_documento(normalizado)
+        assert sorted(f.factura for f in informes) == entrada["esperado"]["facturas"], entrada["ruta"]
+        facturas_registro.extend(informes)
         literalidad.update(inf.estado for inf in lit.verificar_documento(normalizado, lit.TextoPdf.desde_pdf(datos)))
         # alliance-local 1.3.4 (fuera del registro desde el 2026-12-07), con un motor de lista explicita, como referencia.
         local_134 = MotorDocumentoLocal(BackendPdfium(), adaptadores=(AdaptadorAlliance134(),)).extraer(pdf)

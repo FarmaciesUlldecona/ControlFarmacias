@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import collections
 
+import manifiesto_banco
 import pytest
 from espejo_local import exigir_espejo, pdf_por_sha
 
@@ -27,9 +28,7 @@ from src.facturas.motor_local.modelos import PalabraLocal, RegionLocal
 from src.facturas.runtime_supabase import normalizador_generico as ng
 
 # Los 19 PDF de Suavinex de FACTURES PIO (26 facturas), los del banco del normalizador.
-PDF_PIO = ("0108b6ae692f 06e97d070784 0eed4478ca0d 2a1b694030ab 35e5e1a894ec 375b40c06d62 3f5d0257fe7b 44db0ab8f727 "
-           "4b67744d396f 7f4472ffc1d0 7f53c9c39da3 88db4573e16c c59afecf97ee ce15acbdcdf1 e2020684e807 ecfd1e1ef17e "
-           "ee163082de9d f6a42cc61c92 f8ccbf1971f7").split()
+PDF_PIO = manifiesto_banco.prefijos("suavinex")  # tests/manifiestos_bancos/suavinex.json (2026-12-16)
 
 
 def test_version_en_el_registro_en_lugar_de_la_110_sin_autoridad():

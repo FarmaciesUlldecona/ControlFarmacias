@@ -28,31 +28,14 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
+import manifiesto_banco
 import pytest
 from espejo_local import exigir_espejo, pdf_por_sha
 
-BANCOS = {
-    "cofares-local": "19ab09c9c0d6 24726f09fb7c 25d4f9debad3 29ad0ba1a2ba 4243688f2939 457b4ee8977f 5d8df48b23b0 "
-                     "65c2611c74ff 679a04a8539e 735fcc01d465 778239252cb1 88d6faff7e40 8ee47868bf81 95537bfba215 "
-                     "b4f3e59dac2f c720e95ced67 cab3ae4fc49d ccf5734e6800 d6d64ce957c0 df656a9b9f19 e0d6e9433430 "
-                     "e28f2bde78ea e29c9c6e0c6f",
-    "hefame-local": "01e122e0f852 04bbd5c4db78 39beca0337f4 453d42ae6316 4e6618542626 51f4c8d41c07 5681e6117b85 "
-                    "67feb3aa9e90 69960edf2cee 764b35ea6d71 88a7bba177e8 91f230f011cd b41d04cc21d3 b94498cc72b1 "
-                    "c48433f6fdf1 d705328b3cbe fdda2a1eb7b2",
-    "suavinex-local": "0108b6ae692f 06e97d070784 0eed4478ca0d 2a1b694030ab 35e5e1a894ec 375b40c06d62 3f5d0257fe7b "
-                      "44db0ab8f727 4b67744d396f 7f4472ffc1d0 7f53c9c39da3 88db4573e16c c59afecf97ee ce15acbdcdf1 "
-                      "e2020684e807 ecfd1e1ef17e ee163082de9d f6a42cc61c92 f8ccbf1971f7",
-    "fedefarma-local": "03ecadaed70e 08c03d8a9cc1 0a85bc3a2d5b 0c2073deedbd 10e2221c45cd 11c5b3c5bb32 12e4fdde5aa4 "
-                       "1edaff09bc55 2619e9f83fbd 2d64ffe4599d 30c7d81d9f33 38ae7b387525 447e3c9620b3 562735a24345 "
-                       "5b627eb4addd 5bd0f50080cc 5c5e1437b71a 5dbb3bd55034 62923ecd19af 67321698be35 691d8f2eb02b "
-                       "717b5c3dd681 72bf72129045 7380327909d2 7a04a32a105d 7b664c7cda23 86cf2ef88b23 881d00753bbe "
-                       "8a9fba8dafff 8e5f1e9b91d3 902da19eada8 98f15768395f 9ad6bb071bf4 9cf2ae811d4a 9edf4c35ae27 "
-                       "a0cc89db9f20 a25434f758e1 a630b08bb6df a9376431bbfd a98d358aad17 ab66796e32ea bd211151c24a "
-                       "bf0dd314742d c0b41f5950b7 c33996ee3300 c96878e2fa4d c9c1b1029cb6 d48964a71b96 d880b60009eb "
-                       "dd37b51cf042 e130b216ca28 e9bea97f9a2b eed523b751db f036ec1f85ae f9707a7e9aad fb2dcabdcaa3 "
-                       "fbc3205d2161 fd4e51104638 fe88feb306e8",
-}
-DOCUMENTO_INCOMPLETO_FEDEFARMA = {"5dbb3bd55034", "d880b60009eb"}
+# Desde el 2026-12-16 (DECISION DE PIO): las listas salen de los manifiestos (tests/manifiestos_bancos/), las mismas.
+BANCOS = {f"{nombre}-local": " ".join(manifiesto_banco.prefijos(nombre))
+          for nombre in ("cofares", "hefame", "suavinex", "fedefarma")}
+DOCUMENTO_INCOMPLETO_FEDEFARMA = set(manifiesto_banco.prefijos("fedefarma", documento_incompleto=True))
 NO_CUMPLEN = {"cofares-local": set(), "hefame-local": set(), "fedefarma-local": set()}
 # Antes de DERIVADO:SUMA (0.3.0): Cofares 2, HEFAME 0, Fedefarma 17, Suavinex 26.
 # Cofares 18 -> 23 desde el 2026-12-02 (Pio): cofares-local 2.2.1 en el registro (medido).

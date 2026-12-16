@@ -1,0 +1,158 @@
+{
+ "banco": "suavinex-local",
+ "descripcion": "Banco de Suavinex (19 PDF de PIO, 26 facturas) de los tests del normalizador generico y suavinex-local.",
+ "pdf": [
+  {
+   "sha256": "0108b6ae692f0339ea5ff02aeb5c5a3ace86b3fd2925fa4ae5d0be352a436bf2",
+   "raiz": "PIO",
+   "ruta": "2025/JUNY 25/FACTURA  Nº_ 0722510068.pdf",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "06e97d0707846f8f1ce841efefdbca8a0f1ffe189c41509a33890f1e0204e9cb",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/2A DESENA/SUAVINEX VTO 25.4-5.5-15.5-6.6 PIO.pdf",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "0eed4478ca0d8fd945871eef946a21cf56847ad65f7f7a29d0604c12b8216424",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/SUAVINEX VTO 18.11.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "2a1b694030abe342b505c429a1617b885371f2116177625676c416eca3c296a0",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/1A DESENA/SUAVINEX VTO 12.8.25 PIO.pdf",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "35e5e1a894ec237a9a74ac07caeed2f7b0fd98f06827c4686b204976b2067aff",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX VTO 17.7.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "375b40c06d622b5d9a616d9880c702e4390f0fc75c384afef3579045859ae19d",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX VTO 29.8.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "3f5d0257fe7bf2ba421ea47a34b507b144f142d46dbace7d906d7295ba73ba39",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX ABNO VTO 19.7.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "44db0ab8f7279b7c42a3622dd2a6065a2e81eadc1ee83c66e733428d8fc45a67",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/1A DESENA/SUAVINEX VTO 30.11.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "4b67744d396f685379d8836cf649a5a64505e62028c7b66b1f99e75c88eb5c74",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/SUAVINEX ABONO VTO 18.11.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "7f4472ffc1d0b897a51582a905a7486271a418456ee4ac5e0d04b193082e3fec",
+   "raiz": "PIO",
+   "ruta": "2025/JUNY 25/FACTURA  Nº  0722509396.pdf",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "7f53c9c39da3737d2475f94c353a053a405aba0b5e082e209f307f9f6c4b1ac2",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX ABONO VTO 20.7.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "88db4573e16c1ee46fe9aa944ce6ef824eaab68c0d2efbef2715148218ffe0de",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX 7.9.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "c59afecf97ee6799fe63154c1100c1aab86196c14161c44dd713283780272769",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/SUAVINEX 28.12.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "ce15acbdcdf178f15ee473feb67ee38e62f8dd2279fe579cfd4e8a782c211a59",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/2A DESENA/SUAVINEX VTO 9.1.27 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "e2020684e80776f9950c2ced84f41e636710607695a44d46fb2f7f77e624b64b",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX VTO 18.7.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "ecfd1e1ef17e6982330c3ea6067eadcfba809c2d26a6af12f699308d432d9567",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX VTO 19.8.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "ee163082de9d3a100a088af42dc2bb9f61f21bc919e7d551eb4abd46cdfeef06",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX ABONO VTO 1.8.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "f6a42cc61c92fe782d24467d8a357ec953547c7ef381391e66f37924010a7d0d",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/SUAVINEX VTO 1.8.26 PIO.PDF",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  },
+  {
+   "sha256": "f8ccbf1971f79adbdc37a35b0d5c73ce53285190d8da3089b2cc3e0fb41836a9",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/SUAVINEX VTO 15.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "suavinex-local"
+   }
+  }
+ ]
+}

@@ -1,0 +1,1141 @@
+{
+ "banco": "alliance-local",
+ "descripcion": "PDF de FACTURES PIO con el CIF de Alliance (A50004324) en el texto, tal como los elegia el recorrido del Drive hasta el 2026-12-16: 83 con salida alliance-local (188 facturas) y 13 sin salida Alliance.",
+ "pdf": [
+  {
+   "sha256": "06b96cc3e9a1a4b5c9781226c3a585f7761049e4838d5bd79e53fecfc863e7d1",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 6.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015660"
+    ]
+   }
+  },
+  {
+   "sha256": "0795c8c6aa39389bd9c51713e52716bcc4d78462fd95bbca48e2c0077c58c573",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/ALLIANCE VTO 10.9-6.10-10.10-6.11 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08008427",
+     "08008428",
+     "08008429",
+     "08008430"
+    ]
+   }
+  },
+  {
+   "sha256": "07dd60d80c63ad8cf4cb7aea303159cf12ae997d16087fcab25b82317118dbb6",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014268"
+    ]
+   }
+  },
+  {
+   "sha256": "0ac4fe0aae4e8b9d99299e90dbcf77f7a131282098bcfe7eaf7600b388bad27f",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/1A DESENA/ALLIANCE VTO 6.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "0c8795124983e8ea04166f0049b7064a348adace2adfefb41ac5f7e89e885153",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/2A DESENA/ALLIANCE VTO 6.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "1294654d041ae837a939efbf1d230d25cbcf63b13bb62155f4820a45f4150bd3",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 7.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013310"
+    ]
+   }
+  },
+  {
+   "sha256": "13d5b32c6cbd3c78b71277330cd867eb31dcf69f5fc2615985c98d06d76f003d",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 6.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010577"
+    ]
+   }
+  },
+  {
+   "sha256": "15279d110b4f3c8cac4a83fb17dfb10710896e4421ba6bdb37593d333f78dd89",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/ALLIANCE VTO 31.12-6.1.27-31.1.27-6.2.27- PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013055",
+     "08013056",
+     "08013057",
+     "08013058"
+    ]
+   }
+  },
+  {
+   "sha256": "1ed013945d780daf6ab126db1ab5dc7036d05ce63125243f1d1ace1db3ddb0bc",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/2A DESENA/ALLIANCE VTO 10.4-6.5 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08001585",
+     "08001586",
+     "08001587"
+    ]
+   }
+  },
+  {
+   "sha256": "226c56acc9e5f711a6cfd73f644622ca6de310ec57c5103e9490aee45e7057d9",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 9.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015657"
+    ]
+   }
+  },
+  {
+   "sha256": "26825ee2338cda1a79d175323d3818f31e8549cd8b6334e109078dff8c201adf",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/2A DESENA/ALLIANCE VTO 6.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "2b91969c6f4c0b65fd5bc50727bea7be74096ab5d51c44d8a04a1f4a1096d82b",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/2A DESENA/ALLIANCE VTO 10.11-6.12-10.12-6.1.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010885",
+     "08010886",
+     "08010887",
+     "08010888"
+    ]
+   }
+  },
+  {
+   "sha256": "2e60024e901d0c05389474effcf7a0ee6fb387ba869bb34608e1eff87c4525d4",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 20.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011884"
+    ]
+   }
+  },
+  {
+   "sha256": "2e774dcf84a57004bef594a4a07813c1db1c661b8a74a0a2173fbcf145dcc2fe",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/3A DESENA/ALLIANCE VTO 20.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "38c9e92b52224d1d386fefba2ad95e1f1b8013501f9b9a8a89964fd32782de96",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 9.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014266"
+    ]
+   }
+  },
+  {
+   "sha256": "3b68d1f6553acdb40c5558dbb3fa23e868d967e533f899a8816b586c40d297ab",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 25.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016546"
+    ]
+   }
+  },
+  {
+   "sha256": "483f5fc6ce53287e7489147fead749807407f2e174a4d17bb996690206f23748",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/1 DESENA/ALLIANCE VTO 6.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "4b3b919bac414338aa1f979209c70f52fede225fc7f68e7348df407e223b18a5",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/ALLIANCE VTO 20.12-6.1.27-20.1.27-6.2.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012619",
+     "08012620",
+     "08012621",
+     "08012622"
+    ]
+   }
+  },
+  {
+   "sha256": "4e92d05860453c3576791072546be62cbc3bed60b933def440ce86a891ec0f49",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 20.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016113"
+    ]
+   }
+  },
+  {
+   "sha256": "4f307e56c069afce0439f207d52a581c532ab3ecb0420af905b8a7cec13b4beb",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/1A DESENA/ALLIANCE VTO 30.6-6.7-31.7-6.8 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08005254",
+     "08005255",
+     "08005256",
+     "08005257"
+    ]
+   }
+  },
+  {
+   "sha256": "4faa899bda8fdb08f9f425b31074dbfb521a3c6051efacb2f3ee5e7259d9d9f1",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/1A DESENA/ALLIANCE VTO 31.8-6.9-30.9-6.10-30.11 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08007969",
+     "08007970",
+     "08007971",
+     "08007972",
+     "08007973"
+    ]
+   }
+  },
+  {
+   "sha256": "5011f4dadc3d0dc5a8bd355f1b7fee358e88eb8fe0281b351aba1895e8c5a24c",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 8.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013314"
+    ]
+   }
+  },
+  {
+   "sha256": "522a7470e9b6c5801edb1e91561f5fb16378c601b57da5a489c20fed15838a3d",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/1A DESENA/ALLIANCE VTO 31.5-6.6-6.7-31.8 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08003931",
+     "08003932",
+     "08003933",
+     "08003934"
+    ]
+   }
+  },
+  {
+   "sha256": "52e902469f8a978921e510c097c54b1e896c9928051360b60e58e001ad828c58",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/1A DESENA/ALLIANCE VTO 31.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "530aa87be019ba03e977701a572e11db19cfaeadf244d3d9bac0247d53d2ecc7",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 7.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016545"
+    ]
+   }
+  },
+  {
+   "sha256": "54c028aeb96fe72d7dc0c6cc88ecbe31610f164623984b8924a41d0e5b0a2bca",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 7..pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013789"
+    ]
+   }
+  },
+  {
+   "sha256": "56340f36633cf577b8f6fe58f57d7236443e491f09875a08f4edf062e29dca7f",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/2A DESENA/ALLIANCE VTO 10.7-6.8-6.9 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08005706",
+     "08005707",
+     "08005708"
+    ]
+   }
+  },
+  {
+   "sha256": "5abaa25dd01911ad2742845a0e2141fd8e2671295e25e43692a920e26bb9edd7",
+   "raiz": "PIO",
+   "ruta": "2025/AGOST 25/ALLIANCE VTO 6.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "5ca9ad4aa85f388ce14645e6cdcead871f6503293421d31f0fb7f532f80cd2bf",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 9.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015659"
+    ]
+   }
+  },
+  {
+   "sha256": "5cb28356620571c452fb1eb2e21847f8e6b25ffc43908f0346e71f7bf39fe5fb",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 4.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014713"
+    ]
+   }
+  },
+  {
+   "sha256": "5de98c7a0632244f3532b631431a70db4ae9eb97a869392c81f6372bbfec76d7",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 9.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010198"
+    ]
+   }
+  },
+  {
+   "sha256": "5e6c0912efdfd2e826aab44292d824359ab65df046543d0f69ab220c0842411a",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/1A DESENA/ALLIANCE VTO 30.4-6.5-6.6 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08002532",
+     "08002533",
+     "08002534"
+    ]
+   }
+  },
+  {
+   "sha256": "5f8da8e095c9a16b48cd5f3ed0de0870012f8343a7705e78ba49f450d77a61e6",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015658"
+    ]
+   }
+  },
+  {
+   "sha256": "5fa756e69764dd106a19e657efffbbabed47566ba02cf1648ed53406448f05fc",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 8.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015655"
+    ]
+   }
+  },
+  {
+   "sha256": "62129b5be5c0845ec8d57c9e91d386700398d21861b2bd90169a7fe58e6aabf2",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 20.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013313"
+    ]
+   }
+  },
+  {
+   "sha256": "62352594b77dca1928befa7c9fa197c110a5b6e2beeabfa8df73a3de169d8943",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/ALLIANCE VTO 20.11-6.12-6.1.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011303",
+     "08011304",
+     "08011305"
+    ]
+   }
+  },
+  {
+   "sha256": "62ca57087780b02f6d2127d43f1f06bbd0a0de08988a70c6268d93f412d2555e",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/1A DESENA/31.10-6.11-6.12-6.4.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010461",
+     "08010462",
+     "08010463",
+     "08010464"
+    ]
+   }
+  },
+  {
+   "sha256": "682de665de72704389b3aeff24e151eca46cb986190922815f3ab67ded65fe37",
+   "raiz": "PIO",
+   "ruta": "2025/AGOST 25/ALLIANCE VTO 20.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "6d9bca838d92fc708fd42c0b968e5ccafa95eb3f55bb696f47229f443d2078ba",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011429"
+    ]
+   }
+  },
+  {
+   "sha256": "6da99f4d20bec177071e99791dc48f0cf4fc82cb11adc3f45f5faaa09aa75c5c",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 10.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011428"
+    ]
+   }
+  },
+  {
+   "sha256": "70142c52a6771c39a19b409585d4243664b033f195cb8683415c786d6c3e96f1",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 10.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08007408"
+    ]
+   }
+  },
+  {
+   "sha256": "71edcc3c5b347e6129fd397c7295133ec810a3314d961cc08ab6c635d6930bcd",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/1A DESENA/ALLIANCE VTO 31.7-6.8-31.8-6.9 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08006568",
+     "08006569",
+     "08006570",
+     "08006571"
+    ]
+   }
+  },
+  {
+   "sha256": "723a5ecb3b34ad6f4a10c7dbff07dc1951bfa163e478a1ec980ad008fb6de962",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014267"
+    ]
+   }
+  },
+  {
+   "sha256": "73402f56dfea305db799b682d872b931eb1f068a375ef677fb2027c2200810e7",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 6.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010199"
+    ]
+   }
+  },
+  {
+   "sha256": "74a0c0b608ec1c2bd2c2588cbeec6ae85fad41751d3dfde7d20a36260c8797da",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 20.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011882"
+    ]
+   }
+  },
+  {
+   "sha256": "7ab8fe064aad1098294a085a9ac9e399f89720f688a3d2e68f32a9fa78b0f89c",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/2A DESENA/SAFA VTO 6.1.25 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "7b806565a4f09e182c5ec9d75b40b959fd39c4af86da77b7a8cb745c6e1192b2",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/1A DESENA/ALLIANCE VTO 30.9-6.10-6.11 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08009277",
+     "08009278",
+     "08009279"
+    ]
+   }
+  },
+  {
+   "sha256": "7b9aa2f0879bfde15e22e21052a4b89a39e0ba2605f12053bec442cea2b30ca2",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012850"
+    ]
+   }
+  },
+  {
+   "sha256": "7bdcad2125f5a5498c5aba334cc5ffab5384d934b027546211c122070d057e96",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/3A DESENA/ALLIANCE VTO 20.8-6.9-20.9-6.10 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08007499",
+     "08007500",
+     "08007501",
+     "08007502"
+    ]
+   }
+  },
+  {
+   "sha256": "7ff72a634d13d1e1b071aedf8d4820976ec6c203e0c97a208ad3ee993e1e8740",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 31.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016548"
+    ]
+   }
+  },
+  {
+   "sha256": "821ec551ceb0033e3c702830faf4e694c814a237acd2dbb3088e9e77edb11988",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/2A DESENA/ALLIANCE 10.6-6.7-10.7-6.8-10.9 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08004390",
+     "08004391",
+     "08004392",
+     "08004393",
+     "08004394"
+    ]
+   }
+  },
+  {
+   "sha256": "83012603f248f90c9fa2f54f2f1071ad4a51ad736f5c4c5247f91323034a6524",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/3A DESENA/ALLIANCE VTO 20.5-6.6-6.7-20.8 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08003453",
+     "08003454",
+     "08003455",
+     "08003456"
+    ]
+   }
+  },
+  {
+   "sha256": "850164675bff23e32b804ed6d478cceb9488a1dca826f52ddc2b48602ba5c87c",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/ALLIANCE VTO 20.10-6.11-6.12-6.2.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010085",
+     "08010086",
+     "08010087",
+     "08010088"
+    ]
+   }
+  },
+  {
+   "sha256": "87c7d1c02433cac0f65bb4a749dc1671ec914f5e491b73de4835453d2549b49a",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 5.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016109"
+    ]
+   }
+  },
+  {
+   "sha256": "87f6e1e1f83dbd958e6f6c7bc1fae9f933878adc07167397781d343be352795c",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/3A DESENA/ALLIANCE VTO 20.7-6.8-6.9-20.10 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08006123",
+     "08006124",
+     "08006125",
+     "08006126"
+    ]
+   }
+  },
+  {
+   "sha256": "8835c7e99eeb779dbbda7f937a6ffe19f5e3e0440b3fef4dbc402fb468e55ded",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 19.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016110"
+    ]
+   }
+  },
+  {
+   "sha256": "8b05d3c1e0605177479879c60ba6ec4591f1d425a0cbc90799f49d28864acc19",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/1A DESENA/ALLIANCE VTO 30.11-6.12-31.12-6.1.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011733",
+     "08011734",
+     "08011735",
+     "08011736"
+    ]
+   }
+  },
+  {
+   "sha256": "94020c46952d685e61db084171d9e8cadc331109de8105a6775b3d36f751f65e",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/2A DESENA/ALLIANCE VTO 10.8-10.10-6.11-6.12 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08009716",
+     "08009717",
+     "08009718",
+     "08009719"
+    ]
+   }
+  },
+  {
+   "sha256": "9858e8886c3a91b4ffdcaa8be05de14adb7d64ceac140272f1f0218f23cabdbb",
+   "raiz": "PIO",
+   "ruta": "GENER 26/2A DESENA/ALLIANCE VTO 10.3-6.4-10.4-6.5-10.5-10.6 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08000208",
+     "08000209",
+     "08000210",
+     "08000211",
+     "08000212",
+     "08000213"
+    ]
+   }
+  },
+  {
+   "sha256": "9b2e6b8cf330cb2520abe5f474d888b861e515262ba1bcdaf131756bdc69e411",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/ALLIANCE VTO 20.1.27-6.2.27-20.2.276.3.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013907",
+     "08013908",
+     "08013909",
+     "08013910"
+    ]
+   }
+  },
+  {
+   "sha256": "9b4cfb97eb4446ab40a5c3fb1701661129e4cf573df9355f863ffaef4e7888b5",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 26.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015188"
+    ]
+   }
+  },
+  {
+   "sha256": "9b62113a41a849de99111bf60b0222331a6a3a9299297b8440dc8888b1fc7ea0",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 4.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016549"
+    ]
+   }
+  },
+  {
+   "sha256": "9c31b6d7ad17023b1cf58dca37bbda9d71abc04d568f9da1332aefe1506b141a",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/3A DESENA/ALLIANCE VTO 20.2.25 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "9ff0e5daa010cdd5a6115ecbbcdecd8128d099a224cb1153bd39dc5b84f026fb",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/2A DESENA/ALLAINCE VTO 10.01.27-6.2.27-10.2.27-6.3.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013495",
+     "08013496",
+     "08013497",
+     "08013498"
+    ]
+   }
+  },
+  {
+   "sha256": "a1863674a4372ee3583cddf9062d4ff3fa979993a7066ea9b3c92c1063da3890",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 8.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011427"
+    ]
+   }
+  },
+  {
+   "sha256": "a35223901beb6b386872ebc3b6727040d46c52ad433fd89cffe317b18e8d62ab",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/2A DESENA/ALLIANCE VTO 10.5-6.6-6.7-10.8-25.9 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08002998",
+     "08002999",
+     "08003000",
+     "08003001",
+     "08003002"
+    ]
+   }
+  },
+  {
+   "sha256": "a3f7e71b1f96ca6f05a9de383d8859a5ab468e47f4da495f87ed1e84f31bba85",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 20.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016111"
+    ]
+   }
+  },
+  {
+   "sha256": "aa3f1b5e4f866c8eed311f4469c89b7116f8670ee91bf52566e46f00d0966bed",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 10.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012849"
+    ]
+   }
+  },
+  {
+   "sha256": "aa62455b2db42c91a27f3dfc72c6e4251fe37375e9888354a8b2f68f695f0a33",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/3A DESENA/ALLIANCE VTO 20.4-6.5-6.6-6.7-20.10.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08002058",
+     "08002059",
+     "08002060",
+     "08002061",
+     "08002062"
+    ]
+   }
+  },
+  {
+   "sha256": "ac91c24282b6fb5cdd0df1eaaa42a47fce6d5845cebb3f0ca4cd3bec5bbc5b60",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 27.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013788"
+    ]
+   }
+  },
+  {
+   "sha256": "ace4900f8e59c84b9e16280214e440563e466d68a091a4cccbd2ee70a22433da",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 20.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011883"
+    ]
+   }
+  },
+  {
+   "sha256": "afef9ca239b68007c0089a5ce4d17ab22066e4c279c869c1079f60d15ba94d41",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 31.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016547"
+    ]
+   }
+  },
+  {
+   "sha256": "b205bb05b8d5f3300cb28a1d15c4a81c634a3d0c980885e350fb9777bcc44a49",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 19.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013311"
+    ]
+   }
+  },
+  {
+   "sha256": "b4036fd3d3b31c57a8276b77580af66809288cbf4f9225c25429688ebcd778a5",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 19.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08016112"
+    ]
+   }
+  },
+  {
+   "sha256": "b51b2a5632e75c1298292764f39e93d330c69b584d4e0f27cee2bab2c19dfd64",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/ALLIANE VTO 20.9-6.10-20.10-6.11 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08008834",
+     "08008835",
+     "08008836",
+     "08008837"
+    ]
+   }
+  },
+  {
+   "sha256": "b59d9da9ada1a0d403e0eea18db9c27f2c03803f9661c4762de32b3b7a2e6db0",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/3A DESENA/ALLIANCE VTO 6.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010973"
+    ]
+   }
+  },
+  {
+   "sha256": "b781de410a9c9f23d37dfc2086667140822998edce47e600bc694e20f68b6f32",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 10.2.26 PIO-2.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08015656"
+    ]
+   }
+  },
+  {
+   "sha256": "b847793de2aee897601832850f380f8e6869c2eac2d699de2f756e5d540320ce",
+   "raiz": "PIO",
+   "ruta": "DESEMBRE 26/1A DESENA/ALLIANCE P VTO 31.1.27-6.2.27-28.2.27-6.3.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014332",
+     "08014333",
+     "08014334",
+     "08014335"
+    ]
+   }
+  },
+  {
+   "sha256": "b987490735407313a0b79ecedf7280d47c30f551bcad26cfc9181e2087715062",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/2A DESENA/ALLIANCE VTO 6.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "c16d0a42129f3c1e819d3f977ad3dc7e6d6ccdfe65d7e6c8ddad325e2db47394",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 31.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013787"
+    ]
+   }
+  },
+  {
+   "sha256": "d236dedbecee737acec796188818e695727a9c302b71c3a049f19c0b9a6bbbc0",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 6.1.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08011885"
+    ]
+   }
+  },
+  {
+   "sha256": "d5fe64ba8b2ca70c221e22c940a0144015dde05f7fc4cc8c15deb53ef136e4eb",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/2A DESENA/ALLIANCE VTO 10.8.26-6.9.26-10.9.2610.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08007042",
+     "08007043",
+     "08007044",
+     "08007045",
+     "08007046"
+    ]
+   }
+  },
+  {
+   "sha256": "dad1c92bc8dd986c38097691dcecf5bee737c760f095e69224c70ec7fdcf4ae7",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/2A DESENA/ALLIANCE VTO 6.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "e19beb702671ecf8dd2fdee8aab911816c890272344e006b9e32b87b546c5c10",
+   "raiz": "PIO",
+   "ruta": "DESEMBRE 26/2A DESENA/ALLIANCE VTO 10.2.27-6.3.27-10.3.27-6.4.27-10.8.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014786",
+     "08014787",
+     "08014788",
+     "08014789",
+     "08014790"
+    ]
+   }
+  },
+  {
+   "sha256": "e99a2e8999aa04f20600e526247d466afb72b559163824cb6c7b77c5cce044d2",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 7.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012848"
+    ]
+   }
+  },
+  {
+   "sha256": "e9fc3aff790d4fea8c634b1655ba307e19fb68b8afe0d39ed4a2fa05b7018e52",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 6.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08014269"
+    ]
+   }
+  },
+  {
+   "sha256": "eddd4b18e8625f9e6cae9593a8bbe8c4966b1bf0cbca03807fc3dce7af7e8d01",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 7.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012851"
+    ]
+   }
+  },
+  {
+   "sha256": "ef9bbae33a8d0c6529c3fd9fb17f9e315aca9ba74d42cb9a1fd689a8ea27a34c",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/3A DESENA/ALLIANCE VTO 20.6-7.7-6.8 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08004805",
+     "08004806",
+     "08004807"
+    ]
+   }
+  },
+  {
+   "sha256": "f34f8f427663b2c27aa02f4573c0e512eaab7f1aea41cc1288a2ee6442d0b4aa",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 31.12.25 PIO (1).PDF",
+   "esperado": {
+    "layout": "SIN_SALIDA_ALLIANCE",
+    "facturas": []
+   }
+  },
+  {
+   "sha256": "f50b99c5d911d3e359d8503342cf5005a812f24e52bf9b2915b515bf415e0dee",
+   "raiz": "PIO",
+   "ruta": "GENER 26/3A DESENA/ALLIANCE VTO 20.3-6.4-20.4-6.5-20.6 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08000660",
+     "08000661",
+     "08000662",
+     "08000663",
+     "08000664"
+    ]
+   }
+  },
+  {
+   "sha256": "f619f4d7a7ea8fdd49301500e8c00d863c2a60652fe093644e3942c111114541",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/2A DESENA/ALLIANCE VTO 10.12.26-6.1.27-10.1.27-6.2.27 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012197",
+     "08012198",
+     "08012199",
+     "08012200"
+    ]
+   }
+  },
+  {
+   "sha256": "f63dfd33085052c075d0e7b623561ff5f167b4ee7da1840c3b60c203d2d8aa56",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 8.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08013786"
+    ]
+   }
+  },
+  {
+   "sha256": "f8b44d1ab6e5b34add835c1217eb8cb269c46f6b9256fdffd5f75af12700a334",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 5.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08010579"
+    ]
+   }
+  },
+  {
+   "sha256": "f97fc5cd3035c2ce70e9424e507f52216515a0594a7338728b7602a7d3a1b6d6",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/3A DESENA/ALLIANCE VTO 28.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012355"
+    ]
+   }
+  },
+  {
+   "sha256": "fbe6e93aafd6b092b977affc94f7d6377e1b6f14f8ef8a643582bb05276e38b6",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/1A DESENA/ALLIANCE VTO 31.3-6.4-6.5-30.6 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08001115",
+     "08001116",
+     "08001117",
+     "08001118"
+    ]
+   }
+  },
+  {
+   "sha256": "fc62d78decf9be6a22fd70d1f21f5ee1c0778fef69cf9bac45a7f73e3436f43d",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/ALLIANCE VTO 5.1.25 PIO.pdf",
+   "esperado": {
+    "layout": "alliance-local",
+    "facturas": [
+     "08012356"
+    ]
+   }
+  }
+ ]
+}

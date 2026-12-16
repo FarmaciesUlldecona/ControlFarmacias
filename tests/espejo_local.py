@@ -16,6 +16,9 @@ import pytest
 ESPEJO_PIO = Path(r"C:\GoogleDrive\FACTURES PIO")
 ESPEJO_RITA = Path(r"C:\GoogleDrive\FACTURES RITA")
 RAICES = (ESPEJO_PIO, ESPEJO_RITA)
+# Copia congelada de los PDF de los manifiestos (DECISION DE PIO, punto 4; manifiesto_banco.py): <sha256>.pdf, solo
+# copiada del Drive. Si esta y su sha coincide, se usa antes que el espejo.
+CONGELADOS = Path(r"C:\ControlFarmacias\bancos_congelados")
 _SHA_POR_RUTA: dict[Path, str] = {}
 
 
@@ -43,8 +46,13 @@ def _sha(ruta: Path) -> str:
 
 
 def pdf_por_sha(prefijo: str) -> Path:
-    """El PDF cuyo sha256 empieza por ``prefijo``, en FACTURES PIO o FACTURES RITA. Sin espejo, salta; con el espejo
-    presente y sin el PDF, falla."""
+    """El PDF cuyo sha256 empieza por ``prefijo``: primero la copia congelada (si hay una sola con ese prefijo y su sha
+    coincide), despues FACTURES PIO o FACTURES RITA. Sin espejo ni copia, salta; con el espejo presente y sin el PDF,
+    falla."""
+    if CONGELADOS.is_dir():
+        copias = sorted(CONGELADOS.glob(f"{prefijo}*.pdf"))
+        if len(copias) == 1 and copias[0].stem.startswith(prefijo) and _sha(copias[0]) == copias[0].stem:
+            return copias[0]
     exigir_espejo()
     for raiz in RAICES:
         for pdf in pdfs_del_espejo(raiz):

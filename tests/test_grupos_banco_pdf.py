@@ -7,7 +7,7 @@ TESTS = Path(__file__).resolve().parent
 
 
 def test_cada_modulo_de_la_lista_existe_y_prepara_su_banco_en_una_fixture_de_modulo():
-    assert len(BANCOS_PDF) == 11
+    assert len(BANCOS_PDF) == 12
     for ruta in BANCOS_PDF:
         fichero = TESTS / ruta
         assert fichero.is_file(), ruta

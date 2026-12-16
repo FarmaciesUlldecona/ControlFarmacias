@@ -7,6 +7,7 @@ from __future__ import annotations
 import collections
 import re
 
+import manifiesto_banco
 import pytest
 from espejo_local import exigir_espejo, pdf_por_sha
 
@@ -19,9 +20,7 @@ from src.facturas.motor_local.adaptadores.cofares_221 import AdaptadorCofares221
 from src.facturas.motor_local.autoridad import AUTORIDADES_EXTRACTORES_LOCALES
 from src.facturas.runtime_supabase import normalizador_generico as ng
 
-PDF_PIO = ("19ab09c9c0d6 24726f09fb7c 25d4f9debad3 29ad0ba1a2ba 4243688f2939 457b4ee8977f 5d8df48b23b0 65c2611c74ff "
-           "679a04a8539e 735fcc01d465 778239252cb1 88d6faff7e40 8ee47868bf81 95537bfba215 b4f3e59dac2f c720e95ced67 "
-           "cab3ae4fc49d ccf5734e6800 d6d64ce957c0 df656a9b9f19 e0d6e9433430 e28f2bde78ea e29c9c6e0c6f").split()
+PDF_PIO = manifiesto_banco.prefijos("cofares")  # los 23 de tests/manifiestos_bancos/cofares.json (2026-12-16)
 SOLO_EVIDENCIA_DE_FILA = {"bbox_fila", "contexto", "fila_literal"}
 
 

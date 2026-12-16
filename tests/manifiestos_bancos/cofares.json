@@ -1,0 +1,190 @@
+{
+ "banco": "cofares-local",
+ "descripcion": "Banco de Cofares (23 PDF de PIO) de los tests del normalizador generico, cofares-local y el puente.",
+ "pdf": [
+  {
+   "sha256": "19ab09c9c0d6a40c87c2412d233ba1f4e5c10f217a4da20f473d1ac8fdaee625",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/COFARES VTO 14.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "24726f09fb7c90ad08becc960ac7acd5f09cc81c5967d68ee15d742054528815",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/1A DESENA/COFARES VTO 15.6.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "25d4f9debad35535a852a4e408f883137e49b212a06f702c46bcac618ccd8cbe",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/COFARES VTO 15.12.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "29ad0ba1a2ba05e5c589207c13c893d3824632bfc1e8222de753242008628444",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/COFARES VTO 15.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "4243688f2939325a4fd3a6ba57ea824114728b0a8e47e34b68a6616500d25b76",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/COFARES VTO 15.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "457b4ee8977f3c8fc6362e897b00a97db69305f0f3c2104cca81476e8e03d568",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/COFARES VTO 14.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "5d8df48b23b01445ac4cad446349707da39cc7ec7741d8c6366f119a0cc9e94c",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/COFARES VTO 30.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "65c2611c74ffcf7c2f2ce9606df2cf62e54101906d6239188f045f0950356af3",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/1A DESENA/COFARES VTO 29.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "679a04a8539ee8da2d74095756937f42e40e8093b228b7561fc1f9fe447102de",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/1A DESENA/COFARES VTO 30.6.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "735fcc01d4659d7bddabdf2c30e6b80ac7916cd28dc241d8018c0a47b4bd204d",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/COFARES VTO 29.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "778239252cb1f23c3c4b2f779a2695d45a7b657c3bc464717ab8cf5f81567058",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/1A DESENA/COFARES VTO 30.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "88d6faff7e40f2a3edab88437caa0089544a8ef9f6484b36e13225c0c77a8cb6",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/1A DESENA/COFARES VTO 15.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "8ee47868bf810e9d02ee6a40992285382d82bcf978e9c87da70f01cbd621a522",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/COFARES VTO 29.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "95537bfba215be9567ecdde77234ae4971cbb0e5bcb06d8449a170b701bebd5b",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/COFARES VTO 14.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "b4f3e59dac2fb73f9656a0a43ca720db9ff5203d33d11bc35d649dcb9a86d18e",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/COFARES VTO 30.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "c720e95ced67b726facf4ad54a07b5a90707bc08c227445b90bacea502e4a422",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/1A DESENA/COFARES VTO 31.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "cab3ae4fc49df36599dd1bfc660c9593d1046d07387df91127a193fdcde4743d",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/1A DESENA/COFARES VTO 15.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "ccf5734e6800d9a9dbc35778c7dbb4c04ae5fa4ddcf965c379426106dd2287f6",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/1A DESENA/COFARES VTO 29.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "d6d64ce957c069472780c2247627e06d5ab7005b79ea43eaf69739e846eb7032",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/1A DESENA/COFARS VTO 30.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "df656a9b9f197dba9ae021f67e53d6516a7b67d4a05e6fda7e1aa7df3e9c27d4",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/3A DESENA/COFARES VTO 15.6.26.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "e0d6e94334304180d494872051d8740837552ed2d61d60069ccecea7d8ac3883",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/1A DESENA/COFARES VTO 30.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "e28f2bde78eaa51c9e04827245a15f117dc21c0d583709e9985d07bd2fc5fc52",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/1A DESENA/COFARES VTO 30.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  },
+  {
+   "sha256": "e29c9c6e0c6f56ca559b429608b2e60d48a9797d7ce14cb2aab8ef0cc98df19d",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/1A DESENA/COFARES VTO 29.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "cofares-local"
+   }
+  }
+ ]
+}
