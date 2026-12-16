@@ -175,13 +175,35 @@ def test_cashflow_fuera_del_2ax_y_comparado_aparte():
     """H7 (DISENO §6, decision de Pio 2026-11-22): Cashflow se informa aparte, como Pagos, sin veredicto."""
     assert na.TABLAS_CASHFLOW == {"cf_cashflow_importaciones", "cf_cashflow_cuentas", "cf_cashflow_importes",
                                   "cf_cashflow_saldos", "cf_cashflow_conceptos", "cf_cashflow_recurrentes",
-                                  "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial"}
+                                  "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial", "cf_cashflow_cif_fila"}
     assert na.TABLAS_CASHFLOW <= na.TABLAS_FUERA_DEL_SNAPSHOT
     assert not na.TABLAS_CASHFLOW & (na.TABLAS_TRABAJADORES | na.TABLAS_PAGOS)
     pre = {"tablas": {"cf_cashflow_importaciones": {}}}
     post = {"tablas": {"cf_cashflow_importaciones": {"i1": "h1"}, "cf_cashflow_saldos": {"1": "h"}}}
     assert na.cambios_trabajadores(pre, post) == {"afecta_al_veredicto": False, "filas_cambiadas_por_tabla": {
         "cf_cashflow_importaciones": 1, "cf_cashflow_saldos": 1}}
+
+
+def test_alta_web_en_cif_fila_durante_la_noche_no_es_fila_ajena():
+    """Migracion 51 de la web (revision del 2026-12-16): un alta o baja de Pio en cf_cashflow_cif_fila mientras corre
+    la noche no entra en el 2AX (no la para) y se informa aparte, sin veredicto."""
+    leidas = []
+
+    class _Lector:
+        def filas(self, sql, params=None):
+            if "information_schema.tables" in sql:
+                return [("albaranes",), ("cf_cashflow_cif_fila",)]
+            if "information_schema.columns" in sql:
+                leidas.append(params[0])
+                return [("id",)]
+            return []
+
+    pre = na.snapshot_por_fila(_Lector())
+    assert leidas == ["albaranes"] and "cf_cashflow_cif_fila" not in pre
+    assert na.postcheck_por_fila(pre, dict(pre), set(), set())["veredicto"] == "POSTCHECK_OK"
+    aparte = na.cambios_trabajadores({"tablas": {"cf_cashflow_cif_fila": {}}},
+                                     {"tablas": {"cf_cashflow_cif_fila": {"u1": "h1"}}})
+    assert aparte == {"afecta_al_veredicto": False, "filas_cambiadas_por_tabla": {"cf_cashflow_cif_fila": 1}}
 
 
 def test_snapshot_cashflow_solo_lee_tablas_de_cashflow_existentes():
