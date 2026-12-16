@@ -16,6 +16,8 @@
  *    para cf_lectura con RLS PIO, RITA —módulo CASHFLOW— y SL), en REPEATABLE READ READ ONLY, y su diagnóstico.
  *  - H7-AP1: en la misma foto, los apuntes manuales de la migración 40 (cf_cashflow_conceptos, _recurrentes, _apuntes y
  *    cf_cashflow_ocurrencias; SELECT y EXECUTE para cf_lectura con la misma RLS) y su diagnóstico (solo recuentos).
+ *  - H7-LAB-1: en la misma foto, la asignación CIF → fila (cf_cashflow_cif_fila, migración 51, preparada y no aplicada;
+ *    SELECT para cf_lectura). Con SAVEPOINT: si no existe (42P01) o falla, regla vigente y aviso gris (cif_fila.ts).
  */
 import { X509Certificate } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -31,6 +33,7 @@ import { sumarMeses, type DatosCashflow, type VencimientoCashflow } from './cash
 import { diagnosticoCashflow, leerCashflowReal, leerPrevisionesReal } from './cashflow/lectura_real.ts';
 import { MESES_DIAGNOSTICO_OCURRENCIAS, fechaOcurrencia, type PrevisionesCashflow } from './cashflow/apuntes.ts';
 import { COLUMNAS_DIAGNOSTICO_APUNTES, SQL_LECTURA_APUNTES } from './cashflow/sql_apuntes.ts';
+import { leerAsignacionCifFila, type AsignacionCifFila } from './cashflow/cif_fila.ts';
 
 export const RUTA_ENV_WEB = join(import.meta.dirname, '..', '.env.web');
 /** Ruta por defecto de la CA; configurable con CF_LECTURA_CA (absoluta o relativa a web/app). */
@@ -119,7 +122,7 @@ export interface AdaptadorReal {
    * H7-REAL: cashflow de la importación vigente (cf_cashflow_*, migración 38), en una sola foto READ ONLY. H7-AP1: con los
    * apuntes manuales de la migración 40 (conceptos, recurrentes, apuntes y ocurrencias) en la misma foto.
    */
-  leerCashflow(): Promise<DatosCashflow & { previsiones: PrevisionesCashflow }>;
+  leerCashflow(): Promise<DatosCashflow & { previsiones: PrevisionesCashflow; cif_fila: AsignacionCifFila }>;
   /** H7-AP1 (check:real): recuentos de los apuntes manuales (vigentes, anulados, recurrentes, ocurrencias a 12 meses, conceptos). */
   diagnosticoApuntesCashflow(): Promise<Record<string, number>>;
   /** H7-REAL (check:real): diagnóstico del cashflow, solo números y sí/no. H7-REAL-5: con los vencimientos de PIO. */
@@ -299,7 +302,10 @@ export function crearAdaptadorReal(): AdaptadorReal {
     await cliente.query("set local statement_timeout = '20s'");
     const consultar = async (sql: string, params: unknown[]) => (await cliente.query<Fila>(sql, params)).rows;
     const datos = await leerCashflowReal(consultar);
-    return { ...datos, previsiones: await leerPrevisionesReal(consultar, hoyMadrid()) };
+    const previsiones = await leerPrevisionesReal(consultar, hoyMadrid());
+    // H7-LAB-1: asignación CIF → fila (migración 51), con SAVEPOINT: si la tabla no existe o falla, la foto sigue y la web
+    // usa la regla vigente con aviso gris.
+    return { ...datos, previsiones, cif_fila: await leerAsignacionCifFila(consultar) };
   }, true);
 
   // Id de la factura más reciente: se elige una vez y se queda en este cierre (nunca se devuelve ni imprime).

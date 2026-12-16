@@ -1,0 +1,293 @@
+// H7-LAB-1 (decisión 5 de Pío, 14/12/2026, y añadido del 16/12): fila del Cashflow por CIF (cf_cashflow_cif_fila,
+// migración 51 preparada, no aplicada). Motor puro, lectura REAL simulada, diagnóstico de check:real y FIXTURES.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CITA_CICLO_FACTURACION, CITA_DERMOFARM, CONCEPTOS_EQUIVALENTES, ORIGEN_VENCIMIENTO, ORIGEN_VENCIMIENTO_VALIDADO,
+  calcularCashflow, finDecena, ordinalDecena, siguienteDecena, sumarDias, textoOrigenVencimiento,
+  type ImporteCashflow, type ImportacionCashflow, type Linea, type ResultadoCashflow, type SaldoCashflow, type VencimientoCashflow,
+} from '../cashflow/cashflow.ts';
+import {
+  CIF_FILA_FIXTURES, PATRON_CIF_FILA, SQL_CIF_FILA, TEXTO_CIF_FILA_NO_DISPONIBLE, asignacionDesdeFilas, leerAsignacionCifFila,
+  type AsignacionCifFila, type FilaCifCashflow,
+} from '../cashflow/cif_fila.ts';
+import { diagnosticoCashflow } from '../cashflow/lectura_real.ts';
+import { validarDiagnostico } from '../adaptador_real.ts';
+import { crearAdaptadorFixtures } from '../adaptador_fixtures.ts';
+import { construirPantalla, crearAlmacenPagos } from '../pagos/pagos.ts';
+import { leerSemillaPagos } from '../pagos/rutas.ts';
+import { leerSemillaCashflow, vencimientosCashflow } from '../cashflow/rutas.ts';
+
+let n = 0;
+const fila = (d: string, categoria: string, concepto: string, importe: number, cuenta = 'PIO'): ImporteCashflow =>
+  ({ id: `m${++n}`, importacion_id: 'i1', cuenta, farmacia: cuenta, decena_inicio: d, decena_fin: finDecena(d), categoria, concepto, importe });
+const banco = (cuenta: string, d: string, s: number | null, o: Partial<SaldoCashflow> = {}): SaldoCashflow =>
+  ({ id: `s${++n}`, importacion_id: 'i1', cuenta, farmacia: cuenta, decena_inicio: d, saldo_inicial: null, saldo_formulas: s, saldo_bancos: s, ...o });
+const IMP: ImportacionCashflow[] = [{
+  importacion_id: 'i1', archivo_nombre: 'Cashflow.xlsx', origen: 'NOCHE', estado: 'OK', detalle_error: null, filas: 10,
+  importado_at: '2026-11-15T08:00:00.000Z', vigente: true,
+}];
+const base = {
+  hoy: '2026-11-16', importaciones: IMP, cuentas: [{ codigo: 'PIO', farmacia: 'PIO' }, { codigo: 'RITA', farmacia: 'RITA' }],
+  saldos: [banco('PIO', '2026-06-01', 0, { saldo_bancos: null }), banco('PIO', '2026-11-11', 10000), banco('RITA', '2026-11-11', 0)],
+};
+/** Reales por posición de decena (1.ª, 2.ª, 3.ª) de 06/2026 a la última decena real (11–20/11/2026). */
+const reales = (categoria: string, concepto: string, porPosicion: [number, number, number]) => {
+  const out: ImporteCashflow[] = [];
+  for (let d = '2026-06-01'; d <= '2026-11-11'; d = siguienteDecena(d)) if (porPosicion[ordinalDecena(d) - 1] !== 0) out.push(fila(d, categoria, concepto, porPosicion[ordinalDecena(d) - 1]));
+  return out;
+};
+let nv = 0;
+/** Vencimiento futuro (por defecto 15/12/2026, decena 11–20/12, CERRADA para los tres ciclos con plazo 90). */
+const venc = (o: Partial<VencimientoCashflow>): VencimientoCashflow => {
+  const v: VencimientoCashflow = {
+    vencimiento_id: `v${++nv}`, factura_id: `f${nv}`, numero_factura: `N${nv}`, proveedor_comercial: null, proveedor_nombre: 'Proveedor',
+    fecha_vencimiento: '2026-12-15', importe: 500, sentido: 'CARGO', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false, ...o,
+  };
+  return { ...v, fecha_factura: 'fecha_factura' in o ? o.fecha_factura : v.fecha_vencimiento === null ? null : sumarDias(v.fecha_vencimiento, -90) };
+};
+const filaCif = (cif: string, categoria: string, concepto: string, regla: FilaCifCashflow['regla'], ciclo: FilaCifCashflow['ciclo'] = 'mes'): FilaCifCashflow =>
+  ({ cif, cuenta: 'PIO', categoria, concepto, regla, ciclo, cita: 'prueba H7-LAB-1', vigente: true });
+const tabla = (...filas: FilaCifCashflow[]): AsignacionCifFila => ({ disponible: true, filas });
+const calc = (importes: ImporteCashflow[], vencimientos: VencimientoCashflow[], cif_fila?: AsignacionCifFila) =>
+  calcularCashflow({ ...base, importes, vencimientos, ...(cif_fila !== undefined ? { cif_fila } : {}) });
+const linea = (r: ResultadoCashflow, categoria: string, concepto: string): Linea => {
+  const l = r.vistas.PIO.lineas.find((x) => x.categoria === categoria && x.concepto === concepto);
+  assert.ok(l, `falta ${categoria} / ${concepto}`);
+  return l;
+};
+const D = '2026-12-11';
+const PROV = 'RS Pago proveedores';
+const MAY = 'RS Pago mayorista';
+// CIF ficticios con formato válido (dos laboratorios en una misma fila; uno sin fila).
+const LAB1 = 'B12345674';
+const LAB2 = 'A87654321';
+const SIN_FILA = 'B11111113';
+const ALLIANCE_CIF = 'A50004324';
+const ALLIANCE = reales(MAY, 'ALLIANCE', [1000, 1000, 1000]);
+
+describe('H7-LAB-1: asignación CIF → fila (lectura)', () => {
+  test('filas válidas; una no válida o un (cif, cuenta) repetido → no disponible (falla cerrado); ninguna vigente → SIN_FILAS', () => {
+    const ok = filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR');
+    assert.deepEqual(asignacionDesdeFilas([{ ...ok }]), { disponible: true, filas: [ok] });
+    for (const malo of [{ cif: 'b12345674' }, { cif: 'X1' }, { cuenta: 'SL' }, { categoria: 'Pago proveedores' }, { regla: 'MAYOR' }, { ciclo: 'semana' }, { cita: ' ' }, { vigente: 'si' }]) {
+      assert.deepEqual(asignacionDesdeFilas([{ ...ok, ...malo }]), { disponible: false, motivo: 'FILAS_NO_VALIDAS' }, JSON.stringify(malo));
+    }
+    assert.deepEqual(asignacionDesdeFilas([{ ...ok }, { ...ok, concepto: 'OTRA' }]), { disponible: false, motivo: 'FILAS_NO_VALIDAS' });
+    assert.deepEqual(asignacionDesdeFilas([{ ...ok, vigente: false }]), { disponible: false, motivo: 'SIN_FILAS' });
+    assert.deepEqual(asignacionDesdeFilas([]), { disponible: false, motivo: 'SIN_FILAS' });
+    // Formato de CIF, NIF y NIE (el CHECK de la migración 51).
+    for (const c of ['A50004324', 'E12943437', 'F08173395', '12345678Z', 'X1234567L']) assert.ok(PATRON_CIF_FILA.test(c), c);
+  });
+
+  test('REAL: dentro de la foto, con SAVEPOINT; tabla ausente (42P01) → TABLA_AUSENTE; otro error → ERROR_LECTURA; sin dejar la foto rota', async () => {
+    const sqls: string[] = [];
+    const consultar = (error: unknown, filas: Record<string, unknown>[] = []) => async (sql: string) => {
+      sqls.push(sql);
+      if (sql === SQL_CIF_FILA && error !== null) throw error;
+      return sql === SQL_CIF_FILA ? filas : [];
+    };
+    assert.deepEqual(await leerAsignacionCifFila(consultar(Object.assign(new Error('no existe'), { code: '42P01' }))), { disponible: false, motivo: 'TABLA_AUSENTE' });
+    assert.deepEqual(sqls, ['savepoint cf_cif_fila', SQL_CIF_FILA, 'rollback to savepoint cf_cif_fila']);
+    sqls.length = 0;
+    assert.deepEqual(await leerAsignacionCifFila(consultar(Object.assign(new Error('permiso'), { code: '42501' }))), { disponible: false, motivo: 'ERROR_LECTURA' });
+    sqls.length = 0;
+    const ok = filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR');
+    assert.deepEqual(await leerAsignacionCifFila(consultar(null, [{ ...ok }])), { disponible: true, filas: [ok] });
+    assert.deepEqual(sqls, ['savepoint cf_cif_fila', SQL_CIF_FILA, 'release savepoint cf_cif_fila']);
+    // Solo lectura de la tabla de la 51, solo vigentes.
+    assert.match(SQL_CIF_FILA, /^select .* from public\.cf_cashflow_cif_fila where vigente/);
+  });
+});
+
+describe('H7-LAB-1: tabla no disponible → regla vigente con aviso gris', () => {
+  test('tabla ausente: las mismas cifras que sin tabla, aviso gris «asignación CIF → fila no disponible»; ningún vencimiento fuera por ello', () => {
+    const vs = [venc({ proveedor_comercial: 'ALLIANCE', proveedor_cif: ALLIANCE_CIF, importe: 1200 }), venc({ proveedor_cif: SIN_FILA, proveedor_comercial: 'HEFAME', importe: 70 })];
+    const imp = [...ALLIANCE, ...reales('RS Proveedores', 'HEFAME', [100, 100, 100])];
+    const hoy = calc(imp, vs);
+    for (const motivo of ['TABLA_AUSENTE', 'ERROR_LECTURA', 'FILAS_NO_VALIDAS', 'SIN_FILAS'] as const) {
+      const r = calc(imp, vs, { disponible: false, motivo });
+      assert.deepEqual(r.vistas.PIO.decenas, hoy.vistas.PIO.decenas, motivo);
+      assert.deepEqual(linea(r, MAY, 'ALLIANCE').celdas, linea(hoy, MAY, 'ALLIANCE').celdas, motivo);
+      const grises = r.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE');
+      assert.equal(grises.length, 1, motivo);
+      assert.equal(grises[0].tipo, 'gris');
+      assert.ok(grises[0].texto.includes(TEXTO_CIF_FILA_NO_DISPONIBLE));
+      assert.deepEqual([r.fuera.venc_sin_fila.length, r.fuera.venc_abonos_pendientes.length, r.facturas.cif_fila.disponible], [0, 0, false], motivo);
+    }
+    // Disponible pero sin filas de PIO: tampoco se usa (no deja fuera los vencimientos mientras la carga esté vacía).
+    const rita = calc(imp, vs, tabla({ ...filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'), cuenta: 'RITA' }));
+    assert.deepEqual(rita.vistas.PIO.decenas, hoy.vistas.PIO.decenas);
+    assert.equal(rita.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE').length, 1);
+    // Sin asignación (pruebas puras, check_fixtures): ni aviso.
+    assert.equal(hoy.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE').length, 0);
+  });
+});
+
+describe('H7-LAB-1: reglas por fila', () => {
+  test('MANDA_FACTURA (ALLIANCE, decena): igual que hoy', () => {
+    const vs = [venc({ proveedor_comercial: 'ALLIANCE', proveedor_cif: ALLIANCE_CIF, importe: 1200 }),
+      venc({ proveedor_comercial: 'ALLIANCE', proveedor_cif: ALLIANCE_CIF, importe: 300, fecha_vencimiento: '2027-01-05' })];
+    const imp = [...ALLIANCE, fila(D, MAY, 'ALLIANCE', 1000)];
+    const hoy = calc(imp, vs);
+    const r = calc(imp, vs, tabla(filaCif(ALLIANCE_CIF, MAY, 'ALLIANCE', 'MANDA_FACTURA', 'decena')));
+    assert.deepEqual(linea(r, MAY, 'ALLIANCE').celdas, linea(hoy, MAY, 'ALLIANCE').celdas);
+    assert.deepEqual(r.vistas.PIO.decenas, hoy.vistas.PIO.decenas);
+    assert.deepEqual(r.facturas.avisos, hoy.facturas.avisos);
+    assert.deepEqual([linea(r, MAY, 'ALLIANCE').celdas[D].fuente, linea(r, MAY, 'ALLIANCE').celdas[D].importe, linea(r, MAY, 'ALLIANCE').celdas[D].factura?.motivo], ['VENCIMIENTOS', -1200, 'FACTURA']);
+    assert.deepEqual(r.facturas.cif_fila, { disponible: true, filas: 1, manda_factura: 1, gana_mayor: 0, concepto_sin_coincidencia: 0, concepto_ambiguo: 0 });
+    assert.equal(r.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE').length, 0);
+  });
+
+  test('GANA_MAYOR, fila compartida por dos CIF: la suma de sus vencimientos frente a la media; cuenta el mayor en valor absoluto', () => {
+    const imp = reales(PROV, 'LABX', [0, 800, 0]);
+    const t = tabla(filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'), filaCif(LAB2, PROV, 'LABX', 'GANA_MAYOR'));
+    // 300 + 200 = 500 < media 800: gana la media; los vencimientos se ven como «comparada».
+    const menor = calc(imp, [venc({ proveedor_cif: LAB1, importe: 300 }), venc({ proveedor_cif: LAB2, importe: 200 })], t);
+    const cm = linea(menor, PROV, 'LABX').celdas[D];
+    assert.deepEqual([cm.fuente, cm.importe, cm.comparada, cm.vencimientos?.incluidos.length], ['MEDIA', -800, { fuente: 'VENCIMIENTOS', importe: -500 }, 2]);
+    // 600 + 400 = 1.000 > media 800: gana la suma de las facturas, con la media como «comparada».
+    const mayor = calc(imp, [venc({ proveedor_cif: LAB1, importe: 600 }), venc({ proveedor_cif: LAB2, importe: 400 })], t);
+    const cM = linea(mayor, PROV, 'LABX').celdas[D];
+    assert.deepEqual([cM.fuente, cM.importe, cM.comparada], ['VENCIMIENTOS', -1000, { fuente: 'MEDIA', importe: -800 }]);
+    // Con Excel en la decena: frente al Excel (el mayor).
+    const conExcel = calc([...imp, fila(D, PROV, 'LABX', 900)], [venc({ proveedor_cif: LAB1, importe: 600 })], t);
+    const cE = linea(conExcel, PROV, 'LABX').celdas[D];
+    assert.deepEqual([cE.fuente, cE.importe, cE.comparada], ['EXCEL', -900, { fuente: 'VENCIMIENTOS', importe: -600 }]);
+    assert.deepEqual([mayor.facturas.cif_fila.gana_mayor, mayor.facturas.cif_fila.manda_factura], [2, 0]);
+  });
+
+  test('abono de un laboratorio (GANA_MAYOR): ni suma ni resta; bloque «Abonos pendientes de aplicar»', () => {
+    const imp = reales(PROV, 'LABX', [0, 800, 0]);
+    const t = tabla(filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'));
+    const cargo = venc({ proveedor_cif: LAB1, importe: 1000 });
+    const sin = calc(imp, [cargo], t);
+    const abono = venc({ proveedor_cif: LAB1, importe: 400, sentido: 'ABONO' });
+    const con = calc(imp, [cargo, abono], t);
+    assert.deepEqual(linea(con, PROV, 'LABX').celdas[D].importe, -1000);
+    assert.deepEqual(con.vistas.PIO.decenas, sin.vistas.PIO.decenas);
+    assert.deepEqual(con.fuera.venc_abonos_pendientes.map((v) => v.vencimiento_id), [abono.vencimiento_id]);
+    // Sin tabla (regla vigente): el abono no va a ese bloque.
+    assert.equal(calc(imp, [cargo, abono]).fuera.venc_abonos_pendientes.length, 0);
+  });
+
+  test('vencimiento con CIF sin fila: no suma; bloque «Facturas sin fila del cashflow». Sin CIF: la regla vigente (nombre comercial)', () => {
+    const imp = [...ALLIANCE, ...reales(PROV, 'LABX', [0, 800, 0])];
+    const t = tabla(filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'));
+    const huerfano = venc({ proveedor_cif: SIN_FILA, proveedor_comercial: 'ALLIANCE', importe: 5000 });
+    const sin = calc(imp, [], t);
+    const con = calc(imp, [huerfano], t);
+    assert.deepEqual(con.vistas.PIO.decenas, sin.vistas.PIO.decenas);
+    assert.deepEqual(con.fuera.venc_sin_fila.map((v) => v.vencimiento_id), [huerfano.vencimiento_id]);
+    // Sin CIF: por su nombre comercial (ALLIANCE, lista blanca en código): manda la factura.
+    const porNombre = calc(imp, [venc({ proveedor_comercial: 'ALLIANCE', importe: 1500 })], t);
+    assert.deepEqual([linea(porNombre, MAY, 'ALLIANCE').celdas[D].importe, porNombre.fuera.venc_sin_fila.length], [-1500, 0]);
+  });
+
+  test('HEFAME (GANA_MAYOR, decena): el mayor entre factura y Excel de la decena; sus abonos aparte; el negativo sigue fuera con aviso', () => {
+    const HEF = 'F30004444';
+    const imp = [...reales(MAY, 'HEFAME', [3500, 3500, 3500]), fila(D, MAY, 'HEFAME', 3500)];
+    const t = tabla(filaCif(HEF, MAY, 'HEFAME', 'GANA_MAYOR', 'decena'));
+    const menor = calc(imp, [venc({ proveedor_cif: HEF, proveedor_comercial: 'HEFAME', importe: 3000 })], t);
+    const c1 = linea(menor, MAY, 'HEFAME').celdas[D];
+    assert.deepEqual([c1.fuente, c1.importe, c1.comparada], ['EXCEL', -3500, { fuente: 'VENCIMIENTOS', importe: -3000 }]);
+    const mayor = calc(imp, [venc({ proveedor_cif: HEF, proveedor_comercial: 'HEFAME', importe: 4000 }),
+      venc({ proveedor_cif: HEF, proveedor_comercial: 'HEFAME', importe: 250, sentido: 'ABONO' }),
+      venc({ proveedor_cif: HEF, proveedor_comercial: 'HEFAME', importe: -60, cargo_negativo: true, fecha_vencimiento: '2027-01-05' })], t);
+    const c2 = linea(mayor, MAY, 'HEFAME').celdas[D];
+    assert.deepEqual([c2.fuente, c2.importe, c2.comparada], ['VENCIMIENTOS', -4000, { fuente: 'EXCEL', importe: -3500 }]);
+    assert.equal(mayor.fuera.venc_abonos_pendientes.length, 1);
+    assert.deepEqual(mayor.facturas.avisos.map((a) => [a.tipo, a.concepto]), [['NEGATIVO', 'HEFAME']]);
+    assert.equal(mayor.facturas.cif_fila.concepto_sin_coincidencia, 0);
+  });
+
+  test('DERMOFARM: «DERMOFARM (CUMLAUDE)» y «DERMOFARM (SENSILIS)» en una sola fila (un CIF), con su cita', () => {
+    assert.deepEqual(CONCEPTOS_EQUIVALENTES.filter((e) => e.queda === 'DERMOFARM').map((e) => [e.alias, e.cita]),
+      [['DERMOFARM (CUMLAUDE)', CITA_DERMOFARM], ['DERMOFARM (SENSILIS)', CITA_DERMOFARM]]);
+    assert.equal(CITA_DERMOFARM, 'Pío 16/12: mismo CIF A08283624, dos marcas');
+    const DER = 'A08283624';
+    const imp = [...reales(PROV, 'DERMOFARM (CUMLAUDE)', [0, 300, 0]), ...reales(PROV, 'DERMOFARM (SENSILIS)', [0, 200, 0])];
+    const t = tabla(filaCif(DER, PROV, 'DERMOFARM', 'GANA_MAYOR'));
+    const r = calc(imp, [venc({ proveedor_cif: DER, importe: 700 })], t);
+    const l = linea(r, PROV, 'DERMOFARM');
+    assert.deepEqual([...l.incluye].sort(), ['DERMOFARM (CUMLAUDE)', 'DERMOFARM (SENSILIS)']);
+    assert.ok(!r.vistas.PIO.lineas.some((x) => x.concepto.startsWith('DERMOFARM (')));
+    // Real de la 2.ª decena: 300 + 200 en una línea; media 500; factura 700 → gana la factura.
+    assert.equal(l.celdas['2026-11-11'].importe, -500);
+    assert.deepEqual([l.celdas[D].fuente, l.celdas[D].importe, l.celdas[D].comparada], ['VENCIMIENTOS', -700, { fuente: 'MEDIA', importe: -500 }]);
+    assert.equal(r.facturas.cif_fila.concepto_sin_coincidencia, 0);
+    // También en RITA (cada cuenta donde estén, como KENVUE).
+    const rita = calc([...imp, fila('2026-11-11', PROV, 'DERMOFARM (SENSILIS)', 10, 'RITA')], []);
+    assert.ok(rita.vistas.RITA.lineas.some((x) => x.concepto === 'DERMOFARM'));
+  });
+
+  test('concepto de la fila por CONCEPTOS_EQUIVALENTES (PEROXIDOS → PEROXFARMA); sin coincidencia y ambiguo se cuentan', () => {
+    const imp = [...reales(PROV, 'PEROXIDOS', [0, 100, 0]), ...reales(PROV, 'PEROXFARMA', [0, 50, 0])];
+    const r = calc(imp, [venc({ proveedor_cif: 'A08477663', importe: 400 })], tabla(filaCif('A08477663', PROV, 'PEROXIDOS', 'GANA_MAYOR'), filaCif(LAB1, PROV, 'NO ESTA EN EL EXCEL', 'GANA_MAYOR')));
+    assert.deepEqual([linea(r, PROV, 'PEROXFARMA').celdas[D].fuente, linea(r, PROV, 'PEROXFARMA').celdas[D].importe], ['VENCIMIENTOS', -400]);
+    assert.deepEqual([r.facturas.cif_fila.concepto_sin_coincidencia, r.facturas.cif_fila.concepto_ambiguo], [1, 0]);
+  });
+});
+
+describe('H7-LAB-1: textos, check:real y FIXTURES', () => {
+  test('ciclo con su cita; origen del vencimiento', () => {
+    assert.equal(CITA_CICLO_FACTURACION, 'ciclo de facturación (REGLAS_CRITICAS ae8fbc4)');
+    assert.equal(textoOrigenVencimiento({ estado_revision: 'VALIDADA_PIO' }), ORIGEN_VENCIMIENTO_VALIDADO);
+    assert.equal(ORIGEN_VENCIMIENTO_VALIDADO, 'Origen: lector IA, confirmada por Pío');
+    assert.equal(textoOrigenVencimiento({ estado_revision: 'PENDIENTE_REVISION_PIO' }), ORIGEN_VENCIMIENTO);
+    assert.equal(textoOrigenVencimiento({}), ORIGEN_VENCIMIENTO);
+  });
+
+  test('check:real: claves cif_fila_*, venc_sin_fila, venc_abonos_pendientes_aplicar y listas de conceptos de PIO (sin importes)', () => {
+    const imp = [...ALLIANCE, ...reales(PROV, 'LABX', [0, 800, 0]), ...reales('RS Gastos recurrentes', 'Agua 1', [0, 0, 40]), fila('2026-11-11', PROV, 'OTRO', 5, 'RITA')];
+    const t = tabla(filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'), filaCif(ALLIANCE_CIF, MAY, 'ALLIANCE', 'MANDA_FACTURA', 'decena'), filaCif(LAB2, PROV, 'NO ESTA', 'GANA_MAYOR'));
+    const vs = [venc({ proveedor_cif: LAB1, importe: 100, sentido: 'ABONO' }), venc({ proveedor_cif: SIN_FILA, importe: 9 })];
+    const diag = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, vs));
+    assert.deepEqual([diag.cif_fila_disponible, diag.cif_fila_filas, diag.cif_fila_manda_factura, diag.cif_fila_gana_mayor, diag.cif_fila_concepto_sin_coincidencia,
+      diag.cif_fila_concepto_ambiguo, diag.venc_sin_fila, diag.venc_abonos_pendientes_aplicar], [true, 3, 1, 2, 1, 0, 1, 1]);
+    assert.deepEqual(diag.conceptos_pio_pago_proveedores, ['labx']);
+    assert.deepEqual(diag.conceptos_pio_pago_mayorista, ['alliance']);
+    assert.deepEqual(diag.conceptos_pio_gastos_recurrentes, ['agua_1']);
+    const ausente = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: { disponible: false, motivo: 'TABLA_AUSENTE' } }, base.hoy, vs));
+    assert.deepEqual([ausente.cif_fila_disponible, ausente.cif_fila_filas, ausente.venc_sin_fila, ausente.venc_abonos_pendientes_aplicar], [false, 0, 0, 0]);
+  });
+
+  test('check:real cif_fila_concepto_sin_coincidencia: las uniones (DERMOFARM = CUMLAUDE + SENSILIS, KENVUE) y los alias (PEROXIDOS → PEROXFARMA) cuentan como coincidencia', () => {
+    const imp = [
+      ...reales(PROV, 'DERMOFARM (CUMLAUDE)', [0, 300, 0]), ...reales(PROV, 'DERMOFARM (SENSILIS)', [0, 200, 0]),
+      ...reales(PROV, 'JNTL CONSUMER (ORALDINE)', [0, 90, 0]), ...reales(PROV, 'JHONSON & JHONSON', [0, 10, 0]),
+      ...reales(PROV, 'PEROXIDOS', [0, 100, 0]), ...reales(PROV, 'PEROXFARMA', [0, 50, 0]),
+    ];
+    const t = tabla(filaCif('A08283624', PROV, 'DERMOFARM', 'GANA_MAYOR'), filaCif('B09900341', PROV, 'KENVUE', 'GANA_MAYOR'),
+      filaCif('A08477663', PROV, 'PEROXIDOS', 'GANA_MAYOR'));
+    const diag = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, []));
+    assert.deepEqual([diag.cif_fila_filas, diag.cif_fila_concepto_sin_coincidencia, diag.cif_fila_concepto_ambiguo], [3, 0, 0]);
+    // Solo una de las dos marcas en el Excel: también coincide (la unión es por alias).
+    const una = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: reales(PROV, 'DERMOFARM (SENSILIS)', [0, 200, 0]),
+      cif_fila: tabla(filaCif('A08283624', PROV, 'DERMOFARM', 'GANA_MAYOR')) }, base.hoy, []));
+    assert.equal(una.cif_fila_concepto_sin_coincidencia, 0);
+    // Sin ninguna fila de Dermofarm en el Excel: no coincide.
+    const ninguna = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: ALLIANCE,
+      cif_fila: tabla(filaCif('A08283624', PROV, 'DERMOFARM', 'GANA_MAYOR')) }, base.hoy, []));
+    assert.equal(ninguna.cif_fila_concepto_sin_coincidencia, 1);
+  });
+
+  test('FIXTURES: tabla de prueba (ALLIANCE MANDA_FACTURA y HEFAME GANA_MAYOR, decena) válida y en uso; ALLIANCE igual que hoy', async () => {
+    assert.deepEqual(asignacionDesdeFilas(CIF_FILA_FIXTURES.map((f) => ({ ...f }))), { disponible: true, filas: [...CIF_FILA_FIXTURES] });
+    assert.deepEqual(CIF_FILA_FIXTURES.map((f) => [f.cif, f.categoria, f.concepto, f.regla, f.ciclo]),
+      [['A50004324', MAY, 'ALLIANCE', 'MANDA_FACTURA', 'decena'], ['F30004444', 'RS Proveedores', 'HEFAME', 'GANA_MAYOR', 'decena']]);
+    const semilla = leerSemillaCashflow();
+    const almacen = crearAlmacenPagos(leerSemillaPagos());
+    const p = construirPantalla(await crearAdaptadorFixtures().vencimientos(), almacen.fuente(), { hoy: almacen.hoy, modo: 'FIXTURES' });
+    const dto = { ...semilla, vencimientos: vencimientosCashflow(p, semilla) };
+    const hoy = calcularCashflow(dto);
+    const r = calcularCashflow({ ...dto, cif_fila: { disponible: true, filas: [...CIF_FILA_FIXTURES] } });
+    assert.deepEqual(r.facturas.cif_fila, { disponible: true, filas: 2, manda_factura: 1, gana_mayor: 1, concepto_sin_coincidencia: 0, concepto_ambiguo: 0 });
+    assert.equal(r.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE').length, 0);
+    assert.deepEqual(linea(r, MAY, 'ALLIANCE').celdas, linea(hoy, MAY, 'ALLIANCE').celdas);
+    // Con CIF y sin fila (COFARES A00000001, Interhogar…): antes «sin concepto», ahora «sin fila»; ni antes ni ahora suman.
+    assert.ok(r.fuera.venc_sin_fila.length > 0);
+    assert.ok(r.fuera.venc_sin_fila.every((v) => hoy.fuera.venc_sin_concepto.some((x) => x.vencimiento_id === v.vencimiento_id)
+      || hoy.fuera.venc_ambiguos.some((x) => x.vencimiento_id === v.vencimiento_id)), 'solo los que antes tampoco sumaban');
+  });
+});

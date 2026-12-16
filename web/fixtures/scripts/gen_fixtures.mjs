@@ -365,9 +365,10 @@ const vencimientos = vencimientosBase.map(({ farmacia, importe_conocido, estado_
 // salvo los números de factura y CIF que da el ticket.
 //  - F10 «Interhogar»: copia de F05 (HEFAME) con el nombre del PDF «HEFAME» y CIF B30462451 (datos_extraidos): se
 //    muestra «ARTICULOS DE CONSUMO INTERHOGAR», nunca HEFAME; un vencimiento futuro (21/12/2026, 18,90 €).
-//  - F11 COFARES 5460017198: copia de F04 sin CIF, columna tipo_documento FACTURA y tipo documental vacío (la regla
-//    general daría «sentido no documentado»): excepción de presentación → cargo y CIF A80904576 «derivado, no impreso»;
-//    un vencimiento futuro (22/12/2026, 250,00 €).
+//  - F11 COFARES 5460017198: copia de F04 sin CIF, columna tipo_documento FACTURA y tipo documental vacío. El sentido
+//    sigue la regla general («sentido no documentado», no suma; nunca la columna: corrección S7). La excepción de
+//    presentación solo muestra el CIF A80904576 «derivado, no impreso» y la etiqueta gris «Tipo no impreso…» en vez del
+//    aviso naranja; un vencimiento futuro (22/12/2026, 250,00 €).
 // ---------------------------------------------------------------------------
 export const F10_INTERHOGAR = 'f0000000-0000-4000-8000-000000000010';
 export const F11_COFARES_EXCEPCION = 'f0000000-0000-4000-8000-000000000011';

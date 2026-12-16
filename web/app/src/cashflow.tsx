@@ -11,12 +11,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { Importe } from '../server/contrato.ts';
 import { DICCIONARIO_ESTADOS } from '../server/pagos/pagos.ts';
 import {
-  CUENTAS_CASHFLOW, ESTADO_REVISION_PROVISIONAL, TEXTO_FUENTE, TEXTO_POSIBLE_DUPLICADO, TEXTO_SIN_DATOS, TOLERANCIA_CUADRE_POR_IMPORTE, VISTAS_CUENTA,
+  CUENTAS_CASHFLOW, ESTADO_REVISION_PROVISIONAL, ESTADO_VALIDADA_PIO, TEXTO_FUENTE, textoOrigenVencimiento, TEXTO_POSIBLE_DUPLICADO, TEXTO_SIN_DATOS, TOLERANCIA_CUADRE_POR_IMPORTE, VISTAS_CUENTA,
   avisosColumna, calcularCashflow, celdaColumna, columnasVista, finDecena, porCategoria, resumenColumna, saldoColumna, tipoColumna, totalCategoria,
   traspasosNoCompensados, variacionMensual, variacionOperativa, TEXTO_SIN_PREVISION, type TramoOperativo, type TramoVariacion,
   type AvisoCashflow, type AvisoFactura, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
   type Linea, type ResultadoCashflow, type ResultadoVista, type ResumenFacturas, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
 } from '../server/cashflow/cashflow.ts';
+import { TEXTO_ABONOS_PENDIENTES, TEXTO_SIN_FILA } from '../server/cashflow/cif_fila.ts';
 import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
 import { useApiRecargable } from './api.ts';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
@@ -711,11 +712,11 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
 // Desglose de una celda
 // ---------------------------------------------------------------------------
 
-function ListaVenc({ vs, titulo }: { vs: VencimientoCashflow[]; titulo: string }) {
+function ListaVenc({ vs, titulo }: { vs: VencimientoCashflow[]; titulo?: string }) {
   if (vs.length === 0) return null;
   return (
     <>
-      <h4>{titulo}</h4>
+      {titulo !== undefined && <h4>{titulo}</h4>}
       <ul className="cf-venc">
         {vs.map((x) => (
           <li key={x.vencimiento_id} data-cf-venc={x.vencimiento_id}>
@@ -723,6 +724,11 @@ function ListaVenc({ vs, titulo }: { vs: VencimientoCashflow[]; titulo: string }
             <span>{x.proveedor_nombre}</span>
             <span className="tenue">vto. {fechaCorta(x.fecha_vencimiento)} · {DICCIONARIO_ESTADOS[x.estado_pago].texto}{x.fecha_pago ? ` el ${fechaCorta(x.fecha_pago)}` : ''}</span>
             <span className="cf-num">{eurosExactos(x.importe)}</span>
+            {/* H7-LAB-1: origen del vencimiento y, si la hay, su marca (informativa: no cambia el cálculo). */}
+            <span className="tenue cf-venc-origen" data-cf-origen={x.estado_revision === ESTADO_VALIDADA_PIO ? 'validada' : 'lector'}>
+              {textoOrigenVencimiento(x)}
+              {x.marca_vencimiento ? <> · <span className="insignia n" data-cf-marca={x.marca_vencimiento}>{x.marca_vencimiento}</span></> : null}
+            </span>
           </li>
         ))}
       </ul>
@@ -1082,6 +1088,28 @@ function Fuera({ r }: { r: ResultadoCashflow }) {
   );
 }
 
+/**
+ * H7-LAB-1: bloques grises de la asignación CIF → fila. «Facturas sin fila del cashflow»: vencimientos con CIF sin fila
+ * vigente (no suman). «Abonos pendientes de aplicar»: abonos de los CIF con regla GANA_MAYOR (ni suman ni restan).
+ */
+function BloquesCifFila({ r }: { r: ResultadoCashflow }) {
+  const bloques: [string, string, VencimientoCashflow[], string][] = [
+    ['sin-fila', TEXTO_SIN_FILA, r.fuera.venc_sin_fila, 'Su CIF no tiene fila vigente en la asignación CIF → fila: no suman en el cashflow.'],
+    ['abonos-pendientes', TEXTO_ABONOS_PENDIENTES, r.fuera.venc_abonos_pendientes, 'Abonos de proveedores con regla «gana el mayor»: ni suman ni restan hasta aplicarlos.'],
+  ];
+  return (
+    <>
+      {bloques.filter(([, , vs]) => vs.length > 0).map(([k, titulo, vs, nota]) => (
+        <details key={k} className="tarjeta cf-fuera cf-gris" {...{ [`data-cf-${k}`]: vs.length }}>
+          <summary>{titulo} <span className="insignia n">{vs.length}</span></summary>
+          <p className="tenue">{nota}</p>
+          <ListaVenc vs={vs} />
+        </details>
+      ))}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Página
 // ---------------------------------------------------------------------------
@@ -1238,6 +1266,7 @@ export function PaginaCashflow() {
 
           <SeccionApuntes d={d} aviso={aviso} onCambio={cambio} />
           <Fuera r={r} />
+          <BloquesCifFila r={r} />
           {abrir && <Desglose abrir={abrir} d={d} onCerrar={cerrar} onCambio={cambio} />}
           {abrirSaldo && <DesgloseSaldo r={r} vista={vista} col={abrirSaldo} onCerrar={cerrarSaldo} />}
           {/* H7-REAL-11: «Sigue activo»: recurrente con los datos del concepto y su media mensual (editable). */}

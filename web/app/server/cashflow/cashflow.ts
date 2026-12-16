@@ -69,6 +69,7 @@
 import type { EstadoPago, Importe, SentidoVencimiento } from '../contrato.ts';
 import { esPagado, type EstadoPagoVencimiento } from '../pagos/pagos.ts';
 import type { EscrituraCashflow, PrevisionesCashflow } from './apuntes.ts';
+import { cicloMotor, textoCifFilaNoDisponible, type AsignacionCifFila, type FilaCifCashflow, type ReglaCifFila } from './cif_fila.ts';
 
 // ---------------------------------------------------------------------------
 // Configuración (único punto)
@@ -224,7 +225,7 @@ export const CITA_SERVICIO_FEDEFARMA = 'Marc 13/12: en el Excel van dentro de la
  *   CERRADA con factura: manda la factura (H7-VENC-2), con aviso si difiere del Excel.
  */
 export type CicloFacturacion = 'DECENA' | 'QUINCENA' | 'MES';
-export const CITA_CICLO_FACTURACION = 'regla 8';
+export const CITA_CICLO_FACTURACION = 'ciclo de facturación (REGLAS_CRITICAS ae8fbc4)';
 export const CICLOS_FACTURACION: readonly { comercial: string; ciclo: CicloFacturacion; cita: string }[] = [
   { comercial: 'ALLIANCE', ciclo: 'DECENA', cita: CITA_CICLO_FACTURACION },
   { comercial: 'COFARES', ciclo: 'QUINCENA', cita: CITA_CICLO_FACTURACION },
@@ -296,7 +297,8 @@ const normal =(s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCa
  * alias como en el nombre que queda; el que queda es entonces el texto completo del Excel. Si un prefijo coincide con
  * ningún nombre o con más de uno distinto, ese par no se fusiona (falla cerrado) y se cuenta (resolverEquivalencias).
  */
-export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string; misma_cuenta?: boolean }[] = [
+export const CITA_DERMOFARM = 'Pío 16/12: mismo CIF A08283624, dos marcas';
+export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string; misma_cuenta?: boolean; cita?: string }[] = [
   // H7-REAL-7
   { alias: 'JNTL CONSUMER (ORALDI…', queda: 'KENVUE' },
   { alias: 'JHONSON & JHONSON', queda: 'KENVUE' },
@@ -305,7 +307,10 @@ export const CONCEPTOS_EQUIVALENTES: readonly { alias: string; queda: string; mi
   { alias: 'SM NATURAL (SOLARAY)', queda: 'SOLARAY' },
   { alias: 'LAB. VILARDELL (NO USAR)', queda: 'LAB. VILARDELL' },
   { alias: 'BIODERMA (NAOS)', queda: 'BIODERMA' },
-  { alias: 'DERMOFARM (CUMLAUDE)', queda: 'CUMLAUDE' },
+  // H7-LAB-1 (Pío, 16/12/2026): «DERMOFARM (CUMLAUDE)» ya no va a CUMLAUDE: las dos marcas de Dermofarm (mismo CIF) se
+  // unen en DERMOFARM, en cada cuenta donde estén (como KENVUE). Su fila de cf_cashflow_cif_fila es DERMOFARM.
+  { alias: 'DERMOFARM (CUMLAUDE)', queda: 'DERMOFARM', cita: CITA_DERMOFARM },
+  { alias: 'DERMOFARM (SENSILIS)', queda: 'DERMOFARM', cita: CITA_DERMOFARM },
   { alias: 'DERMOPHARMACIE I PERF…', queda: 'DERMOFARMACIA PERFUM…' },
   { alias: 'AREAFAR (ENNA CYCLE)', queda: 'AREAFAR' },
   { alias: 'EXPOFARM CREU, CASH', queda: 'EXPOFARM' },
@@ -812,6 +817,21 @@ export interface VencimientoCashflow {
   /** Fecha de la marca de pago vigente (null = sin marca). */
   fecha_pago: string | null;
   cargo_negativo: boolean;
+  /**
+   * H7-LAB-1 (informativo): de dónde sale el vencimiento si lo indica (DERIVADO:R14, DERIVADO:PLAZO, DECLARADO:PIO).
+   * Ausente o null = no viene (REAL: la lectura aún no lo trae; PENDIENTE de la columna del circuito).
+   */
+  marca_vencimiento?: MarcaVencimiento | null;
+}
+/** H7-LAB-1: marcas de origen del vencimiento (solo se muestran; no cambian ningún cálculo). */
+export const MARCAS_VENCIMIENTO = ['DERIVADO:R14', 'DERIVADO:PLAZO', 'DECLARADO:PIO'] as const;
+export type MarcaVencimiento = (typeof MARCAS_VENCIMIENTO)[number];
+/** H7-LAB-1: origen de los vencimientos del sistema (la extracción la hace el lector IA; Pío la confirma al validar). */
+export const ORIGEN_VENCIMIENTO_VALIDADO = 'Origen: lector IA, confirmada por Pío';
+export const ORIGEN_VENCIMIENTO = 'Origen: lector IA';
+export const ESTADO_VALIDADA_PIO = 'VALIDADA_PIO';
+export function textoOrigenVencimiento(v: Pick<VencimientoCashflow, 'estado_revision'>): string {
+  return v.estado_revision === ESTADO_VALIDADA_PIO ? ORIGEN_VENCIMIENTO_VALIDADO : ORIGEN_VENCIMIENTO;
 }
 export interface DatosCashflow {
   /** La vigente (si hay) y la última por importado_at. */
@@ -836,6 +856,11 @@ export interface CashflowDTO extends DatosCashflow {
   previsiones: PrevisionesCashflow;
   /** H7-AP1: si se pueden crear y anular apuntes (REAL: credencial de cf_cashflow_web) y, si no, por qué. */
   escritura_cashflow: EscrituraCashflow;
+  /**
+   * H7-LAB-1: asignación CIF → fila (migración 51; REAL: leída con cf_lectura; FIXTURES: tabla de prueba). Ausente =
+   * regla vigente sin aviso (pruebas puras); no disponible = regla vigente con aviso gris.
+   */
+  cif_fila?: AsignacionCifFila;
 }
 
 // ---------------------------------------------------------------------------
@@ -1056,7 +1081,7 @@ export interface ResultadoVista {
 }
 export type CodigoAviso =
   | 'CUENTA_CUBIERTA' | 'CONSOLIDADO_NEGATIVO' | 'IMPORTACION_ANTIGUA' | 'IMPORTACION_FALLIDA' | 'SIN_IMPORTACION_VIGENTE'
-  | 'SIN_SALDO_BANCO' | 'IMPORTACION_NO_CUADRA' | 'CONCEPTO_TERMINADO';
+  | 'SIN_SALDO_BANCO' | 'IMPORTACION_NO_CUADRA' | 'CONCEPTO_TERMINADO' | 'CIF_FILA_NO_DISPONIBLE';
 export interface AvisoCashflow {
   tipo: 'naranja' | 'rojo' | 'gris';
   codigo: CodigoAviso;
@@ -1096,6 +1121,10 @@ export interface FueraDeCashflow {
   venc_sin_fecha: number;
   /** Sin pagar con fecha en decenas reales: no entran en la previsión (lo real es el Excel). */
   venc_en_decenas_reales: VencimientoCashflow[];
+  /** H7-LAB-1: con CIF sin fila en la asignación CIF → fila (decenas futuras): no suman. */
+  venc_sin_fila: VencimientoCashflow[];
+  /** H7-LAB-1: abonos de una fila GANA_MAYOR (laboratorios), decenas futuras: no suman ni restan. */
+  venc_abonos_pendientes: VencimientoCashflow[];
 }
 export interface EstadoImportacion {
   vigente: ImportacionCashflow | null;
@@ -1185,6 +1214,17 @@ export interface ResumenFacturas {
   parcial: { decenas_parciales: number; decenas_cerradas: number; gana_estimacion: number; gana_factura: number };
   /** H7-VENC-3 (corrección 2): plazo de pago y ciclo de cada fila de CONCEPTOS_CON_CIF de PIO. */
   plazos: PlazoProveedor[];
+  /**
+   * H7-LAB-1: asignación CIF → fila: si se usa (disponible), filas vigentes (todas las cuentas) y cuántas con cada regla.
+   * No disponible: la regla vigente (lista blanca en código y red de seguridad).
+   */
+  cif_fila: {
+    disponible: boolean; filas: number; manda_factura: number; gana_mayor: number;
+    /** Filas (cuenta de los vencimientos) cuyo concepto no coincide (normal(), tras CONCEPTOS_EQUIVALENTES) con ninguna fila del Excel. */
+    concepto_sin_coincidencia: number;
+    /** Filas cuyo concepto coincide con más de una línea (no se aplican; red de seguridad). */
+    concepto_ambiguo: number;
+  };
 }
 export interface ResumenPrevision {
   /** Conceptos (categoría y concepto) esporádicos con algún movimiento real en 12 meses (sin «RS Modelo …»). */
@@ -1328,7 +1368,7 @@ function ordenarLineas(ls: Linea[]): Linea[] {
 
 /** Calcula las vistas, los avisos y lo que queda fuera. `decenas`: horizonte (por defecto, el de los datos y las vistas). */
 export function calcularCashflow(
-  dto: Pick<CashflowDTO, 'hoy' | 'importaciones' | 'cuentas' | 'importes' | 'saldos' | 'vencimientos'> & Partial<Pick<CashflowDTO, 'otras_cuentas'>>
+  dto: Pick<CashflowDTO, 'hoy' | 'importaciones' | 'cuentas' | 'importes' | 'saldos' | 'vencimientos'> & Partial<Pick<CashflowDTO, 'otras_cuentas' | 'cif_fila'>>
     & {
       config?: ConfigCashflow; apuntes_manuales?: readonly ApunteManualCashflow[];
       /** H7-REAL-12: conceptos nuevos de la web (migración 40) para CONCEPTOS_SIEMPRE_VISIBLES (los anulados no cuentan). */
@@ -1354,6 +1394,23 @@ export function calcularCashflow(
     regla: { manda_factura: 0, gana_mayor: 0 },
     parcial: { decenas_parciales: 0, decenas_cerradas: 0, gana_estimacion: 0, gana_factura: 0 },
     plazos: [],
+    cif_fila: { disponible: false, filas: 0, manda_factura: 0, gana_mayor: 0, concepto_sin_coincidencia: 0, concepto_ambiguo: 0 },
+  };
+  // H7-LAB-1: asignación CIF → fila. Se usa si está disponible y tiene filas vigentes de la cuenta de los vencimientos;
+  // si no, la regla vigente (CONCEPTOS_CON_CIF y red de seguridad). Ausente (pruebas puras): sin aviso.
+  const filasCif: FilaCifCashflow[] = dto.cif_fila?.disponible === true ? dto.cif_fila.filas.filter((f) => f.vigente) : [];
+  const modoTabla = filasCif.some((f) => f.cuenta === CUENTA_VENCIMIENTOS);
+  if (modoTabla) {
+    facturas.cif_fila = { disponible: true, filas: filasCif.length, manda_factura: filasCif.filter((f) => f.regla === 'MANDA_FACTURA').length,
+      gana_mayor: filasCif.filter((f) => f.regla === 'GANA_MAYOR').length, concepto_sin_coincidencia: 0, concepto_ambiguo: 0 };
+  }
+  /** Nombre comercial de un CIF de la tabla: el más frecuente en sus vencimientos (para la red de seguridad y los plazos). */
+  const comercialDeCif = (cif: string): string | null => {
+    const n = new Map<string, number>();
+    for (const v of dto.vencimientos) {
+      if (v.proveedor_comercial && v.proveedor_cif && cifComparable(v.proveedor_cif) === cif) n.set(v.proveedor_comercial, (n.get(v.proveedor_comercial) ?? 0) + 1);
+    }
+    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
   };
   const tablaReclas = dto.tablas?.reclasificaciones ?? RECLASIFICACION_CONCEPTOS;
   const tablaBajas = dto.tablas?.bajas ?? CONCEPTOS_DE_BAJA;
@@ -1370,6 +1427,7 @@ export function calcularCashflow(
     filas_otras_cuentas: otras.reduce((a, o) => a + o.importes + o.saldos, 0), filas_otra_importacion: 0,
     categorias_no_reconocidas: [], filas_no_reconocidas: 0, filas_decena_no_valida: 0,
     venc_sin_concepto: [], venc_no_suman: [], venc_solo_abono: [], venc_ambiguos: [], venc_sin_fecha: 0, venc_en_decenas_reales: [],
+    venc_sin_fila: [], venc_abonos_pendientes: [],
   };
   const imp = estadoImportacion(dto.importaciones, hoy, config);
   // Solo la importación vigente (sin vigente, ninguna fila): nunca se mezclan importaciones.
@@ -1440,6 +1498,10 @@ export function calcularCashflow(
   const avisos: AvisoCashflow[] = [];
   const base = { decena: null, hasta: null, cuenta: null, cubre: null, importe: null, devolucion: null, decenas: [], incompleto: false };
   avisos.push(...imp.avisos);
+  // H7-LAB-1: asignación CIF → fila no disponible (o sin filas de la cuenta de los vencimientos): regla vigente, aviso gris.
+  if (dto.cif_fila !== undefined && !modoTabla) {
+    avisos.push({ ...base, tipo: 'gris', codigo: 'CIF_FILA_NO_DISPONIBLE', texto: textoCifFilaNoDisponible(dto.cif_fila.disponible ? 'SIN_FILAS' : dto.cif_fila.motivo) });
+  }
 
   const vistas = {} as Record<VistaCuenta, ResultadoVista>;
   const categoriasMedia = new Set<string>();
@@ -1538,26 +1600,66 @@ export function calcularCashflow(
     const vencDe = new Map<string, Map<string, { dv: DesgloseVencimientos; importe: Importe }>>();
     const abonoDe = new Map<string, Map<string, DesgloseVencimientos>>();
     const excelLineas = [...lineas.values()].filter((l) => !l.media);
-    const cifResueltos = cuenta !== CUENTA_VENCIMIENTOS ? [] : tablaCif.filter((e) => e.cuenta === cuenta).map((e) => {
-      const ls = excelLineas.filter((l) => normal(l.categoria) === normal(e.categoria) && normal(l.concepto) === normal(e.concepto));
-      if (ls.length === 1) facturas.conceptos_cif.aplicados += 1;
-      else if (ls.length === 0) facturas.conceptos_cif.sin_coincidencia += 1;
+    // H7-LAB-1: el concepto de la fila, por CONCEPTOS_EQUIVALENTES de su cuenta (p. ej., PEROXIDOS → PEROXFARMA), como los apuntes.
+    const equivalente = (concepto: string) => {
+      for (const [alias, queda] of mapaDe(cuenta)) if (normal(alias) === normal(concepto)) return queda;
+      return concepto;
+    };
+    const lineasDe = (categoria: string, concepto: string) => {
+      const c = equivalente(concepto);
+      return excelLineas.filter((l) => normal(l.categoria) === normal(categoria) && normal(l.concepto) === normal(c));
+    };
+    const contarFila = (n: number) => {
+      if (n === 1) facturas.conceptos_cif.aplicados += 1;
+      else if (n === 0) facturas.conceptos_cif.sin_coincidencia += 1;
       else facturas.conceptos_cif.ambiguos += 1;
-      return { e, ls };
+    };
+    // H7-LAB-1: filas de la asignación CIF → fila (modo tabla) con su regla y su ciclo; su nombre comercial es el de sus
+    // facturas (para el enlace sin CIF, la red de seguridad y los plazos). La lista blanca en código (CONCEPTOS_CON_CIF)
+    // sigue solo para los proveedores que la tabla no cubre, y solo para vencimientos sin CIF (por nombre comercial).
+    // Sin tabla: la regla vigente (todas las filas de CONCEPTOS_CON_CIF, MANDA_FACTURA, ciclo de CICLOS_FACTURACION).
+    type FilaResuelta = {
+      e: Omit<ConceptoConCif, 'cif'> & { cif: string | null; regla: ReglaCifFila; ciclo: CicloFacturacion | null; tabla: boolean };
+      ls: Linea[];
+    };
+    const tablaRes: FilaResuelta[] = !modoTabla || cuenta !== CUENTA_VENCIMIENTOS ? [] : filasCif.filter((f) => f.cuenta === cuenta).map((f) => {
+      const ls = lineasDe(f.categoria, f.concepto);
+      contarFila(ls.length);
+      if (ls.length === 0) facturas.cif_fila.concepto_sin_coincidencia += 1;
+      else if (ls.length > 1) facturas.cif_fila.concepto_ambiguo += 1;
+      return { e: { cuenta, categoria: f.categoria, concepto: f.concepto, comercial: comercialDeCif(f.cif) ?? f.concepto, cif: f.cif, cita: f.cita,
+        regla: f.regla, ciclo: cicloMotor(f.ciclo), tabla: true }, ls };
     });
-    // Lista blanca de «manda la factura» (CITA_MANDA_FACTURA): las líneas de CONCEPTOS_CON_CIF resueltas a una sola.
-    const listaBlanca = new Set(cifResueltos.filter((x) => x.ls.length === 1).map((x) => x.ls[0].clave));
+    const cubiertos = new Set(tablaRes.map((x) => normal(x.e.comercial)));
+    const codigoRes: FilaResuelta[] = cuenta !== CUENTA_VENCIMIENTOS ? [] : tablaCif.filter((e) => e.cuenta === cuenta && !cubiertos.has(normal(e.comercial))).map((e) => {
+      const ls = lineasDe(e.categoria, e.concepto);
+      contarFila(ls.length);
+      return { e: { ...e, regla: 'MANDA_FACTURA' as const, ciclo: CICLOS_FACTURACION.find((c) => normal(c.comercial) === normal(e.comercial))?.ciclo ?? null, tabla: false }, ls };
+    });
+    const cifResueltos: FilaResuelta[] = [...tablaRes, ...codigoRes];
+    // Lista blanca de «manda la factura» (CITA_MANDA_FACTURA): las líneas MANDA_FACTURA resueltas a una sola.
+    const listaBlanca = new Set(cifResueltos.filter((x) => x.ls.length === 1 && x.e.regla === 'MANDA_FACTURA').map((x) => x.ls[0].clave));
+    // H7-LAB-1: líneas GANA_MAYOR de la tabla (sin apunte ni Excel en la decena, la estimación es la media).
+    const ganaMayorTabla = new Set(tablaRes.filter((x) => x.ls.length === 1 && x.e.regla === 'GANA_MAYOR' && !listaBlanca.has(x.ls[0].clave)).map((x) => x.ls[0].clave));
     const manda = (l: Linea) => reglaVenc === 'FACTURA_MANDA' && listaBlanca.has(l.clave);
-    /** Fila de CONCEPTOS_CON_CIF de un vencimiento: por CIF y, si no, por nombre comercial exacto. */
-    const filaDe = (v: VencimientoCashflow) => {
+    /**
+     * Fila de un vencimiento. Modo tabla y con CIF: la fila de su CIF (si no hay: sin fila, no suma). Si no (sin tabla, o
+     * sin CIF): por CIF y, si no, por nombre comercial exacto (regla vigente).
+     */
+    const filaDe = (v: VencimientoCashflow): { tabla: FilaResuelta | undefined; via: 'CIF' | 'NOMBRE'; sinFila: boolean } => {
       const cif = v.proveedor_cif ? cifComparable(v.proveedor_cif) : '';
+      if (modoTabla && cif !== '') {
+        const t = tablaRes.find((x) => x.e.cif === cif);
+        return { tabla: t, via: 'CIF', sinFila: t === undefined };
+      }
       const porCif = cif === '' ? undefined : cifResueltos.find((x) => x.e.cif !== null && cifComparable(x.e.cif) === cif);
       const comercial = v.proveedor_comercial;
       const porNombre = porCif !== undefined || comercial === null ? undefined : cifResueltos.find((x) => normal(x.e.comercial) === normal(comercial));
-      return { tabla: porCif ?? porNombre, via: (porCif !== undefined ? 'CIF' : 'NOMBRE') as 'CIF' | 'NOMBRE' };
+      return { tabla: porCif ?? porNombre, via: porCif !== undefined ? 'CIF' : 'NOMBRE', sinFila: false };
     };
-    const enlazar = (v: VencimientoCashflow): { linea: Linea | null; n: number; via: 'CIF' | 'NOMBRE'; vuelta: boolean } => {
-      const { tabla, via } = filaDe(v);
+    const enlazar = (v: VencimientoCashflow): { linea: Linea | null; n: number; via: 'CIF' | 'NOMBRE'; vuelta: boolean; sinFila: boolean; fila: FilaResuelta | undefined } => {
+      const { tabla, via, sinFila } = filaDe(v);
+      if (sinFila) return { linea: null, n: 0, via, vuelta: false, sinFila: true, fila: undefined };
       const comercial = v.proveedor_comercial;
       if (tabla !== undefined && tabla.ls.length !== 1) {
         // Red de seguridad: fila de la tabla sin coincidencia (0 o varias líneas) → el enlace de d7b4611, con «gana el
@@ -1567,18 +1669,20 @@ export function calcularCashflow(
         const cands = [...lineas.values()].filter((l) => !l.media && corr !== undefined && comercialDeConcepto(l.concepto) === corr.comercial);
         const l = cands.find((x) => x.categoria === CATEGORIA_PROVEEDORES) ?? cands[0]
           ?? (corr === undefined ? null : linea(CATEGORIA_PROVEEDORES, corr.conceptos[0], 'SALIDA', 'FARMACIA'));
-        return { linea: l, n: l === null ? 0 : 1, via, vuelta: l !== null };
+        return { linea: l, n: l === null ? 0 : 1, via, vuelta: l !== null, sinFila: false, fila: tabla };
       }
       const ls = tabla !== undefined ? tabla.ls
         : comercial === null ? [] : excelLineas.filter((l) => comercialDeConcepto(l.concepto) === comercial);
-      return { linea: ls.length === 1 ? ls[0] : null, n: ls.length, via, vuelta: false };
+      return { linea: ls.length === 1 ? ls[0] : null, n: ls.length, via, vuelta: false, sinFila: false, fila: tabla };
     };
     // H7-VENC-3 (corrección 2): plazo de pago (sus facturas leídas, pasadas y futuras, enlazadas a la fila como arriba) y
-    // ciclo de cada fila de la tabla; por línea de la lista blanca, para decidir si una decena está cerrada.
+    // ciclo de cada fila MANDA_FACTURA; por línea de la lista blanca, para decidir si una decena está cerrada. H7-LAB-1:
+    // en modo tabla, el ciclo es el de su fila (ciclo de facturación, REGLAS_CRITICAS ae8fbc4).
     const cierreDe = new Map<string, { plazo: number | null; ciclo: CicloFacturacion | null }>();
     for (const x of cifResueltos) {
+      if (x.e.regla !== 'MANDA_FACTURA') continue;
       const p = plazoDeVencimientos(dto.vencimientos.filter((v) => filaDe(v).tabla === x));
-      const ciclo = CICLOS_FACTURACION.find((c) => normal(c.comercial) === normal(x.e.comercial))?.ciclo ?? null;
+      const ciclo = x.e.ciclo;
       facturas.plazos.push({ comercial: x.e.comercial, ciclo, plazo: p.plazo, facturas_base: p.facturas_base });
       if (x.ls.length === 1) cierreDe.set(x.ls[0].clave, { plazo: p.plazo, ciclo });
     }
@@ -1593,6 +1697,10 @@ export function calcularCashflow(
           continue;
         }
         const e = enlazar(v);
+        // H7-LAB-1: con CIF sin fila en la asignación: no suma (bloque gris «Facturas sin fila del cashflow»).
+        if (e.sinFila) { fuera.venc_sin_fila.push(v); continue; }
+        // H7-LAB-1: abonos de una fila GANA_MAYOR de la tabla (laboratorios): no suman ni restan; bloque gris aparte.
+        if (e.fila?.e.tabla === true && e.fila.e.regla === 'GANA_MAYOR' && v.sentido === 'ABONO') { fuera.venc_abonos_pendientes.push(v); continue; }
         if (e.linea === null) {
           if (e.n > 1) { fuera.venc_ambiguos.push(v); facturas.enlace.ambiguos += 1; }
           else { fuera.venc_sin_concepto.push(v); facturas.enlace.sin_concepto += 1; }
@@ -1741,18 +1849,28 @@ export function calcularCashflow(
             const diferencia = previa !== undefined && previa.excel_filas > 0 && (v.importe === null || excel === null || !mismoImporte(v.importe, excel));
             const base = previa !== undefined && previa.importe !== null ? { fuente: previa.fuente as 'MANUAL' | 'EXCEL', importe: previa.importe } : null;
             const ganaBase = v.importe !== null && base !== null && absC(base.importe) > absC(v.importe);
+            // H7-LAB-1: fila GANA_MAYOR de la tabla sin apunte ni Excel en la decena: la suma de sus vencimientos (varios
+            // CIF) frente a la media de la fila; cuenta la mayor en valor absoluto.
+            const baseMedia: number | null = previa === undefined && ganaMayorTabla.has(l.clave) && med !== null && med.media !== null ? med.media : null;
+            const ganaMedia = v.importe !== null && baseMedia !== null && absC(baseMedia) > absC(v.importe);
             if (reglaVenc === 'FACTURA_MANDA') {
               facturas.regla.gana_mayor += 1;
               // Importe provisional (factura en revisión de Pío) también aquí, si cuentan los vencimientos.
-              if (!ganaBase && v.dv.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL)) facturas.decenas.provisional += 1;
+              if (!ganaBase && !ganaMedia && v.dv.incluidos.some((x) => x.estado_revision === ESTADO_REVISION_PROVISIONAL)) facturas.decenas.provisional += 1;
             }
+            if (ganaMedia) categoriasMedia.add(l.categoria);
             c = ganaBase && previa !== undefined
               ? { ...previa, vencimientos: v.dv, diferencia, desconocidos: 0, comparada: { fuente: 'VENCIMIENTOS', importe: v.importe as number } }
-              : {
-                ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'VENCIMIENTOS', importe: v.importe, en_saldo: true,
-                excel, excel_filas: previa?.excel_filas ?? 0, vencimientos: v.dv, diferencia, desconocidos: v.dv.sin_importe, apuntes: previa?.apuntes ?? [],
-                comparada: base === null ? null : { fuente: base.fuente, importe: base.importe },
-              };
+              : ganaMedia
+                ? {
+                  ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'MEDIA', importe: baseMedia, en_saldo: true, excel: null, excel_filas: 0,
+                  vencimientos: v.dv, diferencia: false, desconocidos: 0, suma_media: baseMedia, comparada: { fuente: 'VENCIMIENTOS', importe: v.importe as number },
+                }
+                : {
+                  ...NEUTRO, partes: [], cuenta, decena: d, real: false, fuente: 'VENCIMIENTOS', importe: v.importe, en_saldo: true,
+                  excel, excel_filas: previa?.excel_filas ?? 0, vencimientos: v.dv, diferencia, desconocidos: v.dv.sin_importe, apuntes: previa?.apuntes ?? [],
+                  comparada: base !== null ? { fuente: base.fuente, importe: base.importe } : baseMedia !== null ? { fuente: 'MEDIA', importe: baseMedia } : null,
+                };
             if (v.importe === null) antes = null;
             else if (antes === undefined) antes = v.importe;
             else if (antes !== null) antes = absC(v.importe) >= absC(antes) ? v.importe : antes;
@@ -1923,7 +2041,7 @@ export function calcularCashflow(
       const desdeP = moverDecena(ultimaReal, -3 * VENTANA_FRECUENCIA_MESES);
       const reales = decenas.filter((d) => esReal(d) && d > desdeP);
       for (const { e, ls } of cifResueltos) {
-        if (ls.length !== 1) continue;
+        if (ls.length !== 1 || e.regla !== 'MANDA_FACTURA') continue;
         const l = ls[0];
         const fac = new Map<string, { c: number; fechas: string[] }>();
         for (const v of dto.vencimientos) {

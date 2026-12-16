@@ -59,6 +59,8 @@ import {
   CATEGORIAS_SIN_MEDIA, CITA_FEDERACIO, CITA_MANDA_FACTURA, CONCEPTOS_CON_CIF, ESTADO_NO_REQUIERE_CONCILIACION, CONCEPTOS_DE_BAJA, CONFIG_CASHFLOW, UMBRAL_PARALELO_DECENAS, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
 } from '../../app/server/cashflow/cashflow.ts';
 import { RUTA_SEMILLA_APUNTES, vencimientoCashflow } from '../../app/server/cashflow/rutas.ts';
+import { CIF_FILA_FIXTURES, asignacionDesdeFilas } from '../../app/server/cashflow/cif_fila.ts';
+import { CITA_DERMOFARM } from '../../app/server/cashflow/cashflow.ts';
 import { ALLIANCE_PARCIAL, FEDERACIO_MANDA, FEDERACIO_SERVICIO, FILAS_EQUIVALENTES, PLAZOS_FIXTURE, FUERA_HORIZONTE, PAGO_HACE_8_MESES, PRESTAMO_ALLIANCE, RUTA_CASHFLOW, generarCashflow, serializarCashflow } from './gen_cashflow.mjs';
 import {
   apuntesMotor, calcularOcurrencias, candidatosSustitucion, inicioEsOcurrencia, limiteFuturo, plantillaCuenta, ventanaOcurrencias,
@@ -2129,6 +2131,47 @@ comprobar('H7-AP1: «vencimiento mayor que el apunte» y «sugerencia de sustitu
   const conApunte = candidatosSustitucion({ datos: cashflowSemilla, previsiones: { ...previsionesSemilla, apuntes: [...previsionesSemilla.apuntes,
     { ...previsionesSemilla.apuntes[0], id: 'e7a00000-0000-4000-8000-000000000999', categoria: 'RS Pago mayorista', concepto: 'ALLIANCE', importe: 460, fecha: '2026-11-15' }] } }, cashflowDatos.vencimientos);
   return si(c.length === 0 && conApunte.length === 1 && conApunte[0].vencimiento.factura_id === F(2) && conApunte[0].vencimiento.vencimiento_orden === 1, JSON.stringify({ c: c.length, conApunte: conApunte.length }));
+});
+
+// --- Casos H7-LAB-1 (decisión 5 de Pío, 14/12/2026, y añadido del 16/12): fila del cashflow por CIF ----------------
+const CIF_FILA_TABLA = { disponible: true, filas: [...CIF_FILA_FIXTURES] };
+comprobar('H7-LAB-1: tabla de prueba válida (ALLIANCE MANDA_FACTURA decena; HEFAME GANA_MAYOR decena) y en uso con los fixtures; ALLIANCE igual que sin tabla; los vencimientos con CIF sin fila (COFARES A00000001, Interhogar) antes tampoco sumaban', () => {
+  const val = asignacionDesdeFilas(CIF_FILA_FIXTURES.map((f) => ({ ...f })));
+  const sin = calcularCashflow(cashflowDatos);
+  const r = calcularCashflow({ ...cashflowDatos, cif_fila: CIF_FILA_TABLA });
+  const A = (x) => x.vistas.PIO.lineas.find((l) => l.categoria === 'RS Pago mayorista' && l.concepto === 'ALLIANCE')?.celdas;
+  const antesFuera = new Set([...sin.fuera.venc_sin_concepto, ...sin.fuera.venc_ambiguos].map((v) => v.vencimiento_id));
+  const ok = val.disponible === true && r.facturas.cif_fila.disponible && r.facturas.cif_fila.filas === 2 && r.facturas.cif_fila.concepto_sin_coincidencia === 0
+    && !r.avisos.some((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE') && isDeepStrictEqual(A(r), A(sin))
+    && r.fuera.venc_sin_fila.length > 0 && r.fuera.venc_sin_fila.every((v) => antesFuera.has(v.vencimiento_id));
+  return si(ok, JSON.stringify({ val: val.disponible, cif: r.facturas.cif_fila, sin_fila: r.fuera.venc_sin_fila.map((v) => [v.proveedor_cif, v.vencimiento_id]) }));
+});
+comprobar('H7-LAB-1: tabla no disponible (ausente, error, filas no válidas o sin filas) → la regla vigente: mismas cifras que sin tabla y un aviso gris «asignación CIF → fila no disponible»', () => {
+  const sin = calcularCashflow(cashflowDatos);
+  const malos = ['TABLA_AUSENTE', 'ERROR_LECTURA', 'FILAS_NO_VALIDAS', 'SIN_FILAS'].filter((motivo) => {
+    const r = calcularCashflow({ ...cashflowDatos, cif_fila: { disponible: false, motivo } });
+    const grises = r.avisos.filter((a) => a.codigo === 'CIF_FILA_NO_DISPONIBLE');
+    return !(isDeepStrictEqual(r.vistas, sin.vistas) && grises.length === 1 && grises[0].tipo === 'gris' && grises[0].texto.includes('asignación CIF → fila no disponible')
+      && r.fuera.venc_sin_fila.length === 0);
+  });
+  return si(malos.length === 0, malos.join(', '));
+});
+comprobar('H7-LAB-1: DERMOFARM (Pío 16/12: mismo CIF A08283624, dos marcas): «DERMOFARM (CUMLAUDE)» y «DERMOFARM (SENSILIS)» en una sola fila; su vencimiento (GANA_MAYOR) frente a la media de la fila unida', () => {
+  const ultima = calcularCashflow(cashflowDatos).vistas.PIO.ultima_real;
+  const reales = calcularCashflow(cashflowDatos).decenas.filter((d) => d <= ultima);
+  const futura = calcularCashflow(cashflowDatos).decenas.find((d) => d > ultima && d.endsWith('-11'));
+  const filas = reales.filter((d) => d.endsWith('-11')).flatMap((d, i) => [['DERMOFARM (CUMLAUDE)', 300], ['DERMOFARM (SENSILIS)', 200]].map(([c, imp]) => ({
+    id: `lab1-${i}-${c}`, importacion_id: cashflowDatos.importes[0].importacion_id, cuenta: 'PIO', farmacia: 'PIO', decena_inicio: d, decena_fin: finDecena(d), categoria: 'RS Proveedores', concepto: c, importe: imp })));
+  const v = { ...cashflowDatos.vencimientos[0], vencimiento_id: 'lab1-v', factura_id: 'lab1-f', proveedor_cif: 'A08283624', proveedor_comercial: null, proveedor_nombre: 'Dermofarm',
+    fecha_vencimiento: `${futura.slice(0, 8)}15`, importe: 700, sentido: 'CARGO', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false };
+  const tabla = { disponible: true, filas: [...CIF_FILA_FIXTURES, { cif: 'A08283624', cuenta: 'PIO', categoria: 'RS Proveedores', concepto: 'DERMOFARM', regla: 'GANA_MAYOR', ciclo: 'mes', cita: CITA_DERMOFARM, vigente: true }] };
+  const r = calcularCashflow({ ...cashflowDatos, importes: [...cashflowDatos.importes, ...filas], vencimientos: [...cashflowDatos.vencimientos, v], cif_fila: tabla });
+  const l = r.vistas.PIO.lineas.find((x) => x.concepto === 'DERMOFARM');
+  const c = l?.celdas[futura];
+  const ok = l !== undefined && !r.vistas.PIO.lineas.some((x) => x.concepto.startsWith('DERMOFARM ('))
+    && c?.fuente === 'VENCIMIENTOS' && c.importe === -700 && c.comparada?.fuente === 'MEDIA' && c.comparada.importe === -500
+    && r.facturas.cif_fila.concepto_sin_coincidencia === 0 && CITA_DERMOFARM === 'Pío 16/12: mismo CIF A08283624, dos marcas';
+  return si(ok, JSON.stringify({ incluye: l?.incluye, c: c && [c.fuente, c.importe, c.comparada], cif: r.facturas.cif_fila }));
 });
 
 // --- Informe ----------------------------------------------------------------------

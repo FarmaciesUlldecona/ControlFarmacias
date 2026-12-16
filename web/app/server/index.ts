@@ -33,6 +33,7 @@ import { esEscrituraCashflow, registrarCashflow } from './cashflow/rutas.ts';
 import type { DatosCashflow } from './cashflow/cashflow.ts';
 import type { PrevisionesCashflow } from './cashflow/apuntes.ts';
 import type { AlmacenCashflowAsync } from './cashflow/almacen.ts';
+import type { AsignacionCifFila } from './cashflow/cif_fila.ts';
 
 const HOST = '127.0.0.1';
 export const PUERTO_FIJO = 4747;
@@ -63,7 +64,7 @@ export function leerPuerto(modo: Modo): number {
 }
 
 async function crearContrato(modo: Modo): Promise<{
-  contrato: Contrato; cerrar: () => Promise<void>; leerPagos?: LectorPagos; leerCashflow?: () => Promise<DatosCashflow & { previsiones: PrevisionesCashflow }>;
+  contrato: Contrato; cerrar: () => Promise<void>; leerPagos?: LectorPagos; leerCashflow?: () => Promise<DatosCashflow & { previsiones: PrevisionesCashflow; cif_fila: AsignacionCifFila }>;
 }> {
   if (modo === 'FIXTURES') return { contrato: crearAdaptadorFixtures(), cerrar: async () => {} };
   const { crearAdaptadorReal } = await import('./adaptador_real.ts');

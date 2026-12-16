@@ -25,6 +25,7 @@ import {
   type ApunteCashflow, type ConceptoCashflow, type Frecuencia, type OcurrenciaCashflow, type PrevisionesCashflow, type RecurrenteCashflow,
 } from './apuntes.ts';
 import { SQL_LECTURA_APUNTES } from './sql_apuntes.ts';
+import type { AsignacionCifFila } from './cif_fila.ts';
 
 export const OBJETOS_CASHFLOW = ['cf_cashflow_importaciones', 'cf_cashflow_cuentas', 'cf_cashflow_importes', 'cf_cashflow_saldos'] as const;
 
@@ -292,7 +293,7 @@ const PARECE_EFECTIVO = /EFECTIU|EFECTIVO|METAL·?LIC|METALICO/;
  * `efectivo_<cuenta>_reales|_futuros` (categoría «RE Cobro efectivo») y `efectivo_<cuenta>_en_otra_categoria` (filas
  * cuyo concepto o categoría parecen efectivo, p. ej. «COBRO EFECTIU», pero con otra categoría).
  */
-export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos: readonly VencimientoCashflow[] = []): Record<string, ValorDiagnostico> {
+export function diagnosticoCashflow(d: DatosCashflow & { cif_fila?: AsignacionCifFila }, hoy: string, vencimientos: readonly VencimientoCashflow[] = []): Record<string, ValorDiagnostico> {
   const r = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos] });
   const vigente = r.importacion.vigente;
   const out: Record<string, ValorDiagnostico> = { vigente: vigente !== null };
@@ -382,6 +383,7 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
   Object.assign(out, diagnosticoPrevision(r, vencimientos));
   Object.assign(out, diagnosticoReglasPrevision(r));
   Object.assign(out, diagnosticoVencimientosCashflow(r, vencimientos));
+  Object.assign(out, diagnosticoCifFila(d, r));
   // H7-REAL-8: media de 3 meses (la anterior) frente a la de 12 (decisión de Pío, 25/11/2026): indicador consolidado y
   // variación prevista por cuenta, mismo formato (entero sin signo + _negativa).
   const r3 = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos], config: { ...CONFIG_CASHFLOW, meses_media: 3 } });
@@ -396,6 +398,49 @@ export function diagnosticoCashflow(d: DatosCashflow, hoy: string, vencimientos:
       eurMes(out, `prev_${c.toLowerCase()}_variacion_prevista_${m}`, t === null ? null : Math.round(t.por_mes * 100));
     }
   }
+  return out;
+}
+
+/**
+ * H7-LAB-1: categorías del Excel de PIO cuyos conceptos se listan para que Pío elija la fila de cada CIF (clave de
+ * diagnóstico de la categoría → nombre de la lista). «RS Proveedores» es la categoría de proveedores del código
+ * (CATEGORIA_PROVEEDORES); si el Excel la llama «RS Pago proveedores», también entra.
+ */
+export const CATEGORIAS_CONCEPTOS_PIO: Readonly<Record<string, string>> = {
+  rs_pago_proveedores: 'conceptos_pio_pago_proveedores',
+  rs_proveedores: 'conceptos_pio_pago_proveedores',
+  rs_pago_mayorista: 'conceptos_pio_pago_mayorista',
+  rs_gastos_recurrentes: 'conceptos_pio_gastos_recurrentes',
+};
+/** Nombre normalizado para el diagnóstico (claveCategoria; empieza por letra o «_», como exige la barrera). */
+const nombreDiagnostico = (s: string) => { const k = claveCategoria(s); return (/^[a-z_]/.test(k) ? k : `_${k}`).slice(0, 63); };
+/**
+ * H7-LAB-1: diagnóstico de la asignación CIF → fila (solo recuentos, sí/no y nombres normalizados; nunca importes ni CIF):
+ *   cif_fila_disponible (se usa la tabla) | cif_fila_filas (vigentes) | cif_fila_manda_factura | cif_fila_gana_mayor;
+ *   venc_sin_fila (vencimientos futuros con CIF sin fila: no suman) | venc_abonos_pendientes_aplicar (abonos de filas
+ *   GANA_MAYOR: no suman ni restan);
+ *   conceptos_pio_pago_proveedores | _pago_mayorista | _gastos_recurrentes: conceptos de esas categorías del Excel de PIO
+ *   (importación vigente), normalizados, sin importes, para que Pío elija la fila de cada CIF.
+ */
+export function diagnosticoCifFila(d: Pick<DatosCashflow, 'importes'>, r: ResultadoCashflow): Record<string, ValorDiagnostico> {
+  const out: Record<string, ValorDiagnostico> = {
+    cif_fila_disponible: r.facturas.cif_fila.disponible,
+    cif_fila_filas: r.facturas.cif_fila.filas,
+    cif_fila_manda_factura: r.facturas.cif_fila.manda_factura,
+    cif_fila_gana_mayor: r.facturas.cif_fila.gana_mayor,
+    // H7-LAB-1 (Pío, 16/12): filas de PIO cuyo concepto no coincide con ninguna fila del Excel de PIO (debe ser 0 tras la carga).
+    cif_fila_concepto_sin_coincidencia: r.facturas.cif_fila.concepto_sin_coincidencia,
+    cif_fila_concepto_ambiguo: r.facturas.cif_fila.concepto_ambiguo,
+    venc_sin_fila: r.fuera.venc_sin_fila.length,
+    venc_abonos_pendientes_aplicar: r.fuera.venc_abonos_pendientes.length,
+  };
+  const listas = new Map<string, Set<string>>([...new Set(Object.values(CATEGORIAS_CONCEPTOS_PIO))].map((k) => [k, new Set<string>()]));
+  for (const f of d.importes) {
+    const lista = CATEGORIAS_CONCEPTOS_PIO[claveCategoria(f.categoria)];
+    if (f.cuenta !== CUENTA_VENCIMIENTOS || lista === undefined || f.concepto === null) continue;
+    listas.get(lista)?.add(nombreDiagnostico(f.concepto));
+  }
+  for (const [k, s] of listas) out[k] = [...s].sort();
   return out;
 }
 

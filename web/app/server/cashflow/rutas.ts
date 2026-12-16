@@ -34,6 +34,7 @@ import {
 } from './apuntes.ts';
 import { almacenSinEscritura, crearAlmacenCashflowFixtures, type AlmacenCashflowAsync, type SemillaApuntes } from './almacen.ts';
 import { errorCashflow, traducirErrorCashflow, type CodigoErrorCashflow } from './errores_bd.ts';
+import { CIF_FILA_FIXTURES, type AsignacionCifFila } from './cif_fila.ts';
 
 export const RUTA_SEMILLA_CASHFLOW = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'cashflow', 'cashflow.json');
 export const RUTA_SEMILLA_APUNTES = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'cashflow', 'apuntes.json');
@@ -97,7 +98,9 @@ export interface OpcionesCashflow {
   /** FIXTURES: por defecto, la semilla. */
   semilla?: SemillaCashflow;
   /** REAL: lectura de las tablas cf_cashflow_* (obligatoria en REAL), con las previsiones de la migración 40. */
-  leerReal?: () => Promise<DatosCashflow & { previsiones?: PrevisionesCashflow }>;
+  leerReal?: () => Promise<DatosCashflow & { previsiones?: PrevisionesCashflow; cif_fila?: AsignacionCifFila }>;
+  /** H7-LAB-1: FIXTURES: asignación CIF → fila (por defecto, la tabla de prueba CIF_FILA_FIXTURES). */
+  cifFila?: AsignacionCifFila;
   /** REAL: fecha de referencia (por defecto, hoy en Europe/Madrid). */
   hoy?: () => string;
   /** H7-AP1: sesión (sin ella, las rutas /api/cashflow/… responden 401). */
@@ -120,15 +123,16 @@ export function registrarCashflow(app: FastifyInstance, opciones: OpcionesCashfl
     ?? (semilla !== null ? crearAlmacenCashflowFixtures(opciones.semillaApuntes ?? leerSemillaApuntes(), () => semilla) : almacenSinEscritura());
 
   /** Lo importado y las previsiones (FIXTURES: semilla + memoria; REAL: una sola foto con cf_lectura). */
-  const leer = async (): Promise<DatosCashflow & { hoy: string; previsiones: PrevisionesCashflow }> => {
+  const leer = async (): Promise<DatosCashflow & { hoy: string; previsiones: PrevisionesCashflow; cif_fila?: AsignacionCifFila }> => {
     if (semilla !== null) {
       if (!almacen.previsiones) throw new Error('CASHFLOW_FIXTURES_SIN_PREVISIONES');
-      return { ...semilla, previsiones: await almacen.previsiones(semilla.hoy) };
+      return { ...semilla, previsiones: await almacen.previsiones(semilla.hoy), cif_fila: opciones.cifFila ?? { disponible: true, filas: [...CIF_FILA_FIXTURES] } };
     }
     const d = await (opciones.leerReal as NonNullable<OpcionesCashflow['leerReal']>)();
     // Falla cerrado: REAL siempre lee las previsiones en la misma foto que lo importado.
     if (!d.previsiones) throw new Error('CASHFLOW_REAL_SIN_PREVISIONES');
-    return { ...d, previsiones: d.previsiones, hoy: hoy() };
+    // H7-LAB-1: sin asignación leída, «no disponible» (aviso gris y regla vigente), nunca silencio.
+    return { ...d, previsiones: d.previsiones, hoy: hoy(), cif_fila: d.cif_fila ?? { disponible: false, motivo: 'ERROR_LECTURA' } };
   };
   const contexto = async (): Promise<ContextoCashflow & { hoy: string }> => {
     const d = await leer();
@@ -148,6 +152,8 @@ export function registrarCashflow(app: FastifyInstance, opciones: OpcionesCashfl
       pago: PAGO_SIN_DATOS,
       previsiones: datos.previsiones,
       escritura_cashflow: { habilitada: almacen.sinEscritura === null, codigo: almacen.sinEscritura?.codigo ?? null, mensaje: almacen.sinEscritura?.mensaje ?? null, autor: quien },
+      // H7-LAB-1: asignación CIF → fila (FIXTURES: tabla de prueba; REAL: cf_cashflow_cif_fila o «no disponible»).
+      ...(datos.cif_fila !== undefined ? { cif_fila: datos.cif_fila } : {}),
     };
   });
 

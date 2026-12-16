@@ -284,9 +284,10 @@ describe('H7-VENC-3 (corrección 2): decena PARCIAL / CERRADA por proveedor de l
   const A4000 = reales('ALLIANCE', [4000, 4000, 4000]);
   /** Factura de ALLIANCE con plazo de 30 días (fecha de factura = vencimiento − 30). */
   const a30 = (fecha: string, importe: number) => venc({ fecha_vencimiento: fecha, fecha_factura: sumarDias(fecha, -30), importe });
-  test('constantes: ciclos (Alliance decena, Cofares quincena, Fedefarma mes; «regla 8») y margen de 5 días', () => {
-    assert.deepEqual(CICLOS_FACTURACION.map((c) => [c.comercial, c.ciclo, c.cita]), [['ALLIANCE', 'DECENA', 'regla 8'], ['COFARES', 'QUINCENA', 'regla 8'], ['FEDEFARMA', 'MES', 'regla 8']]);
-    assert.equal(CITA_CICLO_FACTURACION, 'regla 8');
+  test('constantes: ciclos (Alliance decena, Cofares quincena, Fedefarma mes; ciclo de facturación, H7-LAB-1) y margen de 5 días', () => {
+    const cita = 'ciclo de facturación (REGLAS_CRITICAS ae8fbc4)';
+    assert.deepEqual(CICLOS_FACTURACION.map((c) => [c.comercial, c.ciclo, c.cita]), [['ALLIANCE', 'DECENA', cita], ['COFARES', 'QUINCENA', cita], ['FEDEFARMA', 'MES', cita]]);
+    assert.equal(CITA_CICLO_FACTURACION, cita);
     assert.equal(DIAS_MARGEN_CIERRE, 5);
   });
   test('plazo: mediana (días) de vencimiento − fecha de factura, una por factura (su primer vencimiento), solo cargos con las dos fechas', () => {
