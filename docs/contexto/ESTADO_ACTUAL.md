@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -579,9 +579,17 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   Evidencias en `C:\ControlFarmacias\evidencias_50\` (`VENTANA_50.md`). `desplegar_50` no se vuelve a ejecutar. Sus
   7 ensayos de despliegue y rollback de `test_integracion_pg17_50.py` pasan a `SUITE_HISTORICA`; las pruebas del rol,
   las funciones y el escritor siguen en la suite principal.
-- **Pendiente (Pio, 2026-12-15):** la conexión de las pasadas (hasta entonces el escritor sigue en `NO_CONFIGURADO`)
-  con la contraseña cifrada con DPAPI para Usuari, nunca en claro en un fichero; y los manifiestos de los bancos de
-  PDF. Los dos, el 2026-12-16, en commits propios.
+- **Conexión de las pasadas con DPAPI (2026-12-16, decisión de Pio; ver REGLAS, migración 50):**
+  `ejecutar_lector_ia.ps1` (lo lanza el .bat de la tarea), `pruebas/auditoria_50/crear_conexion_lector_ia.ps1` y
+  escritor 1.1.0 con `--probar`, con sus tests (`tests/facturas/lector_ia/test_conexion_dpapi_lector_ia.py`). Hasta
+  que Pio cree el fichero cifrado, las pasadas siguen en `NO_CONFIGURADO`. Pendiente: los manifiestos de los bancos de
+  PDF, en commit propio.
+- **Noche 15→16:** `NOCHE_OK`, sin documentos ni facturas nuevas de Alliance, Cofares ni Fedefarma (1 PDF de otro
+  proveedor, no soportado). 08014787 y VN2605-0007823 anotadas como `R18_PENDIENTE`; 0005112 y 0008346 siguen
+  apartadas (`DIFERENCIA`). Cashflow de las 23:45 OK con el Excel corregido por Pio («CASHFLOW (1).xlsm», 5294 filas):
+  HEFAME 01/09 = 313,29 e INTERHAPOTEK 01/09 = 66,79. La sincronización registró exactamente las 2 revisiones R18
+  esperadas (4370: 294771, proveedor 0002 → 0001; 4371: 301172, 0143 → 0002); propuesta en
+  `C:\ControlFarmacias\evidencias_r18_1612\`.
 - **Noche 14→15:** `NOCHE_OK`. Alliance 08014786/88/89/90 conciliadas; 08014787 apartada (DIFERENCIA 8,45 por el
   albarán 08E17941 con proveedor 0143). Fedefarma VN2605-0009173 conciliada; 0005112, 0007823 y 0008346 siguen
   apartadas. Cofares, sin novedades. Hashes de PDF: 296 de 296 únicos.

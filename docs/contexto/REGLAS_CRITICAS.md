@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
+Actualizado: 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
+`crear_conexion_lector_ia.ps1` y escritor 1.1.0 con `--probar`; decisión de Pio); 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
 por CIF, `CONCEPTOS_SIN_PREVISION` del Cashflow y COFARES 5460017198 en la web; decisiones de Pio del 2026-12-14);
 2026-12-15 (migración 50 APLICADA en producción, 50-D; contraseña de `cf_lector_ia` y carga inicial
 hechas por Pio; decisión de Pio); 2026-12-14 (diseño B, paso 2: migración 50 PREPARADA SIN DESPLEGAR, rol `cf_lector_ia` y escritor del
@@ -287,7 +288,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - **se lanza a mano o por la tarea «ControlFarmacias - Lector IA en sombra»** (ORDEN DE PIO, 2026-12-07):
         `ejecutar_lector_ia.bat`, sin argumentos (límites por defecto), de lunes a viernes a las 10:30 y a las 16:00,
         identidad Usuari, oculta. **La tarea la crea Pio**; volver atrás es deshabilitarla. Sigue **sin conectar a la
-        noche y sin leer ni escribir Supabase ni Farmatic**: ningún estado de documento cambia y nada se persiste;
+        noche y sin leer ni escribir Farmatic**: ningún estado de documento cambia y no se persiste ninguna factura.
+        En Supabase, desde el orquestador 0.9.0, solo el escritor de la migración 50 (abajo); desde el 2026-12-16 el
+        .bat lanza `ejecutar_lector_ia.ps1`, que le da la conexión cifrada con DPAPI (abajo, migración 50);
       - **selector local:** los PDF de PIO del Drive, con el mismo recorrido que la importación (corte, RITA y
         subcarpetas excluidas), del mes más reciente al más antiguo. Los que algún lector registrado reconoce (también
         en sombra) quedan `CON_LECTOR` y no van a la IA;
@@ -1235,9 +1238,18 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   Contraseña fijada por Pio con `pruebas/auditoria_50/fijar_contrasena_cf_lector_ia.py` (solo sale del PC el
   verificador SCRAM; destino, puerta git y ensayo PG17) y carga inicial con `pruebas/auditoria_50/carga_inicial_50.ps1`
   (la variable solo dentro de ese proceso; por el pooler, así que también es la prueba de acceso), los dos desde
-  `40d5eda`. **Para cambiar la contraseña, el mismo script.** La conexión de las pasadas aún no está puesta: sin la
-  variable, el escritor sigue en `NO_CONFIGURADO`; la contraseña nunca en claro en un fichero (DECISIÓN DE PIO,
-  2026-12-15; propuesta DPAPI, commit propio):** solo crea objetos nuevos. Rol
+  `40d5eda`. **Para cambiar la contraseña, el mismo script.** **Conexión de las pasadas con DPAPI (DECISIÓN DE PIO,
+  2026-12-16; la contraseña nunca en claro en un fichero ni como variable de usuario o de sistema):**
+  `ejecutar_lector_ia.ps1` (lo lanza `ejecutar_lector_ia.bat`) descifra con DPAPI de Usuari
+  `C:\ControlFarmacias\credenciales\lector_ia_db_url.dpapi` y pone `CONTROLFARMACIAS_LECTOR_IA_DB_URL` solo en su
+  proceso y en el de la pasada; al terminar la borra. Sin el fichero, la pasada sigue sin la variable
+  (`NO_CONFIGURADO`); con un fichero ilegible, igual y, si la pasada acaba bien, la tarea termina con código 3 (falla
+  cerrado; si no, con el código de la pasada). Una variable
+  heredada no se usa. El fichero lo crea Pio, como Usuari, con `pruebas/auditoria_50/crear_conexion_lector_ia.ps1`:
+  destino y usuario derivados de la conexión de despliegue (como la carga inicial), puerta git, contraseña dos veces
+  sin mostrarla, prueba `escritor_supabase --probar` (destino demostrado y `current_user` = `cf_lector_ia`, sin
+  escribir nada) y solo entonces guarda el cifrado; no sustituye un fichero existente sin `-Reemplazar` (cambio de
+  contraseña: primero el script de la contraseña, después este con `-Reemplazar`):** solo crea objetos nuevos. Rol
   `cf_lector_ia` (LOGIN, sin atributos de administración, 2 conexiones; la contraseña la fija Pio fuera del
   repositorio) **sin ningún privilegio sobre tablas**: solo EXECUTE de dos funciones `security definer` que solo
   insertan en las tablas de la 49. `cf_lector_ia_registrar_lectura`: siempre PIO, idempotente por (sha del PDF,
@@ -1246,12 +1258,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   `cf_lector_ia_registrar_confirmacion`: solo orígenes `EXCEL` y `CARGA_INICIAL` (`WEB` será de la web, con su rol);
   idempotente si la vigente tiene el mismo valor, la misma hora y el mismo hash. Nadie más ejecuta las funciones (se
   retira todo beneficiario recorriendo la ACL). Rollback exacto al esquema 49 (quita las funciones y el rol; lo
-  registrado se queda: es de la 49). Exige la 49 (`MIGRACION_49_AUSENTE`). **Escritor** (`escritor_supabase` 1.0.0,
+  registrado se queda: es de la 49). Exige la 49 (`MIGRACION_49_AUSENTE`). **Escritor** (`escritor_supabase` 1.0.0; 1.1.0 desde el 2026-12-16,
   orquestador 0.9.0, en sombra y sin autoridad): al final de cada pasada, con el bloqueo, registra las lecturas
   vigentes del staging (sin RITA, APARTAR, PDF retirado ni factura sin número) y las marcas vigentes de Pio, atadas al
   hash que devuelve la BD; un NO sin comentario lleva el motivo `NO_DE_PIO_SIN_COMENTARIO` (un NO nunca deja de
-  registrarse). Sin la variable `CONTROLFARMACIAS_LECTOR_IA_DB_URL` no conecta (`NO_CONFIGURADO`): la pone Pio tras
-  la ventana. Con ella, el destino tiene que ser el proyecto de producción y el usuario `cf_lector_ia`. Un error se
+  registrarse). Sin la variable `CONTROLFARMACIAS_LECTOR_IA_DB_URL` no conecta (`NO_CONFIGURADO`): la pone
+  `ejecutar_lector_ia.ps1` desde el fichero DPAPI (escritor 1.1.0, con `--probar`). Con ella, el destino tiene que ser el proyecto de producción y el usuario `cf_lector_ia`. Un error se
   anota en el informe de la pasada y no toca el staging. **Carga inicial** (DECISIÓN DE PIO: todas las marcas
   vigentes, no solo los 26 SÍ del 10/12): `python -m src.facturas.lector_ia.escritor_supabase --carga-inicial`, una
   vez, la lanza Pio tras la ventana, con origen `CARGA_INICIAL`.

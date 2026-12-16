@@ -440,15 +440,20 @@ def test_sumas_con_lf(tmp_path):
 
 
 def test_bat_de_la_tarea_lanza_el_orquestador_sin_argumentos():
-    """El .bat de la tarea lanza el modulo con los limites por defecto (20 PDF, 120 paginas) y devuelve su codigo."""
-    bat = Path(o.__file__).resolve().parents[3] / "ejecutar_lector_ia.bat"
-    lineas = [x.strip() for x in bat.read_text(encoding="utf-8").splitlines()]
+    """El .bat de la tarea lanza ejecutar_lector_ia.ps1 (DPAPI, 2026-12-16), que lanza el modulo con los limites por
+    defecto (20 PDF, 120 paginas); el .bat devuelve su codigo."""
+    raiz = Path(o.__file__).resolve().parents[3]
+    lineas = [x.strip() for x in (raiz / "ejecutar_lector_ia.bat").read_text(encoding="utf-8").splitlines()]
     assert r"cd /d C:\ControlFarmacias\Programa" in lineas
-    [orden] = [x for x in lineas if "-m src.facturas.lector_ia.orquestador_staging" in x]
-    assert orden.startswith(r"C:\ControlFarmacias\Programa\.venv\Scripts\python.exe -B -m ")
-    tras_modulo = orden.split("-m src.facturas.lector_ia.orquestador_staging", 1)[1]
-    assert tras_modulo.split(">>", 1)[0].strip() == ""  # sin argumentos: ni --solo-seleccion ni limites
+    [orden] = [x for x in lineas if "ejecutar_lector_ia.ps1" in x and not x.startswith("rem")]
+    assert orden == (r"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "
+                     r"C:\ControlFarmacias\Programa\ejecutar_lector_ia.ps1 >> logs\lector_ia.log 2>&1")
     assert "set CODIGO_SALIDA=%ERRORLEVEL%" in lineas and "exit /b %CODIGO_SALIDA%" in lineas
+    ps1 = [x.strip() for x in (raiz / "ejecutar_lector_ia.ps1").read_text(encoding="utf-8").splitlines()]
+    [llamada] = [x for x in ps1 if "-m src.facturas.lector_ia.orquestador_staging" in x]
+    assert llamada == "& $Python -B -m src.facturas.lector_ia.orquestador_staging"  # sin argumentos ni limites
+    assert r'[string]$Python = "C:\ControlFarmacias\Programa\.venv\Scripts\python.exe"' in ps1
+    assert "exit $codigo" in ps1
 
 
 # ------------------------------------------------ 0.3.0: condiciones de pago, DERIVADO:PLAZO y DECLARADO:PIO (Pio, 2026-12-07)

@@ -17,9 +17,13 @@ tablas). Las dos funciones son idempotentes: repetir una sincronizacion no anade
   cerrado sin conectar. Un error para la sincronizacion (lo ya registrado se queda: solo insercion) y no toca el
   staging local.
 Nada de esto da autoridad: ninguna factura se guarda (eso es la 52).
+- 1.1.0 (DECISION DE PIO, 2026-12-16): ``--probar`` para la conexion de las pasadas. La variable la pone en su propio
+  proceso ``ejecutar_lector_ia.ps1``, que la descifra del fichero DPAPI de Usuari (nunca en claro en un fichero ni
+  como variable de usuario o de sistema); el fichero lo crea Pio con ``pruebas/auditoria_50/crear_conexion_lector_ia.ps1``.
 
-Uso (carga inicial, la lanza Pio una vez tras la ventana de la 50):
+Uso (carga inicial, la lanza Pio una vez tras la ventana de la 50; prueba de la conexion, sin escribir nada):
   python -m src.facturas.lector_ia.escritor_supabase --carga-inicial
+  python -m src.facturas.lector_ia.escritor_supabase --probar
 """
 from __future__ import annotations
 
@@ -32,7 +36,7 @@ from urllib.parse import unquote, urlparse
 
 from src.facturas.lector_ia import orquestador_staging as o
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 VARIABLE_DSN = "CONTROLFARMACIAS_LECTOR_IA_DB_URL"
 ROL = "cf_lector_ia"
 PROJECT_REF = "vklaiuytvegkelgyspxc"
@@ -120,6 +124,19 @@ def destino_demostrado(dsn: str, supabase_url: str) -> None:
         raise RuntimeError("DESTINO_O_ROL_NO_DEMOSTRADO")
 
 
+def _error_sin_clave(exc: Exception, dsn: str) -> str:
+    """Texto del error para el informe y el log, con la contrasena tapada (codificada o no) aunque el driver repitiera
+    la URL: la contrasena nunca en claro en un fichero (1.1.0)."""
+    texto = str(exc)
+    try:
+        clave = urlparse(dsn).password or ""
+    except ValueError:
+        clave = ""
+    for secreto in sorted({clave, unquote(clave)} - {""}, key=len, reverse=True):
+        texto = texto.replace(secreto, "***")
+    return f"{type(exc).__name__}: {texto[:200]}"
+
+
 def escritor_produccion(salida: Path, entorno: dict[str, str], origen: str = "EXCEL") -> dict:
     """La sincronizacion de cada pasada. Sin la variable de Pio: NO_CONFIGURADO, sin conectar."""
     dsn = entorno.get(VARIABLE_DSN)
@@ -134,7 +151,7 @@ def escritor_produccion(salida: Path, entorno: dict[str, str], origen: str = "EX
         destino_demostrado(dsn, dotenv_values(root / ".env").get("SUPABASE_URL", ""))
         conn = psycopg2.connect(dsn, sslmode="require", connect_timeout=10, application_name="cf_lector_ia")
     except Exception as exc:
-        return {"version": VERSION, "estado": "ERROR", "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        return {"version": VERSION, "estado": "ERROR", "error": _error_sin_clave(exc, dsn)}
     conn.autocommit = True  # cada funcion es una transaccion; lo registrado se queda aunque algo falle despues
 
     def rpc(sql: str, parametros: tuple) -> list[tuple]:
@@ -148,14 +165,55 @@ def escritor_produccion(salida: Path, entorno: dict[str, str], origen: str = "EX
         conn.close()
 
 
-def main(argv: list[str] | None = None) -> int:
+def probar_conexion(entorno: dict[str, str], conectar: Callable[[str], Any] | None = None,
+                    supabase_url: str | None = None) -> dict:
+    """Prueba de la conexion de las pasadas (1.1.0, DPAPI; DECISION DE PIO 2026-12-16): mismo destino demostrado que
+    ``escritor_produccion``, conecta, lee ``current_user`` y cierra. No llama a ninguna funcion ni escribe nada."""
+    dsn = entorno.get(VARIABLE_DSN)
+    if not dsn:
+        return {"version": VERSION, "estado": "NO_CONFIGURADO"}
+    try:
+        root = Path(__file__).resolve().parents[3]
+        if supabase_url is None:
+            from dotenv import dotenv_values
+
+            supabase_url = dotenv_values(root / ".env").get("SUPABASE_URL", "")
+        destino_demostrado(dsn, supabase_url)
+        if conectar is None:
+            sys.path.insert(0, str(root / "tmp_pg_probe_deps"))
+            import psycopg2
+
+            def conectar(d):
+                return psycopg2.connect(d, sslmode="require", connect_timeout=10, application_name="cf_lector_ia")
+        conn = conectar(dsn)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("select current_user")
+                [(usuario,)] = cur.fetchall()
+        finally:
+            conn.close()
+    except Exception as exc:
+        return {"version": VERSION, "estado": "ERROR", "error": _error_sin_clave(exc, dsn)}
+    if usuario != ROL:
+        return {"version": VERSION, "estado": "ERROR", "error": "USUARIO_NO_ES_CF_LECTOR_IA"}
+    return {"version": VERSION, "estado": "OK", "usuario": usuario}
+
+
+def main(argv: list[str] | None = None, entorno: dict[str, str] | None = None) -> int:
     import os
 
-    p = argparse.ArgumentParser(description="Carga inicial de lecturas IA y marcas de Pio (una vez, tras la 50).")
-    p.add_argument("--carga-inicial", action="store_true", required=True)
-    p.parse_args(argv)
-    with o.bloqueo_exclusivo(o.SALIDA_POR_DEFECTO):  # nunca a la vez que una pasada
-        resumen = escritor_produccion(o.SALIDA_POR_DEFECTO, dict(os.environ), "CARGA_INICIAL")
+    p = argparse.ArgumentParser(description="Carga inicial de lecturas IA y marcas de Pio (una vez, tras la 50) o "
+                                            "prueba de la conexion de las pasadas.")
+    modo = p.add_mutually_exclusive_group(required=True)
+    modo.add_argument("--carga-inicial", action="store_true")
+    modo.add_argument("--probar", action="store_true")
+    args = p.parse_args(argv)
+    entorno = dict(os.environ) if entorno is None else entorno
+    if args.probar:
+        resumen = probar_conexion(entorno)
+    else:
+        with o.bloqueo_exclusivo(o.SALIDA_POR_DEFECTO):  # nunca a la vez que una pasada
+            resumen = escritor_produccion(o.SALIDA_POR_DEFECTO, entorno, "CARGA_INICIAL")
     print(json.dumps(resumen, ensure_ascii=False))
     return 0 if resumen["estado"] == "OK" else 2
 
