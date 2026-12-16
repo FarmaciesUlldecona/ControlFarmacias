@@ -83,7 +83,7 @@ test.describe('Listado PC 1440', () => {
   test('filtros: proveedor, importe (sin importe conocido), vencimiento, estado, revisión y fecha', async ({ page }) => {
     await abrirListado(page);
     const sel = (n: string) => page.locator(`select[name="${n}"]`);
-    await sel('proveedor').selectOption('cif:B00000003');
+    await sel('proveedor').selectOption('cif:A50004324');
     await expect.poll(async () => (await numeros(page)).sort()).toEqual(['AL-26-100231', 'AL-26-100231', 'AL-26-100577']);
     // Las pestañas cuentan sobre lo filtrado.
     await expect(page.locator('[data-pestana="todas"] .pestana-n')).toHaveText('3');
@@ -143,9 +143,17 @@ test.describe('Listado PC 1440', () => {
     });
     await abrirListado(page);
     const q = page.getByRole('searchbox');
+    // H7-REAL-13: Alliance con su CIF de la tabla (A50004324) desde el cambio de fixtures: «5000» (sin formato) también
+    // encuentra F01 y F08 por el CIF; con formato de importe solo F02 y F04.
+    const porImporte = ['AL-26-100577', 'CF-2026-55811'];
+    const esperado: Record<string, string[]> = {
+      '5000': ['AL-26-100231', 'AL-26-100231', ...porImporte],
+      '5.000': porImporte,
+      '5 000 €': porImporte,
+    };
     for (const consulta of ['5000', '5.000', '5 000 €']) {
       await q.fill(consulta);
-      await expect.poll(async () => (await numeros(page)).sort(), consulta).toEqual(['AL-26-100577', 'CF-2026-55811']);
+      await expect.poll(async () => (await numeros(page)).sort(), consulta).toEqual(esperado[consulta]);
     }
     await q.fill('5000,1');
     await expect.poll(() => numeros(page)).toEqual(['AL-26-100577']);

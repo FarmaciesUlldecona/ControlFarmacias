@@ -38,7 +38,12 @@ function cifComparable(v: string | null): string | null {
   return t === '' ? null : t;
 }
 
-export interface EquivalenciaComercial { nombre: string; fuente: string }
+export interface EquivalenciaComercial {
+  nombre: string;
+  fuente: string;
+  /** H7-REAL-13: equivalencia por literal que en una factura solo aplica con este CIF (normalizado). */
+  solo_con_cif?: string;
+}
 
 /** CIF normalizado → nombre comercial. */
 export const COMERCIAL_POR_CIF: Readonly<Record<string, EquivalenciaComercial>> = {
@@ -58,11 +63,10 @@ export const COMERCIAL_POR_CIF: Readonly<Record<string, EquivalenciaComercial>> 
   B66438722: { nombre: 'TOTALCARE', fuente: 'src/facturas/motor_local/adaptadores/gold_pequenos.py:486' },
   // gold_pequenos.py:509-512, 520 (AdaptadorLoreal: NIF A28050359); catalogo.py:17
   A28050359: { nombre: 'LOREAL', fuente: 'src/facturas/motor_local/adaptadores/gold_pequenos.py:520' },
-  // hplus_consumo.py:39 (NIF legal B30462451); catalogo.py:10. H8-5: se MUESTRA como HEFAME por decisión de Pío
-  // (22/11/2026): son las bolsas de papel que compra a Hefame y llegan como otro proveedor. Solo presentación (nombre,
-  // filtros, cobertura, Sin factura): el motor, sus grupos funcionales (grupos_funcionales.py:47-56) y la conciliación
-  // no cambian. La razón social real (HPLUS CONSUMO) se sigue mostrando debajo.
-  B30462451: { nombre: 'HEFAME', fuente: 'decisión de Pío, 22/11/2026' },
+  // H7-REAL-13 (decisión de Pío, 14/12/2026): B30462451 es ARTICULOS DE CONSUMO INTERHOGAR (caso real: factura
+  // 1132029554, con «HEFAME…» en el nombre del PDF). Sustituye a la presentación H8-5 de este CIF como HEFAME: la
+  // presentación HPLUS = HEFAME solo aplica con CIF F30004444 (COMERCIAL_POR_LITERAL.HPLUSCONSUMO, solo_con_cif).
+  B30462451: { nombre: 'ARTICULOS DE CONSUMO INTERHOGAR', fuente: 'decisión de Pío, 14/12/2026' },
 };
 
 /** Literal canonicalizado (canonicalizarProveedor) → nombre comercial. */
@@ -74,8 +78,9 @@ export const COMERCIAL_POR_LITERAL: Readonly<Record<string, EquivalenciaComercia
   // Literal fijo del adaptador COFARES (cofares.py:211 "GRUPO COFARES", sin NIF; ProveedorLocal.COFARES, registro.py:53)
   GRUPOCOFARES: { nombre: 'COFARES', fuente: 'src/facturas/motor_local/adaptadores/cofares.py:211' },
   // H8-5: literal de HPLUS CONSUMO (sin sufijo societario; también en Farmatic) → HEFAME, decisión de Pío (22/11/2026).
-  // No es un alias de identidad del motor (no entra en ALIAS_HEFAME ni en canonicalizarProveedor).
-  HPLUSCONSUMO: { nombre: 'HEFAME', fuente: 'decisión de Pío, 22/11/2026' },
+  // No es un alias de identidad del motor (no entra en ALIAS_HEFAME ni en canonicalizarProveedor). H7-REAL-13 (decisión
+  // de Pío, 14/12/2026): en una factura solo aplica con CIF F30004444; en Farmatic (sin CIF) sigue igual.
+  HPLUSCONSUMO: { nombre: 'HEFAME', fuente: 'decisión de Pío, 22/11/2026', solo_con_cif: 'F30004444' },
   // H7-REAL-7: JNTL CONSUMER (ORALDI…) y JHONSON & JHONSON → KENVUE, decisión de Pío (25/11/2026), la misma que
   // CONCEPTOS_EQUIVALENTES del cashflow. Solo los literales que da la decisión (sin CIF: la web no lo tiene); el literal
   // completo de JNTL en las facturas no consta en la web: check:real cuenta los vencimientos de estos proveedores que
@@ -92,15 +97,40 @@ export const PREFIJOS_COMERCIAL: readonly { prefijo: string; equivalencia: Equiv
   { prefijo: 'JNTLCONSUMER', equivalencia: { nombre: 'KENVUE', fuente: 'decisión de Pío, 25/11/2026' } },
 ];
 
-/** Nombre comercial de una factura (o null: se muestra el literal del PDF). */
+/** Equivalencia por el literal (canonicalizado), sin mirar el CIF. */
+function equivalenciaLiteral(literal: string | null): EquivalenciaComercial | null {
+  const canon = canonicalizarProveedor(literal);
+  if (canon === null) return null;
+  return COMERCIAL_POR_LITERAL[canon] ?? PREFIJOS_COMERCIAL.find((p) => canon.startsWith(p.prefijo))?.equivalencia ?? null;
+}
+
+/** Nombres comerciales con CIF propio en COMERCIAL_POR_CIF. */
+const COMERCIALES_CON_CIF = new Set(Object.values(COMERCIAL_POR_CIF).map((e) => e.nombre));
+
+/**
+ * Nombre comercial de una factura (o null: se muestra el literal del PDF). H7-REAL-13 (decisión de Pío, 14/12/2026):
+ *  1. CIF en COMERCIAL_POR_CIF: manda el CIF, también sobre el nombre del PDF (antes, en conflicto: null).
+ *  2. CIF que no está en la tabla: el nombre del PDF solo si ese nombre comercial no tiene CIF propio en la tabla
+ *     (COFARES, KENVUE sí; «HEFAME» con otro CIF, no: null).
+ *  3. Sin CIF: el nombre del PDF.
+ * Las equivalencias con `solo_con_cif` (HPLUS CONSUMO → HEFAME) no aplican por el nombre del PDF en una factura.
+ */
 export function nombreComercial(cif: string | null, literal: string | null): string | null {
   const c = cifComparable(cif);
   const porCif = c === null ? null : COMERCIAL_POR_CIF[c]?.nombre ?? null;
-  const canon = canonicalizarProveedor(literal);
-  const porLiteral = canon === null ? null
-    : COMERCIAL_POR_LITERAL[canon]?.nombre ?? PREFIJOS_COMERCIAL.find((p) => canon.startsWith(p.prefijo))?.equivalencia.nombre ?? null;
-  if (porCif !== null && porLiteral !== null && porCif !== porLiteral) return null;
-  return porCif ?? porLiteral;
+  if (porCif !== null) return porCif;
+  const e = equivalenciaLiteral(literal);
+  if (e === null || e.solo_con_cif !== undefined) return null;
+  if (c !== null && COMERCIALES_CON_CIF.has(e.nombre)) return null;
+  return e.nombre;
+}
+
+/**
+ * H8-4: nombre comercial de un literal de Farmatic (los proveedores de Farmatic no traen CIF): todas las equivalencias
+ * por literal, también las de `solo_con_cif` (HPLUS CONSUMO → HEFAME, decisión de Pío, 22/11/2026).
+ */
+export function nombreComercialFarmatic(literal: string | null): string | null {
+  return equivalenciaLiteral(literal)?.nombre ?? null;
 }
 
 /** Nombre comercial de un grupo: el de todas sus facturas si coincide; si no, null. */

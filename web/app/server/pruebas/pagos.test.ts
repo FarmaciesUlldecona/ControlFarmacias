@@ -77,8 +77,8 @@ describe('estados de pago', () => {
     assert.equal(esCargoNegativo({ sentido: 'NO_DOCUMENTADO', importe: -25 }), false);
   });
   test('forma por CIF: configurada, por defecto domiciliación, sin CIF sin determinar', () => {
-    const formas = new Map<string, FormaPago>([['B00000003', 'TRANSFERENCIA']]);
-    assert.deepEqual(formaEfectiva('B00000003', formas), { forma: 'TRANSFERENCIA', por_defecto: false, sin_cif: false });
+    const formas = new Map<string, FormaPago>([['A50004324', 'TRANSFERENCIA']]);
+    assert.deepEqual(formaEfectiva('A50004324', formas), { forma: 'TRANSFERENCIA', por_defecto: false, sin_cif: false });
     assert.deepEqual(formaEfectiva('A00000001', formas), { forma: 'DOMICILIACION', por_defecto: true, sin_cif: false });
     assert.deepEqual(formaEfectiva(null, formas), { forma: 'SIN_DETERMINAR', por_defecto: false, sin_cif: true });
   });
@@ -163,7 +163,7 @@ describe('H6-REAL: A_REVISAR y marcas huérfanas', () => {
     // Pantalla: cuenta a revisar y no es pagado del proveedor.
     const p = construirPantalla(dto(), { hoy: HOY, formas: almacen().fuente().formas, marcas, historial: [] }, { modo: 'REAL' });
     assert.equal(p.a_revisar, 2);
-    assert.equal(p.proveedores.find((x) => x.cif === 'B00000003')?.sin_pagar, 3);
+    assert.equal(p.proveedores.find((x) => x.cif === 'A50004324')?.sin_pagar, 3);
   });
   test('marca huérfana (su vencimiento ya no existe): fuera de las filas, en marcas_huerfanas y cuenta como «a revisar»', () => {
     const huerfana = marca(4, { vencimiento_orden: 9, marca_id: '72000000-0000-4000-8000-000000000099' });
@@ -338,7 +338,7 @@ describe('almacén de marcas y formas (FIXTURES)', () => {
   test('semilla: historial en orden, con el cambio de forma de Hefame como un solo evento', () => {
     const h = almacen().fuente().historial.map((e) => [e.accion, e.cif ?? `${e.factura_id?.slice(-2)}#${e.vencimiento_orden}`, e.forma, e.forma_anterior]);
     assert.deepEqual(h, [
-      ['FORMA', 'B00000003', 'TRANSFERENCIA', null],
+      ['FORMA', 'A50004324', 'TRANSFERENCIA', null],
       ['FORMA', 'F30004444', 'EFECTIVO', null],
       ['FORMA', 'F30004444', 'TRANSFERENCIA', 'EFECTIVO'],
       ['MARCA', '01#1', 'TRANSFERENCIA', null],
@@ -406,7 +406,7 @@ describe('API /api/pagos (FIXTURES)', async () => {
     const d = await get();
     assert.deepEqual([d.modo, d.hoy, d.marcas_disponibles, d.mensaje_escritura, d.filas.length, d.a_revisar, d.marcas_huerfanas], ['FIXTURES', HOY, true, null, 14, 0, []]);
     assert.deepEqual(d.proveedores.map((p: { cif: string; forma: string; por_defecto: boolean }) => [p.cif, p.forma, p.por_defecto]),
-      [['B00000003', 'TRANSFERENCIA', false], ['A00000001', 'DOMICILIACION', true], ['F30004444', 'TRANSFERENCIA', false]]);
+      [['A50004324', 'TRANSFERENCIA', false], ['A00000001', 'DOMICILIACION', true], ['F30004444', 'TRANSFERENCIA', false]]);
     assert.deepEqual(d.sin_cif, { vencimientos: 3 }); // V08, V13 y V14 (M48-WEB: F09 de FEDEFARMA, sin CIF)
     assert.deepEqual(d.pago, { estado: 'SIN_DATOS_BANCARIOS', texto: 'sin datos bancarios', color: 'gris' });
     assert.equal(d.historial[0].accion, 'MARCA'); // lo más reciente primero
@@ -486,8 +486,8 @@ describe('API /api/pagos (FIXTURES)', async () => {
     for (const [m, u, si] of [
       ['POST', '/api/pagos/marcas', true], ['POST', '/api/pagos/marcas/domiciliados', true],
       ['PUT', '/api/pagos/marcas/70000000-0000-4000-8000-000000000002/anular', true], ['PUT', '/api/pagos/marcas/42/anular', true],
-      ['PUT', '/api/pagos/formas/B00000003', true],
-      ['PUT', '/api/pagos/marcas', false], ['POST', '/api/pagos/formas/B00000003', false], ['PUT', '/api/pagos/formas/b-00000003', false],
+      ['PUT', '/api/pagos/formas/A50004324', true],
+      ['PUT', '/api/pagos/marcas', false], ['POST', '/api/pagos/formas/A50004324', false], ['PUT', '/api/pagos/formas/a-50004324', false],
       ['PUT', '/api/pagos/marcas/x;drop/anular', false], ['PUT', '/api/pagos/marcas/0/anular', false],
       ['DELETE', '/api/pagos/marcas/70000000-0000-4000-8000-000000000002', false], ['POST', '/api/pagos/vencimientos', false],
     ] as const) assert.equal(esEscrituraPagos(m, u), si, `${m} ${u}`);

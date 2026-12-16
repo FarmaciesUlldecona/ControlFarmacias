@@ -90,8 +90,8 @@ Casos añadidos en `scripts/gen_fixtures.mjs` sobre las filas H3a (los `v_web_*.
 
 | Caso H4b | Datos | DTO |
 |---|---|---|
-| CIF distinto por proveedor | COFARES `A00000001`, HEFAME `B00000002`, Alliance `B00000003` (H3a los tenía todos en `B00000000`) | proveedores, facturas (`proveedores_filtro`, `proveedor_grupo`) |
-| CIF escrito de otra forma + otro literal | F02: `b-00000003` y literal «Alliance Healthcare España» → mismo grupo que Alliance; etiqueta = literal más frecuente (ALLIANCEHEALTHCARECENCORA), el otro como alias | proveedores, facturas |
+| CIF distinto por proveedor | COFARES `A00000001`, HEFAME `B00000002`, Alliance `A50004324` (H3a los tenía todos en `B00000000`; Alliance tenía el ficticio `B00000003` hasta H7-REAL-13: «CIF en tabla manda», decisión de Pío 14/12/2026) | proveedores, facturas (`proveedores_filtro`, `proveedor_grupo`) |
+| CIF escrito de otra forma + otro literal | F02: `a-50004324` y literal «Alliance Healthcare España» → mismo grupo que Alliance; etiqueta = literal más frecuente (ALLIANCEHEALTHCARECENCORA), el otro como alias | proveedores, facturas |
 | Factura sin CIF | F06 (FEDEFARMA) sin CIF → grupo de respaldo (H4c: `id:4`, ver abajo), marcado sin CIF | proveedores, facturas |
 | Incidencia INFO | MONEDA_NO_DOCUMENTADA (INFO, abierta) en F02 → solo en el detalle de F02; ni contador ni «Necesita tu atención» de Inicio | detalle, inicio |
 
@@ -101,7 +101,7 @@ Casos añadidos en `scripts/gen_fixtures.mjs` (los `v_web_*.json` no cambian). T
 
 | Caso H4c | Datos | DTO |
 |---|---|---|
-| CIF en `datos_extraidos` | Como en producción, `facturas.proveedor_cif` es null en todas; el CIF va en `datos_extraidos.proveedor.nif.valor` (columna `proveedor_nif_documental` de la consulta). Los CIF H4b no cambian; F02 lo tiene escrito `b-00000003` → `cif:B00000003` | facturas, detalle (`proveedor.cif`), proveedores |
+| CIF en `datos_extraidos` | Como en producción, `facturas.proveedor_cif` es null en todas; el CIF va en `datos_extraidos.proveedor.nif.valor` (columna `proveedor_nif_documental` de la consulta). Los CIF H4b no cambian; F02 lo tiene escrito `a-50004324` → `cif:A50004324` | facturas, detalle (`proveedor.cif`), proveedores |
 | Sin CIF: respaldo R9 | F06 (FEDEFARMA) sin CIF y `id_proveedor_albaranes` `0004` → grupo `id:4` (R9: `'0004'` = `'4'`), marcado sin CIF. El nombre ya no agrupa | proveedores, facturas (`proveedores_filtro`) |
 | Vencimiento con importe null | F04, 3.º vencimiento (30/11): la UI muestra «importe pendiente»; en el detalle de F04, aparte, «total factura: 568,05 € (referencia)», nunca como importe del vencimiento | detalle, inicio |
 | Tipo de documento no documentado | F05 (HEFAME, 288,00 €): `datos_extraidos.tipo_documento` null (la columna quedó en FACTURA por defecto) → sentido `NO_DOCUMENTADO`: no suma como cargo ni abono | vencimientos, cashflow, detalle |
@@ -268,7 +268,7 @@ Proveedor = nombre comercial (principal) + razón social del PDF (secundaria, pe
 | Caso | Datos | Efecto |
 |---|---|---|
 | Hefame por CIF y razón social | F05: CIF F30004444 (`grupos_funcionales.py:41`, CIF de empresa que consta en el código) y razón social «HDAD.FMCTCA.MEDIT.,S.C.L.» (`hefame.py:92`) | «HEFAME» + «HDAD.FMCTCA.MEDIT.,S.C.L.» debajo; filtro «HEFAME · HDAD.FMCTCA.MEDIT.,S.C.L.»; CIF F30004444 en el detalle |
-| Alliance por alias del motor | F01/F08 «ALLIANCEHEALTHCARECENCORA», F02 «Alliance Healthcare España» (CIF ficticio B00000003) | «ALLIANCE» + razón social (`conciliacion.py:34-43`) |
+| Alliance por alias del motor | F01/F08 «ALLIANCEHEALTHCARECENCORA», F02 «Alliance Healthcare España» (CIF A50004324 desde H7-REAL-13) | «ALLIANCE» + razón social (`conciliacion.py:34-43`; con CIF de la tabla, por el CIF) |
 | Sin equivalencia | F03/F04/F07 «COFARES» (CIF ficticio), F06 «FEDEFARMA» (sin CIF) | Literal del PDF, sin línea secundaria. Cofares solo se reconoce por «GRUPO COFARES» (`cofares.py:211`) y Fedefarma por su CIF F-08-173395 (`fedefarma.py:37`) |
 | Búsqueda | «hefame», «Hefame», «HDAD», «F30004444», «F-30004444» → solo F05; «alliance» → F01, F02, F08; «ESPANA» → F02 | Sin mayúsculas ni acentos; CIF también con guiones o puntos |
 | Fiscalidad sin tipo | F05: tramo con `tipo_iva` y `tipo_recargo_equivalencia` null (Hefame no documenta tipos, `hefame.py:378`) | Columna Tipo «tipo no indicado» (antes «IVA —»); cuotas «25,85 €» y «3,62 €» sin nada delante. El «—» era `tipoPorcentaje(null)`, no un signo: los importes son positivos |
@@ -576,7 +576,7 @@ Excepción autorizada por Marc: la web podrá escribir solo en tablas nuevas de 
 - **Vencimientos:** los 10 de siempre (`dto/vencimientos.json`). Añaden el nombre comercial y el CIF comparable de su factura (consulta `vencimientos`: columnas `proveedor_cif`, nif documental y `proveedor_literal` de `facturas`, sin objetos nuevos). FEDEFARMA (FD-26/04471) no tiene CIF.
 - **Semilla** (`fixtures/pagos/pagos.json`):
   - Fecha de referencia de los estados: lunes 16/11/2026. Es propia de esta pantalla; el resto de pantallas sigue con el 02/11/2026 de `generado_at`.
-  - Alliance (B00000003): transferencia.
+  - Alliance (A50004324; antes el ficticio B00000003): transferencia.
   - Hefame (F30004444): efectivo, cambiado a transferencia el 15/10.
   - Cofares (A00000001): sin configurar, así que domiciliación por defecto.
   - Marca vigente de Hefame (pagada el 09/11, por transferencia).

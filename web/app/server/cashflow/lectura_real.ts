@@ -515,6 +515,8 @@ export const TOP_MES_PREVISTO = 5;
  *     signo + _negativa + _disponible);
  *   H7-REAL-11: conceptos_baja_aplicados_<cuenta>, conceptos_baja_sin_coincidencia, conceptos_baja_ambiguos y
  *     equivalencias_cuenta_distinta (recuentos);
+ *   H7-REAL-13: sin_prevision_aplicados_<cuenta>, sin_prevision_sin_coincidencia, sin_prevision_ambiguos y
+ *     sin_prevision_eur_mes_evitado (recuentos; euros enteros);
  *   H7-REAL-12: reclasificaciones_aplicadas, _sin_coincidencia, _ambiguas, reclasificaciones_filas_<cuenta> y
  *     siempre_visibles_<cuenta>_existen|_hueco|_sin_categoria|_ambiguos (recuentos);
  *   top_<cuenta>_<aaaa_mm>_categorias|_fuentes|_eur|_sentido: por cada mes previsto (12 tras la última decena real), las 5
@@ -529,6 +531,12 @@ export function diagnosticoReglasPrevision(r: ResultadoCashflow): Record<string,
   out.conceptos_baja_ambiguos = r.bajas.ambiguos;
   for (const c of CUENTAS_CASHFLOW) out[`conceptos_baja_aplicados_${c.toLowerCase()}`] = r.bajas.aplicados[c] ?? 0;
   out.equivalencias_cuenta_distinta = r.equivalencias.cuenta_distinta;
+  // H7-REAL-13: CONCEPTOS_SIN_PREVISION (aplicados por cuenta; nombres sin coincidencia o ambiguos; euros al mes de
+  // estimación evitada, entero ≥ 0). Solo recuentos.
+  for (const c of CUENTAS_CASHFLOW) out[`sin_prevision_aplicados_${c.toLowerCase()}`] = r.sin_prevision.aplicados[c] ?? 0;
+  out.sin_prevision_sin_coincidencia = r.sin_prevision.sin_coincidencia;
+  out.sin_prevision_ambiguos = r.sin_prevision.ambiguos;
+  out.sin_prevision_eur_mes_evitado = r.sin_prevision.eur_mes_evitado;
   // H7-REAL-12: RECLASIFICACION_CONCEPTOS (aplicadas; sin coincidencia o ambiguas: no se aplican) y
   // CONCEPTOS_SIEMPRE_VISIBLES por cuenta: en el Excel (o concepto nuevo), hueco (solo su categoría), sin categoría y
   // ambiguos. Solo recuentos (nunca el nombre del concepto).

@@ -308,7 +308,7 @@ describe('lista: pestañas, filtros y orden de Facturas', () => {
   });
   test('proveedor por CIF (sin CIF: por nombre), sentido, importe (valor absoluto) y estado de la factura', () => {
     const ops = opcionesProveedor(p.filas);
-    assert.deepEqual(ops.map((o) => [o.clave, o.vencimientos]), [['B00000003', 3], ['A00000001', 7], ['sin-cif:fedefarma', 3], ['F30004444', 1]]); // M48-WEB: +V14 (F09, FEDEFARMA sin CIF)
+    assert.deepEqual(ops.map((o) => [o.clave, o.vencimientos]), [['A50004324', 3], ['A00000001', 7], ['sin-cif:fedefarma', 3], ['F30004444', 1]]); // M48-WEB: +V14 (F09, FEDEFARMA sin CIF)
     assert.match(ops.find((o) => o.clave === 'sin-cif:fedefarma')?.texto ?? '', /\(sin CIF\)$/);
     assert.equal(p.filas.filter((f) => claveProveedor(f) === 'A00000001').length, 7);
     assert.equal(cumpleImporte(-45.3, 'hasta200'), true);

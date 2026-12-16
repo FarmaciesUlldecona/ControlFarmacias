@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  noRequiereConciliacion, textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
+  MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, noRequiereConciliacion, textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
 } from '../server/contrato.ts';
 import {
   ESTADO_LINEA, TEXTO_HEFAME_BASES, agruparLineas, avisosFactura, baseAlbaran, claveEstadoLinea, etiquetaConciliacion, lineasConDiferencia, origenAplicado, etiquetaNormalizacion, etiquetaResultadoMotor, etiquetaRevision,
@@ -65,7 +65,11 @@ function CabeceraFactura({ d }: { d: FacturaDetalleDTO }) {
         <div className="cf-titulo">
           <div className="tenue cf-proveedor">
             <NombreProveedor comercial={d.proveedor.comercial} razon={d.proveedor.razon_social} respaldo={f.proveedor} />
-            {d.proveedor.cif ? <span className="cf-cif" data-cif> · CIF {d.proveedor.cif}</span> : <span className="cf-cif"> · sin CIF</span>}
+            {d.proveedor.cif ? <span className="cf-cif" data-cif> · CIF {d.proveedor.cif}</span>
+              // H7-REAL-13: excepción de presentación: CIF derivado (no impreso), con su motivo.
+              : f.excepcion_presentacion?.cif_derivado
+                ? <span className="cf-cif" data-cif-derivado={f.excepcion_presentacion.cif_derivado} title={f.excepcion_presentacion.motivo}> · CIF {f.excepcion_presentacion.cif_derivado} <span className="insignia n insignia-mini">{MARCA_CIF_DERIVADO}</span></span>
+                : <span className="cf-cif"> · sin CIF</span>}
           </div>
           <h1 id="t-factura">{f.numero_factura ?? '(sin número)'}</h1>
           <div className="tenue cf-tipo">{tipo}</div>
@@ -436,7 +440,9 @@ function VencimientosFactura({ vencimientos }: { vencimientos: Vencimiento[] }) 
                 <tr key={v.vencimiento_id} data-vencimiento={v.vencimiento_id}>
                   <td>
                     {v.orden ?? '?'} de {v.vencimientos_factura}
-                    <span className="nota" data-sentido={v.sentido}>{SENTIDO[v.sentido]}</span>
+                    {/* H7-REAL-13 (corrección S7): excepción de presentación: etiqueta gris; el sentido sigue no documentado. */}
+                    <span className="nota" data-sentido={v.sentido} {...(etiquetaSentidoExcepcion(v.sentido, v.excepcion_presentacion) !== null ? { 'data-tipo-no-impreso': '' } : {})}>
+                      {etiquetaSentidoExcepcion(v.sentido, v.excepcion_presentacion) ?? SENTIDO[v.sentido]}</span>
                   </td>
                   <td className="fecha">{fechaCorta(v.fecha_vencimiento)}</td>
                   <td className="num">

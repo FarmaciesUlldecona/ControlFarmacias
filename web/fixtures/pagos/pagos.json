@@ -2,7 +2,7 @@
   "_nota": "H6 (FIXTURES, todo ficticio): fecha de referencia de los estados de pago, formas de pago por CIF y marcas de pago de ejemplo. H6-REAL: cada marca identifica su vencimiento por (factura_id, vencimiento_orden) y guarda la fecha y el importe que tenía al marcarla (en REAL los copia el trigger). El servidor FIXTURES las carga en memoria; los cambios se pierden al reiniciar. Ver web/fixtures/CASOS.md (H6).",
   "hoy": "2026-11-16",
   "formas": [
-    { "cif": "B00000003", "forma": "TRANSFERENCIA", "anulada": false, "creada_at": "2026-10-01T09:00:00.000Z", "creada_por": "Marc" },
+    { "cif": "A50004324", "forma": "TRANSFERENCIA", "anulada": false, "creada_at": "2026-10-01T09:00:00.000Z", "creada_por": "Marc" },
     { "cif": "F30004444", "forma": "EFECTIVO", "anulada": true, "creada_at": "2026-10-01T09:05:00.000Z", "creada_por": "Marc", "anulada_at": "2026-10-15T12:00:00.000Z", "anulada_por": "Marc" },
     { "cif": "F30004444", "forma": "TRANSFERENCIA", "anulada": false, "creada_at": "2026-10-15T12:00:00.000Z", "creada_por": "Marc" }
   ],

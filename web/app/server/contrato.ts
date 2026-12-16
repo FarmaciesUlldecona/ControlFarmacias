@@ -26,7 +26,7 @@
  *
  * Solo sintaxis TypeScript borrable (Node la ejecuta sin compilar).
  */
-import { nombreComercial, nombreComercialGrupo, razonSocialSecundaria } from './proveedor_comercial.ts';
+import { canonicalizarProveedor, nombreComercial, nombreComercialFarmatic, nombreComercialGrupo, razonSocialSecundaria } from './proveedor_comercial.ts';
 
 export const FARMACIA = 'PIO';
 
@@ -78,6 +78,8 @@ export interface FacturaResumen {
   /** H4c-2: datos_extraidos #>> '{tipo_documento,valor}' literal; única fuente del sentido. */
   tipo_documento_documental: string | null;
   sentido: SentidoVencimiento;
+  /** H7-REAL-13: excepción de presentación (EXCEPCIONES_PRESENTACION); null o ausente = ninguna. */
+  excepcion_presentacion?: ExcepcionAplicada | null;
   categoria: string | null;
   numero_factura: string | null;
   fecha_factura: string | null;
@@ -244,6 +246,8 @@ export interface Vencimiento {
   /** datos_extraidos #>> '{tipo_documento,valor}' literal. */
   tipo_documento_documental: string | null;
   sentido: SentidoVencimiento;
+  /** H7-REAL-13: excepción de presentación (EXCEPCIONES_PRESENTACION); null o ausente = ninguna. */
+  excepcion_presentacion?: ExcepcionAplicada | null;
   proveedor: string | null;
   orden: number | null;
   fecha_vencimiento: string | null;
@@ -471,7 +475,7 @@ export function literalFarmaticSinPrefijo(v: string | null): string | null {
  * «1.- SAFA» → ALLIANCE, «3.- HEFAME» → HEFAME); si no hay correspondencia, el literal sin prefijo.
  */
 export function nombreProveedorFarmatic(literal: string | null): string | null {
-  return nombreComercial(null, literalFarmaticSinPrefijo(literal)) ?? nombreComercial(null, literal) ?? literalFarmaticSinPrefijo(literal);
+  return nombreComercialFarmatic(literalFarmaticSinPrefijo(literal)) ?? nombreComercialFarmatic(literal) ?? literalFarmaticSinPrefijo(literal);
 }
 
 export interface AlbaranSinFactura {
@@ -2111,7 +2115,11 @@ function filas(f: Filas, n: NombreConsulta): Fila[] {
 
 export function aFactura(r: Fila): FacturaResumen {
   const conciliacionId = texto(r.conciliacion_id);
+  // H7-REAL-13: excepción de presentación (solo la factura de la lista).
+  const ex = excepcionPresentacion({ numero_factura: texto(r.numero_factura), proveedor: texto(r.proveedor),
+    proveedor_literal: texto(r.proveedor_literal) });
   return {
+    excepcion_presentacion: ex,
     factura_id: textoReq(r.factura_id, 'factura_id'),
     documento_id: textoReq(r.documento_id, 'documento_id'),
     archivo_nombre: texto(r.archivo_nombre),
@@ -2281,6 +2289,38 @@ export function sentidoDocumental(tipoDocumental: string | null): SentidoVencimi
 }
 
 /**
+ * H7-REAL-13: excepciones de PRESENTACIÓN por factura (proveedor + número exactos). Único punto. Solo presentan: no
+ * cambian sentido, cálculos, grupos, conciliación, forma de pago, recuentos de check:real ni ninguna otra factura.
+ * El sentido SIEMPRE es la regla general (sentidoDocumental sobre datos_extraidos.tipo_documento.valor; nunca la
+ * columna facturas.tipo_documento: REGLAS_CRITICAS, corrección S7).
+ *  - cif_derivado: CIF que se muestra con la marca «derivado, no impreso» (la factura no lo imprime).
+ *  - etiqueta_sentido: si el sentido sale NO_DOCUMENTADO, etiqueta gris informativa en lugar del aviso naranja
+ *    «sentido no documentado». La factura sigue sin sumar en cashflow.
+ * Proveedor: literal canonicalizado (canonicalizarProveedor) que contiene `proveedor` («GRUPO COFARES», «COFARES S.A.»).
+ */
+export interface ExcepcionPresentacion { proveedor: string; numero_factura: string; cif_derivado: string | null; etiqueta_sentido: string | null; motivo: string }
+export const EXCEPCIONES_PRESENTACION: readonly ExcepcionPresentacion[] = [
+  { proveedor: 'COFARES', numero_factura: '5460017198', cif_derivado: 'A80904576',
+    etiqueta_sentido: 'Tipo no impreso (migración 47, Pío 10/12); no suma en cashflow', motivo: 'migración 47, decisión de Pío 10/12' },
+];
+export const MARCA_CIF_DERIVADO = 'derivado, no impreso';
+/** Excepción aplicada a una factura o vencimiento: motivo, CIF derivado y etiqueta gris del sentido no documentado. */
+export interface ExcepcionAplicada { motivo: string; cif_derivado: string | null; etiqueta_sentido: string | null }
+export function excepcionPresentacion(f: { numero_factura: string | null; proveedor: string | null; proveedor_literal?: string | null },
+  tabla: readonly ExcepcionPresentacion[] = EXCEPCIONES_PRESENTACION): ExcepcionAplicada | null {
+  const numero = (f.numero_factura ?? '').trim();
+  if (numero === '') return null;
+  const literales = [f.proveedor, f.proveedor_literal ?? null].map(canonicalizarProveedor).filter((x): x is string => x !== null);
+  const e = tabla.find((x) => x.numero_factura === numero && literales.some((l) => l.includes(x.proveedor)));
+  if (e === undefined) return null;
+  return { motivo: e.motivo, cif_derivado: e.cif_derivado, etiqueta_sentido: e.etiqueta_sentido };
+}
+/** Etiqueta gris que sustituye al aviso «sentido no documentado» (solo presentación; null si no aplica). */
+export function etiquetaSentidoExcepcion(sentido: SentidoVencimiento, ex: ExcepcionAplicada | null | undefined): string | null {
+  return sentido === 'NO_DOCUMENTADO' && ex ? ex.etiqueta_sentido : null;
+}
+
+/**
  * Etiqueta fija del tipo documental para el diagnóstico de check:real (igual que SQL_CATEGORIA_TIPO_DOCUMENTAL).
  * Rectificativa y variantes: cualquier valor que contenga RECTIFICATIVA. Nunca devuelve el valor libre.
  */
@@ -2301,6 +2341,8 @@ export function aVencimiento(r: Fila): Vencimiento {
   const imp = importe(r.importe);
   const tipo = texto(r.tipo_documento);
   const tipoDocumental = texto(r.tipo_documento_documental);
+  // H7-REAL-13: excepción de presentación (solo la factura de la lista).
+  const ex = excepcionPresentacion({ numero_factura: texto(r.numero_factura), proveedor: texto(r.proveedor) });
   return {
     vencimiento_id: textoReq(r.vencimiento_id, 'vencimiento_id'),
     factura_id: textoReq(r.factura_id, 'factura_id'),
@@ -2308,6 +2350,7 @@ export function aVencimiento(r: Fila): Vencimiento {
     tipo_documento: tipo,
     tipo_documento_documental: tipoDocumental,
     sentido: sentidoDocumental(tipoDocumental),
+    excepcion_presentacion: ex,
     proveedor: texto(r.proveedor),
     orden: entero(r.orden),
     fecha_vencimiento: texto(r.fecha_vencimiento),

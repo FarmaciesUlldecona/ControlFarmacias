@@ -153,10 +153,12 @@ const MOVIMIENTOS = {
  * H5-8: HEFAME (P02) con el CIF que su adaptador exige (src/facturas/grupos_funcionales.py:41; CIF de empresa que
  * consta en el código, no dato de Pío). El resto, ficticio.
  */
-const CIF_H4B = { [P(1)]: 'A00000001', [P(2)]: 'F30004444', [P(3)]: 'B00000003', [P(4)]: null };
+// H7-REAL-13 (decisión de Pío, 14/12/2026: «CIF en tabla manda»): Alliance (P03) con el CIF de su tabla (A50004324,
+// alliance.py:308, en COMERCIAL_POR_CIF) en vez del ficticio B00000003, que ya no daría el nombre ALLIANCE.
+const CIF_H4B = { [P(1)]: 'A00000001', [P(2)]: 'F30004444', [P(3)]: 'A50004324', [P(4)]: null };
 /** F02: mismo CIF que Alliance escrito con guion y minúscula, y otro literal → alias del grupo. */
 const AJUSTES_FACTURA_H4B = {
-  'f0000000-0000-4000-8000-000000000002': { proveedor_cif: 'b-00000003', proveedor_literal: 'Alliance Healthcare España' },
+  'f0000000-0000-4000-8000-000000000002': { proveedor_cif: 'a-50004324', proveedor_literal: 'Alliance Healthcare España' },
   // H5-8: razón social que escribe el adaptador Hefame (src/facturas/motor_local/adaptadores/hefame.py:92).
   'f0000000-0000-4000-8000-000000000005': { proveedor_literal: 'HDAD.FMCTCA.MEDIT.,S.C.L.' },
 };
@@ -358,6 +360,56 @@ const vencimientos = vencimientosBase.map(({ farmacia, importe_conocido, estado_
   proveedor_nif_documental: facturaDe.get(r.factura_id).proveedor_nif_documental,
   proveedor_literal: facturaDe.get(r.factura_id).proveedor_literal,
 }));
+// ---------------------------------------------------------------------------
+// H7-REAL-13: variante aparte (dto/h7_real13.json), sin tocar el juego base (sus recuentos no cambian). Todo ficticio
+// salvo los números de factura y CIF que da el ticket.
+//  - F10 «Interhogar»: copia de F05 (HEFAME) con el nombre del PDF «HEFAME» y CIF B30462451 (datos_extraidos): se
+//    muestra «ARTICULOS DE CONSUMO INTERHOGAR», nunca HEFAME; un vencimiento futuro (21/12/2026, 18,90 €).
+//  - F11 COFARES 5460017198: copia de F04 sin CIF, columna tipo_documento FACTURA y tipo documental vacío (la regla
+//    general daría «sentido no documentado»): excepción de presentación → cargo y CIF A80904576 «derivado, no impreso»;
+//    un vencimiento futuro (22/12/2026, 250,00 €).
+// ---------------------------------------------------------------------------
+export const F10_INTERHOGAR = 'f0000000-0000-4000-8000-000000000010';
+export const F11_COFARES_EXCEPCION = 'f0000000-0000-4000-8000-000000000011';
+export const H7_REAL13 = {
+  interhogar: { factura_id: F10_INTERHOGAR, numero_factura: '1132029554', cif: 'B30462451', literal: 'HEFAME', importe: 18.9,
+    vencimiento_id: '90000000-0000-4000-8000-000000000015', fecha_vencimiento: '2026-12-21', documento_id: D(16) },
+  cofares: { factura_id: F11_COFARES_EXCEPCION, numero_factura: '5460017198', importe: 250,
+    vencimiento_id: '90000000-0000-4000-8000-000000000016', fecha_vencimiento: '2026-12-22', documento_id: D(17) },
+};
+const filaH7R13 = (base, x, cambios) => ({
+  ...facturaDe.get(base), factura_id: x.factura_id, documento_id: x.documento_id, numero_factura: x.numero_factura,
+  archivo_nombre: `H7R13_${x.numero_factura}.pdf`, archivo_ruta: `PIO/2026-11/H7R13_${x.numero_factura}.pdf`,
+  importe_total: x.importe, base_imponible_total: null, iva_total: null, recargo_equivalencia_total: null, cuadre_fiscal_correcto: null,
+  diferencia_cuadre: null, conciliacion_id: null, factura_provenance: { ficticio: true, fuente: 'FIXTURE_H7_REAL13' }, ...cambios,
+});
+const FACTURAS_H7R13 = [
+  filaH7R13('f0000000-0000-4000-8000-000000000005', H7_REAL13.interhogar, { proveedor_literal: H7_REAL13.interhogar.literal, proveedor_cif: null,
+    proveedor_nif_documental: H7_REAL13.interhogar.cif, tipo_documento: 'FACTURA', tipo_documento_documental: 'FACTURA' }),
+  filaH7R13('f0000000-0000-4000-8000-000000000004', H7_REAL13.cofares, { proveedor_cif: null, proveedor_nif_documental: null,
+    tipo_documento: 'FACTURA', tipo_documento_documental: null }),
+];
+const vencimientoH7R13 = (f, x, literal) => ({
+  vencimiento_id: x.vencimiento_id, factura_id: f.factura_id, numero_factura: f.numero_factura, proveedor: f.proveedor, orden: 1,
+  fecha_vencimiento: x.fecha_vencimiento, importe: x.importe, literal, importe_factura: x.importe, vencimientos_factura: 1,
+  estado_normalizacion: f.estado_normalizacion, estado_conciliacion_cf: f.estado_conciliacion_cf, estado_revision: f.estado_revision,
+  tipo_documento: f.tipo_documento, tipo_documento_documental: f.tipo_documento_documental, proveedor_cif: f.proveedor_cif,
+  proveedor_nif_documental: f.proveedor_nif_documental, proveedor_literal: f.proveedor_literal,
+});
+const VENCIMIENTOS_H7R13 = [
+  vencimientoH7R13(FACTURAS_H7R13[0], H7_REAL13.interhogar, 'Vto: 21/12/2026  18,90'),
+  vencimientoH7R13(FACTURAS_H7R13[1], H7_REAL13.cofares, 'VTO. 22/12/2026  250,00'),
+];
+/** Variante H7-REAL-13: juego base + F10 y F11 (Facturas, Vencimientos y sus detalles). Solo para pruebas y e2e. */
+export function generarH7Real13() {
+  const c = { ...comunes, facturas: [...comunes.facturas, ...FACTURAS_H7R13.map(filaFactura)], vencimientos: [...comunes.vencimientos, ...VENCIMIENTOS_H7R13] };
+  return {
+    facturas: construir.facturas(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(c, GENERADO_AT),
+    detalles: Object.fromEntries(FACTURAS_H7R13.map((r) => [r.factura_id, construir.facturaDetalle(filasDetalle(r, VENCIMIENTOS_H7R13), GENERADO_AT)])),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Casos H5: tipos de casado del detalle (todo ficticio; mismos importes que H3a, la conciliación no cambia)
 // ---------------------------------------------------------------------------
@@ -754,7 +806,7 @@ const comunes = {
   alertas_correcciones_aprobadas: ALERTA_CORRECCIONES,
 };
 
-function filasDetalle(r) {
+function filasDetalle(r, extra = []) {
   const id = r.factura_id;
   const ls = lineas.filter((l) => l.factura_id === id);
   const historial = [...historialH3a.map(sinFarmacia), ...HISTORIAL_H3B]
@@ -775,7 +827,7 @@ function filasDetalle(r) {
     }],
     factura_lineas: ls,
     factura_impuestos: impuestosH5(r),
-    factura_vencimientos: vencimientos.filter((v) => v.factura_id === id),
+    factura_vencimientos: [...vencimientos, ...extra].filter((v) => v.factura_id === id),
     // Una fila por albarán documental (R17: dos detalles con el mismo origen).
     factura_albaranes_extraidos: ls.filter((l, i) => l.factura_albaran_extraido_id
       && ls.findIndex((x) => x.factura_albaran_extraido_id === l.factura_albaran_extraido_id) === i).map((l) => ({
@@ -821,4 +873,7 @@ if (import.meta.main) {
     writeFileSync(join(DTO, fichero), JSON.stringify(dto, null, 2) + '\n', 'utf8');
     console.log(`escrito dto/${fichero}`);
   }
+  // H7-REAL-13: variante aparte (no cambia el juego base).
+  writeFileSync(join(DTO, 'h7_real13.json'), JSON.stringify(generarH7Real13(), null, 2) + '\n', 'utf8');
+  console.log('escrito dto/h7_real13.json');
 }

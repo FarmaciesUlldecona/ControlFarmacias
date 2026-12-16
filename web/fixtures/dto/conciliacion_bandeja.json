@@ -11,6 +11,7 @@
   },
   "facturas": [
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000005",
       "documento_id": "d0000000-0000-4000-8000-000000000004",
       "archivo_nombre": "Hefame_889120.pdf",
@@ -241,6 +242,7 @@
         "tipo_documento": "FACTURA",
         "tipo_documento_documental": null,
         "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
         "proveedor": "HEFAME",
         "orden": 1,
         "fecha_vencimiento": "2026-11-07",
@@ -267,6 +269,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000007",
       "documento_id": "d0000000-0000-4000-8000-000000000006",
       "archivo_nombre": "Cofares_abono_0912.pdf",
@@ -535,6 +538,7 @@
         "tipo_documento": "ABONO",
         "tipo_documento_documental": "ABONO",
         "sentido": "ABONO",
+        "excepcion_presentacion": null,
         "proveedor": "COFARES",
         "orden": 1,
         "fecha_vencimiento": "2026-11-21",
@@ -561,6 +565,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000003",
       "documento_id": "d0000000-0000-4000-8000-000000000003",
       "archivo_nombre": "Cofares_lote_15-10-2026.pdf",
@@ -791,6 +796,7 @@
         "tipo_documento": "FACTURA_RECTIFICATIVA",
         "tipo_documento_documental": "FACTURA_RECTIFICATIVA",
         "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
         "proveedor": "COFARES",
         "orden": 1,
         "fecha_vencimiento": "2026-11-14",
@@ -817,6 +823,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000006",
       "documento_id": "d0000000-0000-4000-8000-000000000005",
       "archivo_nombre": "Fedefarma_scan_0447.pdf",
@@ -876,6 +883,7 @@
         "tipo_documento": "OTRO",
         "tipo_documento_documental": "OTRO",
         "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
         "proveedor": "FEDEFARMA",
         "orden": 1,
         "fecha_vencimiento": "2026-11-19",
@@ -902,6 +910,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000008",
       "documento_id": "d0000000-0000-4000-8000-000000000007",
       "archivo_nombre": "Alliance_AL-26-100231_copia.pdf",
@@ -919,7 +928,7 @@
       "proveedor": "ALLIANCEHEALTHCARECENCORA",
       "proveedor_literal": "ALLIANCEHEALTHCARECENCORA",
       "proveedor_cif": null,
-      "proveedor_nif_documental": "B00000003",
+      "proveedor_nif_documental": "A50004324",
       "id_proveedor_albaranes": "0002",
       "base_imponible_total": 136.78,
       "iva_total": 13.68,
@@ -952,7 +961,7 @@
         "DIFERENCIA": 0,
         "NO_EVALUABLE": 0
       },
-      "proveedor_grupo": "cif:B00000003",
+      "proveedor_grupo": "cif:A50004324",
       "proveedor_etiqueta": "ALLIANCEHEALTHCARECENCORA",
       "vencimiento_proximo": {
         "vencimiento_id": "90000000-0000-4000-8000-000000000010",
@@ -961,6 +970,7 @@
         "tipo_documento": "OTRO",
         "tipo_documento_documental": "FACTURA_DUPLICADO",
         "sentido": "CARGO",
+        "excepcion_presentacion": null,
         "proveedor": "ALLIANCEHEALTHCARECENCORA",
         "orden": 1,
         "fecha_vencimiento": "2026-11-04",
@@ -987,6 +997,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000004",
       "documento_id": "d0000000-0000-4000-8000-000000000003",
       "archivo_nombre": "Cofares_lote_15-10-2026.pdf",
@@ -1217,6 +1228,7 @@
         "tipo_documento": "FACTURA",
         "tipo_documento_documental": "FACTURA",
         "sentido": "CARGO",
+        "excepcion_presentacion": null,
         "proveedor": "COFARES",
         "orden": 2,
         "fecha_vencimiento": "2026-11-15",
@@ -1243,6 +1255,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000002",
       "documento_id": "d0000000-0000-4000-8000-000000000002",
       "archivo_nombre": "Alliance_AL-26-100577.pdf",
@@ -1260,7 +1273,7 @@
       "proveedor": "ALLIANCEHEALTHCARECENCORA",
       "proveedor_literal": "Alliance Healthcare España",
       "proveedor_cif": null,
-      "proveedor_nif_documental": "b-00000003",
+      "proveedor_nif_documental": "a-50004324",
       "id_proveedor_albaranes": "0002",
       "base_imponible_total": 423.9,
       "iva_total": 42.39,
@@ -1692,7 +1705,7 @@
         "DIFERENCIA": 2,
         "NO_EVALUABLE": 1
       },
-      "proveedor_grupo": "cif:B00000003",
+      "proveedor_grupo": "cif:A50004324",
       "proveedor_etiqueta": "ALLIANCEHEALTHCARECENCORA",
       "vencimiento_proximo": {
         "vencimiento_id": "90000000-0000-4000-8000-000000000002",
@@ -1701,6 +1714,7 @@
         "tipo_documento": "FACTURA",
         "tipo_documento_documental": "FACTURA",
         "sentido": "CARGO",
+        "excepcion_presentacion": null,
         "proveedor": "ALLIANCEHEALTHCARECENCORA",
         "orden": 1,
         "fecha_vencimiento": "2026-11-11",
@@ -1727,6 +1741,7 @@
       }
     },
     {
+      "excepcion_presentacion": null,
       "factura_id": "f0000000-0000-4000-8000-000000000001",
       "documento_id": "d0000000-0000-4000-8000-000000000001",
       "archivo_nombre": "Alliance_AL-26-100231.pdf",
@@ -1744,7 +1759,7 @@
       "proveedor": "ALLIANCEHEALTHCARECENCORA",
       "proveedor_literal": "ALLIANCEHEALTHCARECENCORA",
       "proveedor_cif": null,
-      "proveedor_nif_documental": "B00000003",
+      "proveedor_nif_documental": "A50004324",
       "id_proveedor_albaranes": "0002",
       "base_imponible_total": 136.78,
       "iva_total": 13.68,
@@ -1872,7 +1887,7 @@
         "DIFERENCIA": 0,
         "NO_EVALUABLE": 0
       },
-      "proveedor_grupo": "cif:B00000003",
+      "proveedor_grupo": "cif:A50004324",
       "proveedor_etiqueta": "ALLIANCEHEALTHCARECENCORA",
       "vencimiento_proximo": {
         "vencimiento_id": "90000000-0000-4000-8000-000000000001",
@@ -1881,6 +1896,7 @@
         "tipo_documento": "FACTURA",
         "tipo_documento_documental": "FACTURA",
         "sentido": "CARGO",
+        "excepcion_presentacion": null,
         "proveedor": "ALLIANCEHEALTHCARECENCORA",
         "orden": 1,
         "fecha_vencimiento": "2026-11-04",
@@ -1909,7 +1925,7 @@
   ],
   "proveedores_filtro": [
     {
-      "clave": "cif:B00000003",
+      "clave": "cif:A50004324",
       "etiqueta": "ALLIANCEHEALTHCARECENCORA",
       "comercial": "ALLIANCE",
       "sin_cif": false,

@@ -3,7 +3,7 @@
 // Pestañas, filtros, búsqueda, orden y página viven en la URL (?pestana=…&q=…), así "Volver" conserva el listado.
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ESTADO_NO_REQUIERE_CONCILIACION, noRequiereConciliacion, type FacturaListado, type FacturasDTO, type OpcionFiltroProveedor } from '../server/contrato.ts';
+import { ESTADO_NO_REQUIERE_CONCILIACION, MARCA_CIF_DERIVADO, noRequiereConciliacion, type FacturaListado, type FacturasDTO, type OpcionFiltroProveedor } from '../server/contrato.ts';
 import {
   OPCIONES_CONCILIACION, OPCIONES_NORMALIZACION, OPCIONES_REVISION, etiquetaConciliacion, etiquetaNormalizacion,
   coincideImporte, etiquetaRevision, insigniasFactura,
@@ -201,7 +201,10 @@ function Proveedor({ f, opcion }: { f: FacturaListado; opcion: OpcionFiltroProve
   return (
     <span className="celda-proveedor">
       <NombreProveedor comercial={f.proveedor_comercial} razon={f.proveedor_razon_social} respaldo={f.proveedor_etiqueta} />
-      {opcion?.sin_cif && <span className="nota-celda">sin CIF</span>}
+      {/* H7-REAL-13: excepción de presentación: CIF derivado (no impreso) en vez de «sin CIF». */}
+      {f.excepcion_presentacion?.cif_derivado
+        ? <span className="nota-celda" data-cif-derivado={f.excepcion_presentacion.cif_derivado} title={f.excepcion_presentacion.motivo}>CIF {f.excepcion_presentacion.cif_derivado} · {MARCA_CIF_DERIVADO}</span>
+        : opcion?.sin_cif && <span className="nota-celda">sin CIF</span>}
     </span>
   );
 }

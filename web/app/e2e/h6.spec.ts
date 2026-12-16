@@ -36,7 +36,7 @@ async function restaurar(page: Page) {
   }
   const forma = (cif: string) => d.proveedores.find((p) => p.cif === cif);
   if (!forma('A00000001')?.por_defecto) await api(page, 'PUT', '/api/pagos/formas/A00000001', { forma: null });
-  for (const cif of ['B00000003', 'F30004444']) if (forma(cif)?.forma !== 'TRANSFERENCIA') await api(page, 'PUT', `/api/pagos/formas/${cif}`, { forma: 'TRANSFERENCIA' });
+  for (const cif of ['A50004324', 'F30004444']) if (forma(cif)?.forma !== 'TRANSFERENCIA') await api(page, 'PUT', `/api/pagos/formas/${cif}`, { forma: 'TRANSFERENCIA' });
 }
 
 test.describe('PC 1440', () => {

@@ -3,8 +3,8 @@
   "generado_at": "2026-11-02T08:00:00+00:00",
   "proveedores": [
     {
-      "clave": "cif:B00000003",
-      "cif": "B00000003",
+      "clave": "cif:A50004324",
+      "cif": "A50004324",
       "sin_cif": false,
       "etiqueta": "ALLIANCEHEALTHCARECENCORA",
       "comercial": "ALLIANCE",
@@ -86,7 +86,7 @@
     ],
     "filas": [
       {
-        "clave": "cif:B00000003",
+        "clave": "cif:A50004324",
         "proveedor": "ALLIANCEHEALTHCARECENCORA",
         "comercial": "ALLIANCE",
         "sin_cif": false,

@@ -214,8 +214,8 @@ describe('H6-REAL: historial y fuente desde las filas', () => {
     assert.throws(() => fuenteDesdeFilas(HOY, { marcas: [filaMarca(7, { forma: 'CHEQUE' })], formas: [], historial: [] }), /VALOR_NO_PREVISTO: forma/);
     assert.throws(() => fuenteDesdeFilas(HOY, { marcas: [filaMarca(7, { origen: 'BANCO' })], formas: [], historial: [] }), /VALOR_NO_PREVISTO: origen/);
     assert.throws(() => fuenteDesdeFilas(HOY, { marcas: [filaMarca(7), filaMarca(7)], formas: [], historial: [] }), /MARCAS_VIGENTES_DUPLICADAS/);
-    const f = fuenteDesdeFilas(HOY, { marcas: [filaMarca(7)], formas: [{ id: 'x', farmacia: 'PIO', cif: 'B00000003', forma: 'EFECTIVO', anulada: false }], historial: [] });
-    assert.deepEqual([f.marcas.get(claveVencimiento(venc(7).factura_id, 1))?.importe, f.formas.get('B00000003')], [288, 'EFECTIVO']);
+    const f = fuenteDesdeFilas(HOY, { marcas: [filaMarca(7)], formas: [{ id: 'x', farmacia: 'PIO', cif: 'A50004324', forma: 'EFECTIVO', anulada: false }], historial: [] });
+    assert.deepEqual([f.marcas.get(claveVencimiento(venc(7).factura_id, 1))?.importe, f.formas.get('A50004324')], [288, 'EFECTIVO']);
   });
 });
 
@@ -313,19 +313,19 @@ describe('H6-REAL: API con la base simulada (cf_lectura lee; cf_pagos_web escrib
   });
 
   test('forma por CIF: cambiar = anular + insertar en la misma transacción (un evento FORMA); null = solo anular', async () => {
-    const bd = crearBd({ formas: [{ id: randomUUID(), farmacia: 'PIO', cif: 'B00000003', forma: 'TRANSFERENCIA', anulada: false, created_at: AHORA, updated_at: AHORA }] });
+    const bd = crearBd({ formas: [{ id: randomUUID(), farmacia: 'PIO', cif: 'A50004324', forma: 'TRANSFERENCIA', anulada: false, created_at: AHORA, updated_at: AHORA }] });
     const s = await servidor(bd);
     apps.push(s.app);
-    assert.equal((await s.put('/api/pagos/formas/B00000003', { forma: 'EFECTIVO' })).statusCode, 200);
+    assert.equal((await s.put('/api/pagos/formas/A50004324', { forma: 'EFECTIVO' })).statusCode, 200);
     assert.deepEqual(sqls(bd.log), ['begin', SQL_PAGOS.autor, SQL_PAGOS.formaBloqueo, SQL_PAGOS.anularForma, SQL_PAGOS.insertarForma, 'commit']);
     assert.equal(new Set(bd.log.map((c) => c.cliente)).size, 1);
     let d = await s.get();
     assert.deepEqual([d.historial[0].accion, d.historial[0].forma, d.historial[0].forma_anterior], ['FORMA', 'EFECTIVO', 'TRANSFERENCIA']);
-    assert.equal(d.proveedores.find((p: { cif: string }) => p.cif === 'B00000003').forma, 'EFECTIVO');
-    assert.equal((await s.put('/api/pagos/formas/B00000003', { forma: 'EFECTIVO' })).json().error, 'SIN_CAMBIOS');
-    assert.equal((await s.put('/api/pagos/formas/B00000003', { forma: null })).statusCode, 200);
+    assert.equal(d.proveedores.find((p: { cif: string }) => p.cif === 'A50004324').forma, 'EFECTIVO');
+    assert.equal((await s.put('/api/pagos/formas/A50004324', { forma: 'EFECTIVO' })).json().error, 'SIN_CAMBIOS');
+    assert.equal((await s.put('/api/pagos/formas/A50004324', { forma: null })).statusCode, 200);
     d = await s.get();
-    assert.deepEqual([d.historial[0].accion, d.proveedores.find((p: { cif: string }) => p.cif === 'B00000003').por_defecto], ['FORMA_POR_DEFECTO', true]);
+    assert.deepEqual([d.historial[0].accion, d.proveedores.find((p: { cif: string }) => p.cif === 'A50004324').por_defecto], ['FORMA_POR_DEFECTO', true]);
     assert.equal(bd.formas.length, 2); // nada se borra
   });
 
@@ -400,7 +400,7 @@ describe('H6-REAL: API con la base simulada (cf_lectura lee; cf_pagos_web escrib
       ['POST', '/api/pagos/marcas', { vencimientos: [id(2)], fecha_pago: HOY, forma: null }],
       ['POST', '/api/pagos/marcas/domiciliados', { vencimientos: [id(4)] }],
       ['PUT', `/api/pagos/marcas/${String(bd.marcas[0].id)}/anular`, { confirmar: true }],
-      ['PUT', '/api/pagos/formas/B00000003', { forma: 'TRANSFERENCIA' }],
+      ['PUT', '/api/pagos/formas/A50004324', { forma: 'TRANSFERENCIA' }],
     ] as const) {
       const r = await s.app.inject({ method, url, headers: W, payload: JSON.stringify(body) });
       assert.deepEqual([r.statusCode, r.json()], [503, { error: 'CREDENCIAL_PAGOS_AUSENTE', mensaje: MENSAJES_PAGOS.CREDENCIAL_PAGOS_AUSENTE.mensaje }], `${method} ${url}`);

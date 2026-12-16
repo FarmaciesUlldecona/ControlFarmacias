@@ -26,6 +26,7 @@ import {
   type BloqueTotal, type ColorEstadoPago, type EventoPagoVista, type FilaVencimientoPago, type MarcaHuerfana, type MarcaVista,
   type FormaEfectiva, type FormaPago, type MotivoNoMarcable, type PantallaVencimientosDTO, type ProveedorPagoVista, type TotalPeriodo,
 } from '../server/pagos/pagos.ts';
+import { MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion } from '../server/contrato.ts';
 import { ErrorApi, enviar, useApiRecargable } from './api.ts';
 import { CalendarioVencimientos, textoFiltroCalendario } from './calendario_vencimientos.tsx';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
@@ -86,6 +87,9 @@ function Importe({ f }: { f: FilaVencimientoPago }) {
 }
 
 function Sentido({ f }: { f: FilaVencimientoPago }) {
+  // H7-REAL-13 (corrección S7): excepción de presentación: etiqueta gris informativa; el sentido sigue no documentado.
+  const etiqueta = etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion);
+  if (etiqueta !== null) return <span className="insignia n" data-sentido={f.sentido} data-tipo-no-impreso>{etiqueta}</span>;
   return f.sentido === 'NO_DOCUMENTADO'
     ? <span className="insignia o" data-sentido={f.sentido} title="Sentido no documentado: no suma como cargo ni como abono">{TEXTO_SENTIDO[f.sentido].toLowerCase()}</span>
     : <span className={`ve-sentido ${f.sentido === 'ABONO' ? 'abono' : ''}`} data-sentido={f.sentido}>{TEXTO_SENTIDO[f.sentido]}</span>;
@@ -97,6 +101,10 @@ function Forma({ f }: { f: FilaVencimientoPago }) {
       {TEXTO_FORMA[f.forma_pago]}
       {f.forma_por_defecto && <span className="nota-celda">por defecto</span>}
       {f.sin_cif && <span className="nota-celda ve-sin-cif" data-sin-cif>sin CIF · se trata como transferencia</span>}
+      {/* H7-REAL-13: excepción de presentación: CIF mostrado, derivado (no impreso); la forma de pago no cambia. */}
+      {f.excepcion_presentacion?.cif_derivado && (
+        <span className="nota-celda" data-cif-derivado={f.excepcion_presentacion.cif_derivado} title={f.excepcion_presentacion.motivo}>CIF {f.excepcion_presentacion.cif_derivado} · {MARCA_CIF_DERIVADO}</span>
+      )}
     </span>
   );
 }

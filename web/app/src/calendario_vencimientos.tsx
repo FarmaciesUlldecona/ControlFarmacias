@@ -16,6 +16,7 @@ import {
 import {
   DICCIONARIO_ESTADOS, TEXTO_CARGO_NEGATIVO, sumarDiasIso, textoEstadoPago, type ColorEstadoPago, type FilaVencimientoPago,
 } from '../server/pagos/pagos.ts';
+import { etiquetaSentidoExcepcion } from '../server/contrato.ts';
 import { euros, plural } from './formato.ts';
 
 // ---------------------------------------------------------------------------
@@ -133,7 +134,10 @@ function DetallePagos({ filas, r, max }: { filas: FilaVencimientoPago[]; r: Resu
               <span className="vc-pago-importe">
                 {imp === null ? <span className="desconocido">importe pendiente</span> : imp}
                 {f.cargo_negativo && <span className="vc-pago-aviso">{TEXTO_CARGO_NEGATIVO}</span>}
-                {f.sentido === 'NO_DOCUMENTADO' && imp !== null && <span className="vc-pago-aviso">sentido no documentado</span>}
+                {f.sentido === 'NO_DOCUMENTADO' && imp !== null && (etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion) !== null
+                  // H7-REAL-13 (corrección S7): excepción de presentación: etiqueta gris informativa en vez del aviso.
+                  ? <span className="nota-celda" data-tipo-no-impreso>{etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion)}</span>
+                  : <span className="vc-pago-aviso">sentido no documentado</span>)}
               </span>
               <span className={`insignia ${CLASE_ESTADO[d.color]} vc-pago-estado`} data-estado-pago={f.estado_pago}>{textoEstadoPago(f.estado_pago, f.sentido)}</span>
             </li>

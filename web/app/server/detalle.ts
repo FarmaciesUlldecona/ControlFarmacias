@@ -11,7 +11,7 @@
  * Solo sintaxis TypeScript borrable (Node la ejecuta sin compilar).
  */
 import {
-  CODIGOS_SENTIDO, TEXTO_INCIDENCIA, TEXTO_VENCIMIENTO_SIN_SENTIDO, idProveedorR9, textoIncidencia,
+  CODIGOS_SENTIDO, TEXTO_INCIDENCIA, TEXTO_VENCIMIENTO_SIN_SENTIDO, etiquetaSentidoExcepcion, idProveedorR9, textoIncidencia,
   type Color, type FacturaDetalleDTO, type FacturaResumen, type Importe, type LineaConciliacion,
 } from './contrato.ts';
 import { canonicalizarProveedor } from './proveedor_comercial.ts';
@@ -436,7 +436,11 @@ export function avisosFactura(d: FacturaDetalleDTO): AvisoDetalle[] {
     out.push({ clave: 'normalizacion', color: 'naranja', codigo: 'REQUIERE_REVISION', texto: 'Faltan datos de la factura por revisar', detalle: null });
   }
   if (f.sentido === 'NO_DOCUMENTADO') {
-    out.push({ clave: 'sentido', color: 'naranja', codigo: null, texto: TEXTO_VENCIMIENTO_SIN_SENTIDO, detalle: null });
+    // H7-REAL-13 (corrección S7): excepción de presentación: etiqueta gris informativa en vez del aviso naranja.
+    const etiqueta = etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion);
+    out.push(etiqueta !== null
+      ? { clave: 'sentido-tipo-no-impreso', color: 'gris', codigo: null, texto: etiqueta, detalle: null }
+      : { clave: 'sentido', color: 'naranja', codigo: null, texto: TEXTO_VENCIMIENTO_SIN_SENTIDO, detalle: null });
   }
   const pendientes = d.vencimientos.filter((v) => v.importe === null).length;
   if (pendientes > 0) {
@@ -488,17 +492,23 @@ export function textoEvento(evento: string): string {
 // Listado: insignias
 // ---------------------------------------------------------------------------
 
-export interface Insignia { clave: 'posible-duplicado' | 'abono' | 'sentido-no-documentado'; texto: string; color: Color }
+export interface Insignia { clave: 'posible-duplicado' | 'abono' | 'sentido-no-documentado' | 'tipo-no-impreso'; texto: string; color: Color }
 
 /**
  * Insignias del listado. "abono" y "sentido no documentado": sentido de la regla de Pío (H4c-2, solo
  * datos_extraidos.tipo_documento.valor). "posible duplicado": incidencia POSIBLE_DUPLICADO abierta.
+ * H7-REAL-13 (corrección S7): con excepción de presentación, el sentido no documentado se presenta con la etiqueta
+ * gris «Tipo no impreso…» (solo presentación: el sentido sigue NO_DOCUMENTADO y no suma).
  */
-export function insigniasFactura(f: Pick<FacturaResumen, 'sentido'> & { posible_duplicado: boolean }): Insignia[] {
+export function insigniasFactura(f: Pick<FacturaResumen, 'sentido' | 'excepcion_presentacion'> & { posible_duplicado: boolean }): Insignia[] {
   const out: Insignia[] = [];
   if (f.posible_duplicado) out.push({ clave: 'posible-duplicado', texto: 'posible duplicado', color: 'naranja' });
   if (f.sentido === 'ABONO') out.push({ clave: 'abono', texto: 'abono', color: 'azul' });
-  if (f.sentido === 'NO_DOCUMENTADO') out.push({ clave: 'sentido-no-documentado', texto: 'sentido no documentado', color: 'naranja' });
+  if (f.sentido === 'NO_DOCUMENTADO') {
+    const etiqueta = etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion);
+    out.push(etiqueta !== null ? { clave: 'tipo-no-impreso', texto: etiqueta, color: 'gris' }
+      : { clave: 'sentido-no-documentado', texto: 'sentido no documentado', color: 'naranja' });
+  }
   return out;
 }
 

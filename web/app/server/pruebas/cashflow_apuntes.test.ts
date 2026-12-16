@@ -69,7 +69,7 @@ const alta = (o: Partial<AltaApunte> = {}): AltaApunte => ({
 });
 const rec = (o: Partial<AltaApunte> = {}) => alta({ tipo: 'RECURRENTE', fecha: null, frecuencia: 'MENSUAL', dia: 31, inicio: '2027-01-31', fin: null, ...o });
 const venc = (o: Partial<VencimientoCashflow> = {}): VencimientoCashflow => ({
-  vencimiento_id: 'v1', factura_id: U(900), vencimiento_orden: 1, numero_factura: 'AL-1', proveedor_comercial: 'ALLIANCE', proveedor_cif: 'B00000003',
+  vencimiento_id: 'v1', factura_id: U(900), vencimiento_orden: 1, numero_factura: 'AL-1', proveedor_comercial: 'ALLIANCE', proveedor_cif: 'A50004324',
   proveedor_nombre: 'ALLIANCE', fecha_vencimiento: '2026-11-16', importe: 472.22, sentido: 'CARGO', estado_pago: 'PENDIENTE', fecha_pago: null, cargo_negativo: false, ...o,
 });
 const codigo = (f: ReturnType<typeof comprobarAlta>) => f?.codigo ?? null;
@@ -440,7 +440,7 @@ describe('H7-AP1: semilla de FIXTURES', () => {
     assert.deepEqual([r.avisos.find((x) => x.tipo === 'rojo')?.importe, sin.avisos.find((x) => x.tipo === 'rojo')?.importe], [2237.51, 2737.51]);
     // Sin sugerencias en la semilla (el único vencimiento futuro con concepto es ALLIANCE 11–20/11, sin apunte).
     assert.equal(candidatosSustitucion({ datos, previsiones: p }, vencs).length, 0);
-    assert.ok(vencs.some((v) => v.vencimiento_orden === 1 && v.proveedor_cif === 'B00000003'));
+    assert.ok(vencs.some((v) => v.vencimiento_orden === 1 && v.proveedor_cif === 'A50004324'));
     // «Apuntes manuales»: sueltos vigentes 2, recurrente 1 con sus próximas, anulados 1.
     const lista = listaApuntes({ datos, previsiones: p }, null);
     assert.deepEqual([lista.sueltos.length, lista.recurrentes.length, lista.recurrentes[0].proximas.length, lista.recurrentes[0].anuladas.length, lista.anulados], [2, 1, 6, 1, 1]);

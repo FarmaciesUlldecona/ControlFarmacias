@@ -337,6 +337,39 @@ export const CONCEPTOS_DE_BAJA: readonly ConceptoDeBaja[] = [
   { concepto: 'DERMOFARMACIA', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 03/12/2026' },
   { categoria: 'Sueldo titular', cuentas: ['PIO', 'RITA'], desde: '2026-12-01', cita: 'decisión de Pío, 03/12/2026' },
 ];
+/**
+ * H7-REAL-13: conceptos SIN PREVISIÓN (pagos esporádicos al contado, sin mensualidades). Único punto. Nombre EXACTO
+ * (normal(): sin mayúsculas, acentos ni espacios dobles; nunca por prefijo) que tiene que coincidir con exactamente una
+ * línea (categoría + concepto) de la cuenta; con ninguna o con varias no se aplica (falla cerrado) y se cuenta. En las
+ * decenas futuras no hay estimación (ni media ni año anterior): previsión 0. Lo real pasado se ve; el Excel futuro, los
+ * apuntes manuales y los vencimientos del sistema sí cuentan. No es una baja: la fila sigue.
+ */
+export const CITA_SIN_PREVISION = 'Pío 14/12: pagos esporádicos al contado, sin mensualidades';
+export interface ConceptoSinPrevision { concepto: string; cuentas: readonly CuentaCashflow[]; cita: string }
+export const CONCEPTOS_SIN_PREVISION: readonly ConceptoSinPrevision[] = [
+  { concepto: 'PAGOS MEJORAR FARMA', cuentas: ['PIO', 'RITA'], cita: CITA_SIN_PREVISION },
+  { concepto: 'PAGOS PARA MEJORAR FARMA', cuentas: ['PIO', 'RITA'], cita: CITA_SIN_PREVISION },
+];
+export const TEXTO_SIN_PREVISION = 'Sin previsión: pagos esporádicos; anota un apunte si hay un pago previsto';
+/** H7-REAL-13: CONCEPTOS_SIN_PREVISION de una cuenta contra sus pares categoría + concepto (tras equivalencias). */
+export function resolverSinPrevision(cuenta: string, pares: Iterable<{ categoria: string; concepto: string }>,
+  tabla: readonly ConceptoSinPrevision[] = CONCEPTOS_SIN_PREVISION): { mapa: Map<string, { cita: string }>; aplicados: number; sin_coincidencia: number; ambiguos: number } {
+  const unicos = new Map<string, { categoria: string; concepto: string }>();
+  for (const p of pares) unicos.set(`${p.categoria}\u0000${p.concepto}`, p);
+  const mapa = new Map<string, { cita: string }>();
+  let aplicados = 0;
+  let sin = 0;
+  let amb = 0;
+  for (const e of tabla) {
+    if (!(e.cuentas as readonly string[]).includes(cuenta)) continue;
+    const xs = [...unicos.values()].filter((p) => normal(p.concepto) === normal(e.concepto));
+    if (xs.length === 0) { sin += 1; continue; }
+    if (xs.length > 1) { amb += 1; continue; }
+    mapa.set(claveLinea(xs[0].categoria, xs[0].concepto), { cita: e.cita });
+    aplicados += 1;
+  }
+  return { mapa, aplicados, sin_coincidencia: sin, ambiguos: amb };
+}
 /** Nombre de una categoría sin el prefijo RE/RS (sin mayúsculas, acentos ni espacios dobles). */
 const nombreCategoria = (categoria: string) => normal(categoria).replace(/^R[ES]\s+/, '');
 /** H7-REAL-12: ¿la categoría del Excel es la que se nombra (con o sin «RE »/«RS »)? */
@@ -965,6 +998,8 @@ export interface Linea {
   cuenta: CuentaCashflow;
   /** H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA); null = no. */
   baja: BajaLinea | null;
+  /** H7-REAL-13: concepto de CONCEPTOS_SIN_PREVISION (sin estimación en las decenas futuras); null = no. */
+  sin_prevision?: { cita: string } | null;
   /** H7-REAL-12: concepto de CONCEPTOS_SIEMPRE_VISIBLES (hueco = no está en el Excel: se crea al guardar un apunte). */
   siempre_visible: { cita: string; hueco: boolean } | null;
   /** H7-REAL-12: línea reclasificada (RECLASIFICACION_CONCEPTOS): categoría del Excel, cita y mayorista. */
@@ -1080,6 +1115,11 @@ export interface ResultadoCashflow {
   equivalencias: { filas: Record<string, number>; ambiguas: number; sin_coincidencia: number; cuenta_distinta: number };
   /** H7-REAL-11: CONCEPTOS_DE_BAJA: aplicados por cuenta y prefijos sin aplicar (ninguno o varios conceptos). */
   bajas: { aplicados: Record<string, number>; sin_coincidencia: number; ambiguos: number };
+  /**
+   * H7-REAL-13: CONCEPTOS_SIN_PREVISION: aplicados por cuenta, sin aplicar (ninguna o varias líneas) y euros al mes de
+   * estimación evitada (Σ |estimación por decena| que habría antes de la regla por mes ÷ meses futuros, en euros enteros).
+   */
+  sin_prevision: { aplicados: Record<string, number>; sin_coincidencia: number; ambiguos: number; eur_mes_evitado: number };
   /** H7-REAL-12: RECLASIFICACION_CONCEPTOS: aplicadas y filas del Excel reclasificadas por cuenta; sin aplicar (ninguno o varios). */
   reclasificaciones: { aplicadas: Record<string, number>; filas: Record<string, number>; sin_coincidencia: number; ambiguas: number };
   /** H7-REAL-12: CONCEPTOS_SIEMPRE_VISIBLES resueltos, por cuenta (estado, categoría y concepto exactos). */
@@ -1296,6 +1336,8 @@ export function calcularCashflow(
       /** H7-REAL-12: tablas de decisiones (por defecto, las constantes; las pruebas comparan con otras, p. ej. vacías). */
       tablas?: {
         reclasificaciones?: readonly Reclasificacion[]; bajas?: readonly ConceptoDeBaja[]; siempre_visibles?: readonly ConceptoSiempreVisible[];
+        /** H7-REAL-13: CONCEPTOS_SIN_PREVISION. */
+        sin_prevision?: readonly ConceptoSinPrevision[];
         /** H7-VENC-2: CONCEPTOS_CON_CIF. */
         conceptos_cif?: readonly ConceptoConCif[];
       };
@@ -1315,6 +1357,7 @@ export function calcularCashflow(
   };
   const tablaReclas = dto.tablas?.reclasificaciones ?? RECLASIFICACION_CONCEPTOS;
   const tablaBajas = dto.tablas?.bajas ?? CONCEPTOS_DE_BAJA;
+  const tablaSinPrevision = dto.tablas?.sin_prevision ?? CONCEPTOS_SIN_PREVISION;
   const tablaVisibles = dto.tablas?.siempre_visibles ?? CONCEPTOS_SIEMPRE_VISIBLES;
   const hoy = dto.hoy;
   // Cuentas: solo PIO y RITA, y solo si figuran en cf_cashflow_cuentas (falla cerrado).
@@ -1404,6 +1447,7 @@ export function calcularCashflow(
   let bajasSinCoincidencia = 0;
   let bajasAmbiguas = 0;
   const bajasAplicadas: Record<string, number> = {};
+  const sinPrev = { aplicados: {} as Record<string, number>, sin_coincidencia: 0, ambiguos: 0, evitado_c: 0, meses: 0 };
   const siempreVisibles: Record<string, SiempreVisibleResuelto[]> = {};
 
   for (const cuenta of cuentas) {
@@ -1440,6 +1484,11 @@ export function calcularCashflow(
     bajasAmbiguas += bajas.ambiguos;
     bajasAplicadas[cuenta] = bajas.aplicadas;
     const bajaDe = (l: Linea) => bajas.mapa.get(l.concepto) ?? bajas.categorias.get(l.categoria) ?? null;
+    // H7-REAL-13: conceptos sin previsión de esta cuenta (nombre exacto, contra las líneas del Excel tras equivalencias).
+    const sp = resolverSinPrevision(cuenta, filas, tablaSinPrevision);
+    sinPrev.aplicados[cuenta] = sp.aplicados;
+    sinPrev.sin_coincidencia += sp.sin_coincidencia;
+    sinPrev.ambiguos += sp.ambiguos;
     const grupos = new Map<string, Valida[]>();
     for (const f of filas) {
       const k = `${claveLinea(f.categoria, f.concepto)}\u0000${f.decena_inicio}`;
@@ -1598,6 +1647,7 @@ export function calcularCashflow(
     if (ultimaReal !== null) {
       const primera = primeraCuenta ?? ultimaReal;
       const futuras = decenas.filter((d) => !esReal(d));
+      sinPrev.meses = Math.max(sinPrev.meses, new Set(futuras.map((d) => d.slice(0, 7))).size);
       const desde12 = moverDecena(ultimaReal, -3 * VENTANA_FRECUENCIA_MESES);
       const desdeTerminado = moverDecena(ultimaReal, -3 * MESES_TERMINADO);
       const absC = (x: number) => Math.abs(cent(x));
@@ -1627,16 +1677,19 @@ export function calcularCashflow(
             delete l.celdas[d];
           }
         }
+        // H7-REAL-13: concepto sin previsión: ni esporádico ni terminado en los resúmenes (es esporádico por decisión).
+        const spl = sp.mapa.get(l.clave) ?? null;
+        if (spl !== null) l.sin_prevision = { cita: spl.cita };
         let regla: ReglaEstimacion | null = null;
         let motivo: MotivoEstimacion = 'MEDIA';
         if (CATEGORIAS_SIN_MEDIA.includes(l.clase)) regla = null;
         else if (esModeloTrimestral(l.categoria)) { regla = 'ANIO_ANTERIOR'; motivo = 'MODELO'; }
         else if (meses <= UMBRAL_ESPORADICO_MESES) {
           regla = 'ANIO_ANTERIOR'; motivo = 'ESPORADICO';
-          if (meses > 0) resumenCuenta.esporadicos.push({ categoria: l.categoria, concepto: l.concepto });
+          if (meses > 0 && spl === null) resumenCuenta.esporadicos.push({ categoria: l.categoria, concepto: l.concepto });
         } else if (ultimo !== null && ultimo <= desdeTerminado) {
           // H7-REAL-11: media mensual cuando estaba activo (Σ de la ventana ÷ meses del primero al último con movimiento).
-          if (bj === null) {
+          if (bj === null && spl === null) {
             const enVentana = conMovimiento.filter((d) => d > desde12);
             const primerMes = (enVentana[0] ?? ultimo).slice(0, 7);
             let n = 1;
@@ -1652,6 +1705,11 @@ export function calcularCashflow(
             const m0 = estimarCategoria(regla, d, porDecena, primera, ultimaReal, config);
             if (m0 !== null && m0.media !== null && cent(m0.media) !== 0) mediaDe.set(d, { ...m0, motivo, meses_con_movimiento: meses });
           }
+        }
+        // H7-REAL-13: sin previsión: la estimación que habría (antes de la regla por mes) solo se cuenta; no se aplica.
+        if (spl !== null) {
+          for (const m of mediaDe.values()) sinPrev.evitado_c += absC(m.media as number);
+          mediaDe.clear();
         }
         // Lo conocido de cada decena (y, para el recuento del doble cómputo evitado, la cifra de la regla por decena).
         const porDecenaAntes = new Map<string, number | null>();
@@ -2057,6 +2115,10 @@ export function calcularCashflow(
       cuenta_distinta: cuentas.reduce((a, c) => a + (equivalenciasDe.get(c)?.cuenta_distinta ?? 0), 0),
     },
     bajas: { aplicados: bajasAplicadas, sin_coincidencia: bajasSinCoincidencia, ambiguos: bajasAmbiguas },
+    sin_prevision: {
+      aplicados: sinPrev.aplicados, sin_coincidencia: sinPrev.sin_coincidencia, ambiguos: sinPrev.ambiguos,
+      eur_mes_evitado: sinPrev.meses === 0 ? 0 : Math.round(sinPrev.evitado_c / 100 / sinPrev.meses),
+    },
     reclasificaciones: {
       aplicadas: Object.fromEntries(cuentas.map((c) => [c, reclasDe.get(c)?.aplicadas ?? 0])),
       filas: Object.fromEntries(cuentas.map((c) => [c, filasReclasificadas[c] ?? 0])),

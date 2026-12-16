@@ -13,7 +13,7 @@ import { DICCIONARIO_ESTADOS } from '../server/pagos/pagos.ts';
 import {
   CUENTAS_CASHFLOW, ESTADO_REVISION_PROVISIONAL, TEXTO_FUENTE, TEXTO_POSIBLE_DUPLICADO, TEXTO_SIN_DATOS, TOLERANCIA_CUADRE_POR_IMPORTE, VISTAS_CUENTA,
   avisosColumna, calcularCashflow, celdaColumna, columnasVista, finDecena, porCategoria, resumenColumna, saldoColumna, tipoColumna, totalCategoria,
-  traspasosNoCompensados, variacionMensual, variacionOperativa, type TramoOperativo, type TramoVariacion,
+  traspasosNoCompensados, variacionMensual, variacionOperativa, TEXTO_SIN_PREVISION, type TramoOperativo, type TramoVariacion,
   type AvisoCashflow, type AvisoFactura, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
   type Linea, type ResultadoCashflow, type ResultadoVista, type ResumenFacturas, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
 } from '../server/cashflow/cashflow.ts';
@@ -456,6 +456,8 @@ interface Abrir {
   /** H7-AP1: celda de un concepto en la vista de una cuenta: desde ella se anota un apunte manual. */
   linea?: {
     cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[]; baja?: Linea['baja'];
+    /** H7-REAL-13: concepto sin previsión (CONCEPTOS_SIN_PREVISION). */
+    sin_prevision?: Linea['sin_prevision'];
     /** H7-REAL-12: reclasificada (el apunte se guarda con la categoría del Excel) y siempre visible (hueco: concepto nuevo). */
     reclasificada?: Linea['reclasificada']; siempre_visible?: Linea['siempre_visible'];
   };
@@ -575,7 +577,8 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
   // H7-REAL-11: los conceptos sin ninguna cifra en las columnas visibles no se muestran (el total no cambia); un concepto
   // dado de baja con Excel que ya no cuenta en ellas, sí (para verlo). H7-REAL-12: los conceptos siempre visibles, y todos
   // con «Mostrar conceptos vacíos».
-  const visible = (l: Linea) => mostrarVacios || l.siempre_visible !== null
+  // H7-REAL-13: un concepto sin previsión no es una baja: su fila sigue (para anotar un apunte si hay un pago previsto).
+  const visible = (l: Linea) => mostrarVacios || l.siempre_visible !== null || (l.sin_prevision ?? null) !== null
     || cols.some((c) => celdaColumna(l, c, v) !== null || (l.baja !== null && c.decenas.some((d) => d in (l.baja as NonNullable<Linea['baja']>).excel_ignorado)));
   const bloque = (gs0: typeof grupos) => gs0.map((g0) => ({ ...g0, lineas: g0.lineas.filter(visible) })).filter((g) => g.lineas.length > 0).map((g) => {
     // H7-REAL-4: una categoría de traspasos puede salir dos veces (internos y externos): clave propia.
@@ -600,16 +603,17 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
       </tr>,
       ...(abierta ? g.lineas.map((l) => (
         <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}${l.siempre_visible?.hueco ? ' hueco' : ''}`} data-cf-concepto={l.concepto} data-cf-cuenta-linea={l.cuenta}
-          data-cf-siempre-visible={l.siempre_visible ? (l.siempre_visible.hueco ? 'hueco' : 'excel') : undefined} data-cf-reclasificado={l.reclasificada ? l.reclasificada.de : undefined}>
+          data-cf-siempre-visible={l.siempre_visible ? (l.siempre_visible.hueco ? 'hueco' : 'excel') : undefined} data-cf-reclasificado={l.reclasificada ? l.reclasificada.de : undefined}
+          data-cf-sin-prevision={l.sin_prevision ? 'si' : undefined}>
           <th scope="row">
-            <span className="cf-concepto-nombre" title={`${nombre(l)}${l.incluye.length ? ` (incluye: ${l.incluye.join(', ')})` : ''}${l.baja ? ` · ${textoBaja(l.baja)}` : ''}${l.reclasificada ? ` · ${textoReclasificada(l.reclasificada)}` : ''}${l.siempre_visible?.hueco ? ' · no está en el Excel: el apunte lo crea como concepto nuevo' : ''}`}>
+            <span className="cf-concepto-nombre" title={`${nombre(l)}${l.incluye.length ? ` (incluye: ${l.incluye.join(', ')})` : ''}${l.baja ? ` · ${textoBaja(l.baja)}` : ''}${l.sin_prevision ? ` · ${TEXTO_SIN_PREVISION}` : ''}${l.reclasificada ? ` · ${textoReclasificada(l.reclasificada)}` : ''}${l.siempre_visible?.hueco ? ' · no está en el Excel: el apunte lo crea como concepto nuevo' : ''}`}>
               {l.concepto}{consolidado && <span className="cf-concepto-cuenta" data-cf-cuenta-etiqueta> · {l.cuenta}</span>}
               {l.baja && <span className="cf-concepto-baja" data-cf-baja-etiqueta> (baja)</span>}
               {l.siempre_visible?.hueco && <span className="cf-concepto-baja" data-cf-hueco-etiqueta> (sin datos en el Excel)</span>}
             </span>
           </th>
           {cols.map((c) => <CeldaTabla key={c.clave} c={celdaColumna(l, c, v)} col={c} titulo={`${nombre(l)} (${g.categoria})`} onAbrir={(a) => abrir({ ...a, incluye: l.incluye })} clave={`${k}|${nombre(l)}|${c.clave}`}
-            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja, reclasificada: l.reclasificada, siempre_visible: l.siempre_visible }} previsto={tipoColumna(v, c) !== 'real'} />)}
+            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja, sin_prevision: l.sin_prevision, reclasificada: l.reclasificada, siempre_visible: l.siempre_visible }} previsto={tipoColumna(v, c) !== 'real'} />)}
         </tr>
       )) : []),
     ];
@@ -960,6 +964,12 @@ function Desglose({ abrir, d, onCerrar, onCambio }: { abrir: Abrir; d: CashflowD
       {abrir.linea?.siempre_visible?.hueco && (
         <p className="cf-nota" data-cf-hueco-nota>
           <strong>{abrir.linea.concepto}</strong> no está en el Excel importado: se muestra siempre ({abrir.linea.siempre_visible.cita}) para anotar apuntes; el primer apunte lo crea como concepto nuevo.
+        </p>
+      )}
+      {/* H7-REAL-13: concepto sin previsión (CONCEPTOS_SIN_PREVISION), en el desglose de una columna con decenas futuras. */}
+      {abrir.linea?.sin_prevision && (abrir.celda === null || abrir.celda.tipo !== 'real') && (
+        <p className="cf-nota" data-cf-sin-prevision-nota title={abrir.linea.sin_prevision.cita}>
+          <strong>{TEXTO_SIN_PREVISION}</strong> ({abrir.linea.sin_prevision.cita}).
         </p>
       )}
       {/* H7-REAL-11: concepto dado de baja (CONCEPTOS_DE_BAJA). */}

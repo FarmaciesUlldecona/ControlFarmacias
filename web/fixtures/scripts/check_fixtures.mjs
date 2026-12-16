@@ -42,6 +42,9 @@ import { DEVOLUCIONES_H8_6, ULTIMA_FACTURA_ALLIANCE_H8_6 } from './gen_fixtures.
 import { NOTA_ABONO_EN_BLOQUE, PROVEEDORES_ABONO_EN_BLOQUE, clasificarAbonoEnBloque } from '../../app/server/contrato.ts';
 import { ALERTA_DUPLICADO, F05_SIN_TIPO_DOCUMENTAL, INCIDENCIAS_H4B, INCIDENCIAS_H4D, TIPO_DOCUMENTAL_H4C, VENCIMIENTOS_H6_3, generar } from './gen_fixtures.mjs';
 import { F09_SERVICIO, M48_SERVICIO, NOCHE_H8 } from './gen_fixtures.mjs';
+import { F10_INTERHOGAR, F11_COFARES_EXCEPCION, H7_REAL13, generarH7Real13 } from './gen_fixtures.mjs';
+import { EXCEPCIONES_PRESENTACION, MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, excepcionPresentacion } from '../../app/server/contrato.ts';
+import { CITA_SIN_PREVISION, CONCEPTOS_SIN_PREVISION, resolverSinPrevision } from '../../app/server/cashflow/cashflow.ts';
 import { noRequiereConciliacion } from '../../app/server/contrato.ts';
 import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
 import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
@@ -329,11 +332,11 @@ comprobar('H4b/H4c: proveedores agrupados por CIF (nunca proveedor_id); sin CIF 
   const ps = proveedores.proveedores;
   const malos = ps.filter((p) => !/^(cif:[A-Z0-9]+|id:[^\s]+|sin_identificar)$/.test(p.clave) || 'id' in p || 'proveedor_id' in p);
   const claves = ps.map((p) => p.clave);
-  return si(malos.length === 0 && isDeepStrictEqual(claves, ['cif:B00000003', 'cif:A00000001', 'cif:F30004444', 'id:4'])
+  return si(malos.length === 0 && isDeepStrictEqual(claves, ['cif:A50004324', 'cif:A00000001', 'cif:F30004444', 'id:4'])
     && ps.reduce((a, p) => a + p.facturas, 0) === facturas.facturas.length && !CONSULTAS_POR_BLOQUE.proveedores.includes('proveedores'), JSON.stringify(claves));
 });
-comprobar('H4b: etiqueta = literal más frecuente del CIF; resto como alias (F02 "b-00000003" normalizado)', () => {
-  const al = proveedores.proveedores.find((p) => p.clave === 'cif:B00000003');
+comprobar('H4b: etiqueta = literal más frecuente del CIF; resto como alias (F02 "a-50004324" normalizado)', () => {
+  const al = proveedores.proveedores.find((p) => p.clave === 'cif:A50004324');
   return si(al && al.etiqueta === 'ALLIANCEHEALTHCARECENCORA' && isDeepStrictEqual(al.alias, ['Alliance Healthcare España']) && al.facturas === 3 && !al.sin_cif, JSON.stringify(al));
 });
 comprobar('H4b: filtro de proveedor de Facturas con el mismo criterio que Proveedores', () => {
@@ -341,7 +344,7 @@ comprobar('H4b: filtro de proveedor de Facturas con el mismo criterio que Provee
   const igual = isDeepStrictEqual(op.map((o) => [o.clave, o.etiqueta, o.sin_cif, o.facturas]), proveedores.proveedores.map((p) => [p.clave, p.etiqueta, p.sin_cif, p.facturas]));
   const todas = facturas.facturas.every((f) => op.some((o) => o.clave === f.proveedor_grupo));
   const f02 = facturas.facturas.find((f) => f.factura_id === F(2));
-  return si(igual && todas && f02.proveedor_grupo === 'cif:B00000003', JSON.stringify(op));
+  return si(igual && todas && f02.proveedor_grupo === 'cif:A50004324', JSON.stringify(op));
 });
 comprobar('H4b/H4c: funciones puras de CIF (como el motor) y grupo de respaldo R9', () => {
   const casos = [
@@ -366,8 +369,8 @@ comprobar('H4c: CIF solo en datos_extraidos (columna vacía, como en producción
   const f02 = todas.find((f) => f.factura_id === F(2));
   const det = facturaDetalle[F(2)];
   return si(conColumna.length === 0 && todas.filter((f) => f.proveedor_nif_documental !== null).length === 7
-    && f02.proveedor_nif_documental === 'b-00000003' && f02.proveedor_grupo === 'cif:B00000003'
-    && det.datos_extraidos.proveedor.nif.valor === 'b-00000003' && det.proveedor.cif === 'B00000003' && det.proveedor.proveedor_cif === null,
+    && f02.proveedor_nif_documental === 'a-50004324' && f02.proveedor_grupo === 'cif:A50004324'
+    && det.datos_extraidos.proveedor.nif.valor === 'a-50004324' && det.proveedor.cif === 'A50004324' && det.proveedor.proveedor_cif === null,
   JSON.stringify(todas.map((f) => [f.factura_id.slice(-2), f.proveedor_cif, f.proveedor_nif_documental, f.proveedor_grupo])));
 });
 comprobar('H4c: consultas leen el CIF de datos_extraidos {proveedor,nif,valor} con la normalización del motor', () => {
@@ -1064,11 +1067,15 @@ comprobar('H5-8: equivalencias de nombre comercial con fuente src/ fichero:líne
   const DECISION_PIO = 'decisión de Pío, 22/11/2026';
   // H7-REAL-7: KENVUE (JNTL CONSUMER… / JHONSON & JHONSON), decisión de Pío (25/11/2026), solo por el literal.
   const DECISION_KENVUE = 'decisión de Pío, 25/11/2026';
+  // H7-REAL-13: B30462451 = ARTICULOS DE CONSUMO INTERHOGAR, decisión de Pío (14/12/2026), solo por su CIF.
+  const DECISION_INTERHOGAR = 'decisión de Pío, 14/12/2026';
   const porDecision = [...Object.entries(COMERCIAL_POR_CIF), ...Object.entries(COMERCIAL_POR_LITERAL)].filter(([, e]) => e.fuente === DECISION_PIO);
   const porKenvue = [...Object.entries(COMERCIAL_POR_CIF), ...Object.entries(COMERCIAL_POR_LITERAL)].filter(([, e]) => e.fuente === DECISION_KENVUE);
+  const porInterhogar = [...Object.entries(COMERCIAL_POR_CIF), ...Object.entries(COMERCIAL_POR_LITERAL)].filter(([, e]) => e.fuente === DECISION_INTERHOGAR);
   const fuentes = [...Object.values(COMERCIAL_POR_CIF), ...Object.values(COMERCIAL_POR_LITERAL)]
-    .every((e) => (/^src\/facturas\/[\w/]+\.py:\d+$/.test(e.fuente) || e.fuente === DECISION_PIO || e.fuente === DECISION_KENVUE) && /^[A-Z][A-Z ]*$/.test(e.nombre))
-    && isDeepStrictEqual(porDecision.map(([k, e]) => [k, e.nombre]), [['B30462451', 'HEFAME'], ['HPLUSCONSUMO', 'HEFAME']])
+    .every((e) => (/^src\/facturas\/[\w/]+\.py:\d+$/.test(e.fuente) || [DECISION_PIO, DECISION_KENVUE, DECISION_INTERHOGAR].includes(e.fuente)) && /^[A-Z][A-Z ]*$/.test(e.nombre))
+    && isDeepStrictEqual(porDecision.map(([k, e]) => [k, e.nombre, e.solo_con_cif ?? null]), [['HPLUSCONSUMO', 'HEFAME', 'F30004444']])
+    && isDeepStrictEqual(porInterhogar.map(([k, e]) => [k, e.nombre]), [['B30462451', 'ARTICULOS DE CONSUMO INTERHOGAR']])
     && porKenvue.every(([k, e]) => !Object.hasOwn(COMERCIAL_POR_CIF, k) && e.nombre === 'KENVUE')
     && nombreComercial(null, 'JNTL Consumer Health (Spain), S.L.') === 'KENVUE' && nombreComercial(null, 'JHONSON & JHONSON') === 'KENVUE'
     && nombreComercial(null, 'KENVUE') === 'KENVUE';
@@ -1079,10 +1086,17 @@ comprobar('H5-8: equivalencias de nombre comercial con fuente src/ fichero:líne
     [nombreComercial('ESA61674347', null), 'LOGISTA PHARMA'], [nombreComercial(null, 'GRUPO COFARES'), 'COFARES'],
     [nombreComercial(null, 'COFARES'), null], // sin equivalencia en src: literal del PDF
     [nombreComercial(null, 'FEDEFARMA'), null], [nombreComercial('B00000003', 'LABORATORIO X'), null],
-    [nombreComercial('F30004444', 'ALLIANCE HEALTHCARE'), null], // CIF y literal en conflicto: falla cerrado
+    // H7-REAL-13 (decisión de Pío, 14/12/2026): CIF de la tabla y nombre del PDF en conflicto → manda el CIF (antes: null).
+    [nombreComercial('F30004444', 'ALLIANCE HEALTHCARE'), 'HEFAME'],
     [nombreComercial(null, null), null],
-    // H8-5: HPLUS CONSUMO = HEFAME (decisión de Pío), por CIF y por literal; la razón social real sigue debajo.
-    [nombreComercial('B30462451', 'HPLUS CONSUMO, S.L.'), 'HEFAME'], [nombreComercial(null, 'HPLUS CONSUMO SL'), 'HEFAME'],
+    // H7-REAL-13: CIF fuera de la tabla: el nombre del PDF no vale si su nombre comercial tiene CIF propio (HEFAME,
+    // ALLIANCE); sí si no lo tiene (GRUPO COFARES → COFARES, JNTL → KENVUE).
+    [nombreComercial('B99999999', 'HEFAME'), null], [nombreComercial('B99999999', 'Alliance Healthcare España'), null],
+    [nombreComercial('B99999999', 'GRUPO COFARES'), 'COFARES'], [nombreComercial('B99999999', 'JNTL Consumer Health (Spain), S.L.'), 'KENVUE'],
+    // H7-REAL-13: B30462451 = ARTICULOS DE CONSUMO INTERHOGAR (caso 1132029554, PDF «HEFAME…»); HPLUS = HEFAME solo con
+    // CIF F30004444 (en una factura, no por el nombre del PDF; en Farmatic, sin CIF, sigue igual).
+    [nombreComercial('B30462451', 'HEFAME'), 'ARTICULOS DE CONSUMO INTERHOGAR'], [nombreComercial('B30462451', 'HPLUS CONSUMO, S.L.'), 'ARTICULOS DE CONSUMO INTERHOGAR'],
+    [nombreComercial(null, 'HPLUS CONSUMO SL'), null], [nombreComercial('F30004444', 'HPLUS CONSUMO SL'), 'HEFAME'],
     [razonSocialSecundaria('HEFAME', 'HPLUS CONSUMO, S.L.'), 'HPLUS CONSUMO, S.L.'],
     [razonSocialSecundaria('HEFAME', 'HDAD.FMCTCA.MEDIT.,S.C.L.'), 'HDAD.FMCTCA.MEDIT.,S.C.L.'], [razonSocialSecundaria('HEFAME', 'Hefame'), null],
     [razonSocialSecundaria(null, 'COFARES'), null],
@@ -1104,7 +1118,7 @@ comprobar('H5-8: listado, filtro, Inicio y detalle con nombre comercial + razón
   return si(f5.proveedor_comercial === 'HEFAME' && f5.proveedor_razon_social === 'HDAD.FMCTCA.MEDIT.,S.C.L.' && f5.proveedor_cif_comparable === 'F30004444'
     && f2.proveedor_comercial === 'ALLIANCE' && f2.proveedor_razon_social === 'Alliance Healthcare España'
     && f7.proveedor_comercial === null && f7.proveedor_razon_social === 'COFARES'
-    && isDeepStrictEqual(op, pv) && op['cif:F30004444'] === 'HEFAME' && op['cif:B00000003'] === 'ALLIANCE' && op['cif:A00000001'] === null
+    && isDeepStrictEqual(op, pv) && op['cif:F30004444'] === 'HEFAME' && op['cif:A50004324'] === 'ALLIANCE' && op['cif:A00000001'] === null
     && mapa?.comercial === 'HEFAME' && det.comercial === 'HEFAME' && det.razon_social === 'HDAD.FMCTCA.MEDIT.,S.C.L.' && det.cif === 'F30004444'
     && vAl > 0 && casosF5.length > 0 && casosF5.every((c) => c.proveedor_comercial === 'HEFAME'),
   JSON.stringify({ f5, op, pv, det, vAl, casosF5: casosF5.length }));
@@ -1959,6 +1973,105 @@ comprobar('H7-REAL-12: siempre visibles (PIO «LIQUIDACIÓ COLEGI PIO» en «RE 
     && isDeepStrictEqual(st?.baja?.excel_ignorado, { '2026-12-21': -3000, '2027-01-21': -3000 }) && Object.values(st.celdas).length === 0
     && r.vistas.PIO.lineas.find((l) => l.concepto === 'DERMOFARMACIA PERFUMERIA SL')?.celdas['2027-03-11'] === undefined,
   JSON.stringify({ bon: bon?.siempre_visible, futurasBon, biz: biz?.siempre_visible, cof: [cof?.categoria, cof?.reclasificada], distintos: distintos.slice(0, 3), st: st?.baja }));
+});
+
+// --- Casos H7-REAL-13 (decisiones de Pío, 14/12/2026) -------------------------------------------------------------
+// A) sin previsión: «PAGOS MEJORAR FARMA» en PIO (añadido aquí a la semilla: 300 € el día 1 de los 6 meses reales
+//    anteriores a la última decena real), por nombre exacto. B/C) variante dto/h7_real13.json (F10 Interhogar, F11
+//    COFARES 5460017198), sin tocar el juego base.
+const H7R13_SEMILLA = (() => {
+  const vig = cashflowSemilla.importaciones.find((i) => i.vigente).importacion_id;
+  const ultima = cashflowSemilla.saldos.filter((s) => s.cuenta === 'PIO' && s.saldo_bancos !== null).map((s) => s.decena_inicio).sort().pop();
+  const mes = (k) => { const [y, m] = ultima.slice(0, 7).split('-').map(Number); return new Date(Date.UTC(y, m - 1 - k, 1)).toISOString().slice(0, 7); };
+  const filas = [1, 2, 3, 4, 5, 6].map((k) => ({ id: `h7r13-${k}`, importacion_id: vig, cuenta: 'PIO', farmacia: 'PIO', decena_inicio: `${mes(k)}-01`,
+    decena_fin: finDecena(`${mes(k)}-01`), categoria: 'RS Proveedores', concepto: 'PAGOS MEJORAR FARMA', importe: 300 }));
+  return { ultima, filas, datos: { ...cashflowDatos, importes: [...cashflowDatos.importes, ...filas] } };
+})();
+comprobar('H7-REAL-13 A: CONCEPTOS_SIN_PREVISION (cita de Pío 14/12; nombres exactos, PIO y RITA): «PAGOS MEJORAR FARMA» sin media ni año anterior; lo real pasado se ve; la fila sigue; un apunte futuro cuenta; sin la tabla, la media; recuentos de check:real', () => {
+  const { datos, ultima } = H7R13_SEMILLA;
+  const r = calcularCashflow(datos);
+  const sin = calcularCashflow({ ...datos, tablas: { sin_prevision: [] } });
+  const linea = (x) => x.vistas.PIO.lineas.find((l) => l.concepto === 'PAGOS MEJORAR FARMA');
+  const l = linea(r);
+  const l0 = linea(sin);
+  const futuras = (x) => Object.values(x?.celdas ?? {}).filter((c) => !c.real);
+  const reales = Object.values(l?.celdas ?? {}).filter((c) => c.real);
+  const futura = r.decenas.find((d) => d > ultima);
+  const conApunte = calcularCashflow({ ...datos, apuntes_manuales: [{ cuenta: 'PIO', decena_inicio: futura, categoria: 'RS Proveedores', concepto: 'PAGOS MEJORAR FARMA', importe: 500 }] });
+  const ca = linea(conApunte)?.celdas[futura];
+  const tabla = CONCEPTOS_SIN_PREVISION.map((e) => [e.concepto, e.cuentas.join('|'), e.cita]);
+  return si(isDeepStrictEqual(tabla, [['PAGOS MEJORAR FARMA', 'PIO|RITA', CITA_SIN_PREVISION], ['PAGOS PARA MEJORAR FARMA', 'PIO|RITA', CITA_SIN_PREVISION]])
+    && CITA_SIN_PREVISION === 'Pío 14/12: pagos esporádicos al contado, sin mensualidades'
+    && l?.sin_prevision?.cita === CITA_SIN_PREVISION && l.baja === null && futuras(l).length === 0 && reales.length > 0 && reales.every((c) => c.importe === -300)
+    && l0?.sin_prevision === undefined && futuras(l0).some((c) => c.fuente === 'MEDIA' && c.importe !== null && c.importe < 0)
+    && ca?.fuente === 'MANUAL' && ca.importe === -500
+    && isDeepStrictEqual(r.sin_prevision.aplicados, { PIO: 1, RITA: 0 }) && r.sin_prevision.sin_coincidencia === 3 && r.sin_prevision.ambiguos === 0
+    && Number.isInteger(r.sin_prevision.eur_mes_evitado) && r.sin_prevision.eur_mes_evitado > 0
+    && !r.prevision.PIO.esporadicos.some((e) => e.concepto === 'PAGOS MEJORAR FARMA') && !r.prevision.PIO.terminados.some((e) => e.concepto === 'PAGOS MEJORAR FARMA'),
+  JSON.stringify({ sp: l?.sin_prevision, fut: futuras(l).length, reales: reales.length, sin: futuras(l0).map((c) => [c.fuente, c.importe]).slice(0, 2), ca: [ca?.fuente, ca?.importe], res: r.sin_prevision }));
+});
+comprobar('H7-REAL-13 A: nunca por prefijo; 0 o varias coincidencias no se aplica y se cuenta (mismo nombre en dos categorías: ambiguo)', () => {
+  const { datos, filas } = H7R13_SEMILLA;
+  const pref = calcularCashflow({ ...datos, importes: [...cashflowDatos.importes, ...filas.map((f) => ({ ...f, concepto: 'PAGOS MEJORAR FARMACIA' }))] });
+  const dos = calcularCashflow({ ...datos, importes: [...datos.importes, { ...filas[0], id: 'h7r13-x', categoria: 'RS Modelo 303' }] });
+  const res = resolverSinPrevision('PIO', [{ categoria: 'RS Proveedores', concepto: 'Pagos  mejorar FARMA' }]);
+  return si(pref.vistas.PIO.lineas.every((l) => !l.sin_prevision) && pref.sin_prevision.aplicados.PIO === 0
+    && dos.vistas.PIO.lineas.every((l) => !l.sin_prevision) && dos.sin_prevision.ambiguos === 1 && dos.sin_prevision.aplicados.PIO === 0
+    && res.aplicados === 1 && res.sin_coincidencia === 1,
+  JSON.stringify({ pref: pref.sin_prevision, dos: dos.sin_prevision, res: [res.aplicados, res.sin_coincidencia] }));
+});
+const H7R13 = JSON.parse(readFileSync(join(DTO, 'h7_real13.json'), 'utf8'));
+comprobar('H7-REAL-13: variante dto/h7_real13.json al día (juego base + F10 y F11; el juego base no las tiene)', () =>
+  si(isDeepStrictEqual(H7R13, generarH7Real13()) && !facturas.facturas.some((f) => [F10_INTERHOGAR, F11_COFARES_EXCEPCION].includes(f.factura_id))
+    && H7R13.facturas.facturas.length === facturas.facturas.length + 2 && H7R13.vencimientos.vencimientos.length === vencimientos.vencimientos.length + 2,
+  'desactualizada (npm run fixtures:gen)'));
+comprobar('H7-REAL-13 B: Interhogar (CIF B30462451, PDF «HEFAME»): «ARTICULOS DE CONSUMO INTERHOGAR» en lista, detalle, vencimientos y pagos; nunca HEFAME; en Cashflow va a «sin concepto», nunca a la fila HEFAME', () => {
+  const x = H7_REAL13.interhogar;
+  const f = H7R13.facturas.facturas.find((y) => y.factura_id === x.factura_id);
+  const det = H7R13.detalles[x.factura_id].proveedor;
+  const v = H7R13.vencimientos.vencimientos.find((y) => y.factura_id === x.factura_id);
+  const pan = construirPantalla(H7R13.vencimientos, crearAlmacenPagos(semillaPagos).fuente(), { hoy: semillaPagos.hoy, modo: 'FIXTURES' });
+  const fp = pan.filas.find((y) => y.factura_id === x.factura_id);
+  const f5 = H7R13.facturas.facturas.find((y) => y.factura_id === F(5));
+  const IH = 'ARTICULOS DE CONSUMO INTERHOGAR';
+  // En una decena futura de la semilla (la fecha del fixture queda en decenas reales).
+  const futura = calcularCashflow(cashflowDatos).decenas.filter((d) => d > H7R13_SEMILLA.ultima)[6];
+  const vc = { ...vencimientoCashflow(fp), fecha_vencimiento: `${futura.slice(0, 8)}05` };
+  const r = calcularCashflow({ ...cashflowDatos, vencimientos: [...cashflowDatos.vencimientos, vc] });
+  const hefame = r.vistas.PIO.lineas.filter((l) => l.concepto === 'HEFAME').flatMap((l) => Object.values(l.celdas)).flatMap((c) => c.vencimientos?.incluidos ?? []);
+  return si(f.proveedor_comercial === IH && f.proveedor_razon_social === 'HEFAME' && f.proveedor_cif_comparable === 'B30462451' && f.proveedor_grupo === 'cif:B30462451'
+    && det.comercial === IH && det.cif === 'B30462451' && v.proveedor_comercial === IH && fp.proveedor_comercial === IH
+    && f5.proveedor_comercial === 'HEFAME' && vc.proveedor_comercial === IH
+    && r.fuera.venc_sin_concepto.some((y) => y.vencimiento_id === x.vencimiento_id) && !hefame.some((y) => y.vencimiento_id === x.vencimiento_id),
+  JSON.stringify({ f: [f?.proveedor_comercial, f?.proveedor_grupo], det: det?.comercial, v: v?.proveedor_comercial, vc: [vc.proveedor_comercial, vc.fecha_vencimiento],
+    sin: r.fuera.venc_sin_concepto.map((y) => y.vencimiento_id).slice(-2) }));
+});
+comprobar('H7-REAL-13 C (corrección S7): EXCEPCIONES_PRESENTACION solo COFARES 5460017198 (migración 47, decisión de Pío 10/12): el sentido sigue la regla general (no documentado, no suma; nunca la columna), etiqueta gris «Tipo no impreso…» en vez del aviso naranja, CIF A80904576 «derivado, no impreso»; el grupo, la forma de pago y las demás facturas no cambian', () => {
+  const x = H7_REAL13.cofares;
+  const f = H7R13.facturas.facturas.find((y) => y.factura_id === x.factura_id);
+  const det = H7R13.detalles[x.factura_id];
+  const v = H7R13.vencimientos.vencimientos.find((y) => y.factura_id === x.factura_id);
+  const pan = construirPantalla(H7R13.vencimientos, crearAlmacenPagos(semillaPagos).fuente(), { hoy: semillaPagos.hoy, modo: 'FIXTURES' });
+  const fp = pan.filas.find((y) => y.factura_id === x.factura_id);
+  const etiqueta = 'Tipo no impreso (migración 47, Pío 10/12); no suma en cashflow';
+  const ex = { motivo: 'migración 47, decisión de Pío 10/12', cif_derivado: 'A80904576', etiqueta_sentido: etiqueta };
+  const base = { numero_factura: '5460017198', proveedor: 'COFARES' };
+  const otras = [...H7R13.facturas.facturas.filter((y) => y.factura_id !== x.factura_id), ...H7R13.vencimientos.vencimientos.filter((y) => y.factura_id !== x.factura_id)];
+  return si(isDeepStrictEqual(EXCEPCIONES_PRESENTACION, [{ proveedor: 'COFARES', numero_factura: '5460017198', cif_derivado: 'A80904576', etiqueta_sentido: etiqueta, motivo: 'migración 47, decisión de Pío 10/12' }])
+    && MARCA_CIF_DERIVADO === 'derivado, no impreso'
+    && f.tipo_documento === 'FACTURA' && f.tipo_documento_documental === null && f.sentido === 'NO_DOCUMENTADO' && isDeepStrictEqual(f.excepcion_presentacion, ex)
+    && isDeepStrictEqual(insigniasFactura(f), [{ clave: 'tipo-no-impreso', texto: etiqueta, color: 'gris' }])
+    && det.factura.sentido === 'NO_DOCUMENTADO' && det.proveedor.cif === null
+    && v.sentido === 'NO_DOCUMENTADO' && isDeepStrictEqual(v.excepcion_presentacion, ex) && etiquetaSentidoExcepcion(v.sentido, v.excepcion_presentacion) === etiqueta
+    && fp.sentido === 'NO_DOCUMENTADO' && fp.sin_cif === true && fp.forma_pago === 'SIN_DETERMINAR'
+    && !f.proveedor_grupo.startsWith('cif:')
+    && otras.every((y) => (y.excepcion_presentacion ?? null) === null)
+    // Regla general intacta: otro número u otro proveedor → sin excepción; sin excepción no hay etiqueta.
+    && excepcionPresentacion({ ...base, numero_factura: '5460017199' }) === null && excepcionPresentacion({ ...base, proveedor: 'HEFAME' }) === null
+    && excepcionPresentacion({ ...base, proveedor: 'GRUPO COFARES' })?.cif_derivado === 'A80904576'
+    && etiquetaSentidoExcepcion('NO_DOCUMENTADO', null) === null && etiquetaSentidoExcepcion('CARGO', ex) === null
+    && sentidoDocumental(null) === 'NO_DOCUMENTADO',
+  JSON.stringify({ f: [f?.sentido, f?.excepcion_presentacion, f?.proveedor_grupo], v: [v?.sentido, v?.excepcion_presentacion], fp: [fp?.sentido, fp?.sin_cif, fp?.forma_pago] }));
 });
 
 // --- Casos H7-AP1: apuntes manuales (migración 40), semilla web/fixtures/cashflow/apuntes.json ---------------------
