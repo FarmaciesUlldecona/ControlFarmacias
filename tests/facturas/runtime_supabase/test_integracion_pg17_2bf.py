@@ -374,8 +374,10 @@ def _cargar_script():
     return modulo
 
 
-def _script(pg, monkeypatch, farmatic_numero="08C16912A"):
+def _script(pg, monkeypatch, guards, farmatic_numero="08C16912A"):
     script = _cargar_script()
+    # Nunca la carpeta real de guards (C:\ControlFarmacias\guards_aprobaciones_2bf): la del test.
+    monkeypatch.setattr(script, "CARPETA_GUARDS", guards)
     cliente = ClientePg17(pg, rol_tablas="service_role")
     monkeypatch.setattr(script, "obtener_cliente_supabase", lambda: cliente)
     monkeypatch.setattr(script, "obtener_albaranes_por_contadores", lambda cs: [
@@ -388,7 +390,7 @@ def test_script_informe_registrar_y_aplicar_una_vez(base23, monkeypatch, tmp_pat
     pg = base23
     _albaran_279410(pg)
     _resync(pg, 279410, _farmatic_279410())
-    script = _script(pg, monkeypatch)
+    script = _script(pg, monkeypatch, tmp_path / "guards")
     ruta_aprobacion = ROOT / "pruebas/auditoria_2bf/aprobacion_279410.json"
 
     antes = {k: _huella(pg, q) for k, q in HUELLAS.items()}
@@ -424,7 +426,7 @@ def test_script_no_aplicada_si_farmatic_no_coincide_y_sin_configuracion_segura(b
     _albaran_279410(pg)
     _resync(pg, 279410, _farmatic_279410())
     aprobacion_id = _registrar(pg)["aprobacion_id"]
-    script = _script(pg, monkeypatch, farmatic_numero="08C16912B")
+    script = _script(pg, monkeypatch, tmp_path / "guards", farmatic_numero="08C16912B")
     assert script.main("aplicar", str(aprobacion_id), tmp_path / "aplicar.json") == 3
     registro = json.loads((tmp_path / "aplicar.json").read_text(encoding="utf-8"))
     assert (registro["resultado"], registro["respuesta"]["motivo"]) == ("NO_APLICADA", "CAMBIO_NO_COINCIDE")
@@ -433,7 +435,7 @@ def test_script_no_aplicada_si_farmatic_no_coincide_y_sin_configuracion_segura(b
     pg.sql("update public.cf_configuracion set luna_habilitada = true;")
     (tmp_path / "otra").mkdir()
     with pytest.raises(SystemExit, match="CONFIGURACION_INESPERADA"):
-        _script(pg, monkeypatch).main("aplicar", str(aprobacion_id), tmp_path / "otra" / "aplicar.json")
+        _script(pg, monkeypatch, tmp_path / "guards").main("aplicar", str(aprobacion_id), tmp_path / "otra" / "aplicar.json")
     assert not (tmp_path / "otra" / f"aplicar_aprobacion_{aprobacion_id}.guard").exists()
 
 
@@ -442,12 +444,13 @@ def test_script_sin_la_23_no_escribe(pg17_nueva_base, monkeypatch, tmp_path):
     _albaran_279410(pg)
     _resync(pg, 279410, _farmatic_279410())
     antes = {k: _huella(pg, q) for k, q in HUELLAS.items()}
-    script = _script(pg, monkeypatch)
+    script = _script(pg, monkeypatch, tmp_path / "guards")
     with pytest.raises(RuntimeError):
         script.main("registrar", str(ROOT / "pruebas/auditoria_2bf/aprobacion_279410.json"), tmp_path / "r.json")
     with pytest.raises(RuntimeError):
         script.main("aplicar", "1", tmp_path / "a.json")
     assert not (tmp_path / "aplicar_aprobacion_1.guard").exists()
+    assert not list((tmp_path / "guards").glob("*.guard"))
     assert {k: _huella(pg, q) for k, q in HUELLAS.items()} == antes
 
 
