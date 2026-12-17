@@ -428,6 +428,28 @@ def barrera_global(tool_name: str, tool_input: dict, cwd: str) -> Decision:
     return PERMITIR
 
 
+def barrera_datos_personales(tool_name: str, tool_input: dict, cwd: str) -> Decision:
+    """DECISIÓN DE PIO (2026-12-16): el texto de los PDF de factura no se vuelca en claro (``barrera_texto_pdf``).
+
+    Un error interno bloquea (falla cerrado), salvo un Write/Edit del propio ``barrera_texto_pdf.py``: así una barrera
+    rota no impide corregirla. Se importa aquí, dentro del ``try``: un error de sintaxis en ese fichero no tumba el
+    resto de barreras al cargar este módulo (observación del revisor, 2026-12-17)."""
+
+    try:
+        import barrera_texto_pdf
+
+        resultado = barrera_texto_pdf.decidir(tool_name, tool_input, cwd, DIRECTORIO_PROYECTO)
+    except Exception:
+        ruta = tool_input.get("file_path") if tool_name in HERRAMIENTAS_ESCRITURA else None
+        propio = os.path.join(DIRECTORIO_PROYECTO, ".claude", "hooks", "barrera_texto_pdf.py")
+        if isinstance(ruta, str) and normalizar(ruta, cwd) == normalizar(propio, cwd):
+            return PERMITIR
+        return bloquear("error_barrera_texto_pdf", "error interno de la barrera de datos personales.")
+    if resultado is None:
+        return PERMITIR
+    return bloquear(*resultado)
+
+
 def barrera_commit(huella_actual=None, ruta_uso=None, rutas_cambiadas=None, ruta_suites=None, detalle=None,
                    ahora=None) -> Decision:
     # Revisiones agrupadas por huella al leer (uso.jsonl es append-only): PASS
@@ -882,18 +904,20 @@ def decidir(entrada: dict, politica: dict | None = None) -> Decision:
         return decision
 
     agente = entrada.get("agent_type")
-    if agente is None:
-        return PERMITIR
+    if agente is not None:
+        funcion = POLITICAS.get(agente)
+        if funcion is None:
+            if tool_name in HERRAMIENTAS_ESCRITURA:
+                return bloquear("agente_desconocido", f"el subagente {agente!r} no tiene política de escritura.")
+        else:
+            if politica is None:
+                politica = cargar_politica()
+            decision = funcion(tool_name, tool_input, cwd, politica)
+            if decision.codigo:
+                return decision
 
-    funcion = POLITICAS.get(agente)
-    if funcion is None:
-        if tool_name in HERRAMIENTAS_ESCRITURA:
-            return bloquear("agente_desconocido", f"el subagente {agente!r} no tiene política de escritura.")
-        return PERMITIR
-
-    if politica is None:
-        politica = cargar_politica()
-    return funcion(tool_name, tool_input, cwd, politica)
+    # Al final, para la sesión principal y para todos los subagentes (DECISIÓN DE PIO, 2026-12-16).
+    return barrera_datos_personales(tool_name, tool_input, cwd)
 
 
 def ahora() -> datetime.datetime:

@@ -582,6 +582,9 @@ def test_adaptador_pytest_con_basetemp_permitido():
     comando = f"{PY} -m pytest tests/facturas/motor_local/test_safa_local.py --basetemp=C:/tmp/pa -q"
     assert _bash(comando, "adaptador-facturas").codigo == 0
     comando_ps = ".\\.venv\\Scripts\\python.exe -B -m pytest tests --basetemp C:\\tmp\\pa"
+    # Barrera de datos personales (DECISIÓN DE PIO, 2026-12-16): la suite entera lee PDF del Drive y exige --tb corta.
+    assert _decidir("PowerShell", {"command": comando_ps}, "adaptador-facturas").motivo == "pytest_sin_tb_corta"
+    comando_ps += " --tb=line"
     assert _decidir("PowerShell", {"command": comando_ps}, "adaptador-facturas").codigo == 0
 
 

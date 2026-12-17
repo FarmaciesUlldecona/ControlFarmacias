@@ -71,6 +71,37 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   siquiera una copia idéntica; un «bórralo» genérico de otra tarea no vale. Copiar o reponer un fichero en Drive
   también se confirma antes. Motivo: el 2026-12-08 se borró por error el PDF de 5460017338 en lugar de una copia, y
   `Remove-Item` no pasa por la papelera de Windows.
+- **Datos personales del texto de los PDF (DECISIÓN DE PIO, 2026-12-16; barrera técnica, no solo regla):** el texto
+  de un PDF de factura **nunca se muestra en claro** fuera de los lectores y de los tests: ni líneas, ni trozos, ni
+  trazas. Para inspeccionarlo, solo `python -m src.privacidad.inspeccion_pdf` (`--sha <prefijo>` o `--ruta`), que
+  devuelve agregados: páginas, caracteres, líneas por patrón y por zona (cabecera, cuerpo, pie), desglose por literal
+  solo si el patrón es una lista de literales (`SSS|CUM`), prefijos repetidos del cuerpo y hashes cortos de un campo
+  (HMAC con una clave local aleatoria en `%LOCALAPPDATA%\ControlFarmacias`, que no se lee ni se nombra en un comando:
+  motivo `clave_hash_pdf`). **Límites declarados:** los prefijos son hasta 4 caracteres reales (solo del cuerpo,
+  repetidos y con los dígitos cambiados por 9), y con patrones libres repetidos a propósito se podría reconstruir
+  texto por recuentos; hacerlo es esquivar la barrera. Lo que sale pasa por un enmascarador (NIF, NIE, CIF, IBAN,
+  correo, teléfono y los nombres de la barrera de farmacia). El lector de PDF no mete texto en sus errores
+  (`ErrorLecturaPdf`, con `from None`; commit a394900).
+  El hook `.claude/hooks/barrera_texto_pdf.py`, llamado por `barreras_agentes.decidir` al final (después de las
+  barreras globales y de la política del subagente) para la sesión principal y todos los subagentes, bloquea con el
+  motivo `texto_pdf_en_claro`:
+  - **shell:** Python con funciones de extracción de texto de PDF en la propia línea (`-c`, heredoc, here-string), o
+    un script ejecutado (por ruta o con `-m`) que combina extracción y salida por consola; los extractores de línea
+    de órdenes (`pdftotext`, `mutool`, `qpdf`, `pdfinfo`, `strings`); y los volcados (`cat`, `type`,
+    `Get-Content`, `Select-String`…) de un `.pdf` o de un volcado de texto;
+  - **escritura:** `Write` o `Edit` de un `.py` o `.ps1` fuera del repositorio que combina extracción y salida por
+    consola;
+  - **lectura:** `Read` de `.pdf` y `.txt` en `C:\GoogleDrive` y `C:\ControlFarmacias\bancos_congelados`; `Grep`
+    con raíz en esas carpetas (o que las contiene) o con filtro de PDF; y `Read` de volcados (`.txt` con «pdf» o
+    «texto» en el nombre) fuera del repositorio.
+  Y con el motivo `pytest_sin_tb_corta`, `pytest` sobre los PDF del Drive (suite entera, una carpeta o un test que
+  usa el espejo o la copia congelada) sin `--tb=line` o `--tb=no`: la traza larga muestra los argumentos de cada
+  función, también el texto de una página. Un error interno de esta barrera, también al importarla, bloquea
+  (`error_barrera_texto_pdf`) sin afectar a las demás barreras, salvo para corregir el propio `barrera_texto_pdf.py`.
+  Es una barrera de patrones contra los descuidos, no una prueba formal: un camino rebuscado podría saltarla, y eso
+  está **prohibido** igual que esquivar cualquier otro hook (ver «Hooks, denegaciones y clasificador»). No afecta a
+  las lecturas del lector IA (ya anonimizadas) ni a las salidas de Supabase. Origen: tres descuidos (el último el
+  2026-12-16, con parte de un IBAN), por scripts que imprimían líneas, por una traza de pytest y por lectura directa.
 - **Contraseñas de roles de base de datos (DECISIÓN DE PIO, 2026-11-12, TRAB-D):** se fijan **siempre** con SCRAM
   (`set password_encryption = 'scram-sha-256'` en la misma sesión, antes del `alter role … password`); el pooler
   de Supabase rechaza otro formato. Las fija Pio, fuera del repositorio; nunca en el repositorio, en argumentos,
@@ -107,7 +138,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   (`{PIO}`) y el permiso de farmacia de Trabajadores es propio del módulo, nunca global. Ver «Trabajadores».
   **Excepción Cashflow (DECISIÓN DE PIO, 2026-11-17):** RITA es visible en el módulo CASHFLOW **SOLO** con sus
   datos bancarios del Excel importado y, desde el 40-D (2026-11-26), sus apuntes manuales de Cashflow; sus facturas
-  siguen desactivadas. Ver «Cashflow (H7)». Las escrituras de la web permitidas están en la lista explícita de
+  siguen desactivadas. **Extracto bancario de RITA (DECISIÓN DE PIO, 2026-12-17):** el extracto de CaixaBankNow de
+  RITA (`C:\GoogleDrive\BANCO\`) entra en esta excepción de Cashflow, para su F0 y para F1 del plan del extracto
+  (`C:\ControlFarmacias\estrategia_facturas\banco_extracto_1112\PLAN_EXTRACTO_BANCO.md`); la cuenta se identifica
+  por la que aparece dentro del extracto (4 últimos dígitos), nunca solo por el nombre del fichero, y si no se
+  identifica no se importa. Ver «Cashflow (H7)». Las escrituras de la web permitidas están en la lista explícita de
   «Capacidades no implementadas» (DECISIÓN DE PIO, 2026-11-26).
 - Los nombres de archivo, rutas, hashes, carpetas y gold son metadatos técnicos; no
   prueban proveedor, farmacia, obligación económica ni sentido contable.
