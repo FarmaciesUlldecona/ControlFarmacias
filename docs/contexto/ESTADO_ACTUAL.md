@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -565,6 +565,24 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   importador del extracto del banco.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
+
+### Migración 53 preparada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
+
+- **Por qué (2026-12-17):** la ventana de la 51 no se hizo. 25 vencimientos futuros de Alliance (≈ 77.800 €) son
+  de facturas sin `proveedor_cif`, porque la persistencia no lo copiaba antes de la 42 y la 42 no rellenó las ya
+  guardadas. Hay 95 facturas de PIO sin CIF, todas creadas antes del 2026-11-28: Alliance 88, Alliance/Cencora 3,
+  Interhogar, HEFAME, Logista y Cofares, una cada una.
+- **Migración 53 (DECISIÓN DE PIO, 2026-12-17; PREPARADA SIN DESPLEGAR; ver REGLAS, «la RPC de la 42»):** 94 `LITERAL`
+  desde el NIF de su lectura y la 5460017198 de Cofares `DERIVADO` (A80904576). Lista cerrada generada desde la
+  medición READ_ONLY (`C:\ControlFarmacias\evidencias_53\medicion_53.csv`) por
+  `pruebas/auditoria_53/generar_migracion_53.py`. Ficheros: `sql/migrations/53_cf_proveedor_cif_facturas_antiguas.sql`
+  y su rollback, `pruebas/auditoria_53/` (despliegue, preflight y postcheck READ_ONLY) y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_53.py` sobre la plantilla `50`. Los 5 CIF que graba cumplen
+  el CHECK `cf_cashflow_cif_fila_cif` de la 51 y tienen fila de PIO en su carga.
+- **Orden (Pio):** primero la ventana de la 53 y después la 51, con un preflight nuevo, cuando la web suba
+  H7-LAB-1b. La 52 sigue reservada para la persistencia de las confirmaciones de la IA.
+- **Cashflow:** la importación de las 23:45 del 2026-12-17 sale `OK` con el Excel recalculado por Pio
+  (`CASHFLOW (1) (1) (1).xlsm`, 5299 importes, 539 saldos, `POSTCHECK_OK`). Es la primera buena desde la del 15/12.
 
 ### Migración 50 aplicada y noche 14→15 (2026-12-15)
 
