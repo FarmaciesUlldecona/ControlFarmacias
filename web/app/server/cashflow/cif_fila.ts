@@ -122,6 +122,25 @@ export function normalizarCifComparable(v: string | null | undefined): string | 
   return t.startsWith('ES') && nifEspanolValido(t.slice(2)) ? t.slice(2) : t;
 }
 
+/**
+ * H7-LAB-1c: CIF que la web guarda (proveedores_forma_pago.cif y cf_cashflow_conceptos.proveedor_cif): el normalizado
+ * (normalizarCifComparable) que cumple el formato del CHECK de la migración 54, el mismo que la 51 (PATRON_CIF_FILA).
+ * Solo formato, como la BD: el dígito de control no se exige (solo decide si se quita el «ES»). No cumple → null.
+ */
+export function cifParaGuardar(v: string | null | undefined): string | null {
+  const c = normalizarCifComparable(v);
+  return c !== null && PATRON_CIF_FILA.test(c) ? c : null;
+}
+/** H7-LAB-1c: mensaje llano de un CIF que no cumple cifParaGuardar. */
+export const MENSAJE_CIF_NO_VALIDO = 'CIF no válido: escribe un NIF, CIF o NIE español (por ejemplo B12345678). '
+  + 'Se admiten espacios, guiones, puntos y el prefijo ES; se guarda sin ellos.';
+/** H7-LAB-1c: texto en pantalla de cómo se guardará el CIF escrito (null si no hay nada que avisar). */
+export function textoCifNormalizado(v: string): string | null {
+  if (v.trim() === '') return null;
+  const c = cifParaGuardar(v);
+  return c === null || c === v.trim() ? null : `Se guardará como ${c}`;
+}
+
 /** Lectura con cf_lectura: solo las vigentes (la baja = vigente false). */
 export const SQL_CIF_FILA = 'select cif, cuenta, categoria, concepto, regla, ciclo, cita, vigente '
   + 'from public.cf_cashflow_cif_fila where vigente order by cuenta, cif';

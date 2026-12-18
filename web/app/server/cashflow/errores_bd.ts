@@ -18,6 +18,18 @@
  *
  * Solo sintaxis TypeScript borrable.
  */
+import { MENSAJE_CIF_NO_VALIDO } from './cif_fila.ts';
+
+/**
+ * H7-LAB-1c: ¿el 23514 es del CHECK del CIF? Nombres: el de la 35/40 (…_cif_check) y el de la 54 (…_cif), en
+ * proveedores_forma_pago.cif y cf_cashflow_conceptos.proveedor_cif; por la propiedad `constraint` de pg o por el texto.
+ */
+const CHECKS_CIF = ['proveedores_forma_pago_cif_check', 'proveedores_forma_pago_cif', 'cf_cashflow_conceptos_proveedor_cif_check', 'cf_cashflow_conceptos_proveedor_cif'];
+export function esCheckDeCif(e: unknown, msg: string): boolean {
+  const c = (e as { constraint?: unknown })?.constraint;
+  if (typeof c === 'string') return CHECKS_CIF.includes(c);
+  return CHECKS_CIF.some((n) => msg.includes(`"${n}"`));
+}
 
 export class ErrorCashflowBd extends Error {
   codigo: CodigoErrorCashflow;
@@ -75,6 +87,8 @@ export const MENSAJES_CASHFLOW = {
   // --- PostgreSQL --------------------------------------------------------------------------------------------------
   DUPLICADO: { http: 409, mensaje: `Ya existe (un concepto con ese nombre o CIF, esa ocurrencia ya anulada o ese vencimiento ya usado): otro cambio se ha guardado antes. Pulsa Actualizar. ${NADA}` },
   REGLA_TABLA: { http: 400, mensaje: `La base de datos ha rechazado los datos: no cumplen sus reglas (largos, CIF, importe o fechas). ${NADA}` },
+  // H7-LAB-1c: 23514 del CHECK del CIF (migración 35/40 y la 54).
+  CIF_NO_VALIDO: { http: 400, mensaje: `${MENSAJE_CIF_NO_VALIDO} ${NADA}` },
   PERMISO_DENEGADO: { http: 403, mensaje: `La base de datos no permite este cambio a la web (permiso denegado). ${NADA}` },
   RLS_DENEGADO: { http: 403, mensaje: `La base de datos no permite ese registro para esa cuenta (política de seguridad). ${NADA}` },
   TIEMPO_AGOTADO: { http: 504, mensaje: `La operación ha tardado demasiado y la base de datos la ha cancelado. ${NADA}` },
@@ -112,6 +126,7 @@ export function traducirErrorCashflow(e: unknown): ErrorCashflowBd {
     const k = [...CODIGOS_BD_CASHFLOW].sort((a, b) => b.length - a.length).find((c) => msg === c || msg.startsWith(`${c}:`) || msg.startsWith(`${c} `));
     return errorCashflow(k ?? 'ERROR_BD');
   }
+  if (code === '23514' && esCheckDeCif(e, msg)) return errorCashflow('CIF_NO_VALIDO');
   if (code === '42501' && /row-level security/i.test(msg)) return errorCashflow('RLS_DENEGADO');
   if (POR_SQLSTATE[code]) return errorCashflow(POR_SQLSTATE[code]);
   if (RED.has(code) || /timeout exceeded when trying to connect|Connection terminated/i.test(msg)) return errorCashflow('SIN_CONEXION');

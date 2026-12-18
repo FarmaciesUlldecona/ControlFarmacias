@@ -25,9 +25,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Contrato } from '../contrato.ts';
 import { origenEscrituraValido } from '../rrhh/rutas.ts';
 import { almacenFixtures, type AlmacenPagosAsync } from './almacen.ts';
+import { MENSAJE_CIF_NO_VALIDO } from '../cashflow/cif_fila.ts';
 import { errorPagos, traducirErrorPagos } from './errores_bd.ts';
 import {
-  construirPantalla, crearAlmacenPagos, esCifComparable, prepararDomiciliados, prepararMarcas, validarConfirmacion,
+  construirPantalla, crearAlmacenPagos, normalizarCifPago, prepararDomiciliados, prepararMarcas, validarConfirmacion,
   validarDomiciliados, validarFormaProveedor, validarMarcar, type FilaVencimientoPago, type PantallaVencimientosDTO, type SemillaPagos,
 } from './pagos.ts';
 
@@ -47,7 +48,9 @@ export function esEscrituraPagos(metodo: string, ruta: string): boolean {
   if (metodo === 'POST') return ruta === '/api/pagos/marcas' || ruta === '/api/pagos/marcas/domiciliados';
   if (metodo === 'PUT') {
     const m = /^\/api\/pagos\/marcas\/([^/]+)\/anular$/.exec(ruta);
-    return (m !== null && ID_MARCA.test(m[1])) || /^\/api\/pagos\/formas\/[A-Z0-9]{5,20}$/.test(ruta);
+    // H7-LAB-1c: el CIF de la ruta puede venir con «ES», minúsculas o signos (codificados): lo normaliza y valida la
+    // ruta (normalizarCifPago, formato de la 54) con un mensaje claro; aquí solo se acota el segmento.
+    return (m !== null && ID_MARCA.test(m[1])) || /^\/api\/pagos\/formas\/[A-Za-z0-9._%-]{1,60}$/.test(ruta);
   }
   return false;
 }
@@ -122,10 +125,12 @@ export function registrarPagos(app: FastifyInstance, opciones: OpcionesPagos): {
 
   app.put<{ Params: { cif: string } }>('/api/pagos/formas/:cif', (req, reply) => escritura(reply, async () => {
     const v = validarFormaProveedor(req.body);
-    if (!v.ok || !esCifComparable(req.params.cif)) return noValida(reply, v.ok ? { cif: 'CIF no válido' } : v.errores);
+    // H7-LAB-1c: se guarda el CIF normalizado (sin ES ni signos) y con el formato del CHECK de la 54.
+    const cif = normalizarCifPago(req.params.cif);
+    if (!v.ok || cif === null) return noValida(reply, v.ok ? { cif: MENSAJE_CIF_NO_VALIDO } : v.errores);
     const p = await pantalla();
-    if (!p.proveedores.some((x) => x.cif === req.params.cif)) throw errorPagos('CIF_NO_ENCONTRADO');
-    return almacen.fijarForma(req.params.cif, v.forma, quien);
+    if (!p.proveedores.some((x) => x.cif === cif)) throw errorPagos('CIF_NO_ENCONTRADO');
+    return almacen.fijarForma(cif, v.forma, quien);
   }));
   return { pantalla };
 }

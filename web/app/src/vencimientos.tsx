@@ -359,7 +359,7 @@ function FilaForma({ p, disponible, motivo, onHecho, onFallo }: { p: ProveedorPa
   useEffect(() => setForma(p.forma), [p.forma]);
   async function guardar(valor: FormaPago | null) {
     try {
-      await enviar(`/api/pagos/formas/${p.cif}`, 'PUT', { forma: valor });
+      await enviar(`/api/pagos/formas/${encodeURIComponent(p.cif)}`, 'PUT', { forma: valor });
       onHecho(valor === null ? `${p.nombre}: vuelve a domiciliación (por defecto).` : `${p.nombre}: forma de pago ${TEXTO_FORMA[valor].toLowerCase()}.`);
     } catch (err) {
       onFallo(textoError(err, 'No se ha podido guardar la forma de pago.'));

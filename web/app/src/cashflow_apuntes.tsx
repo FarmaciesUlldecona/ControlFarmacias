@@ -15,6 +15,7 @@ import {
   type AltaApunte, type ApunteCashflow, type CandidatoSustitucion, type ContextoCashflow, type RecurrenteCashflow, type TablaAnulable, type TipoAlta,
 } from '../server/cashflow/apuntes.ts';
 import { MENSAJES_CASHFLOW, type CodigoErrorCashflow } from '../server/cashflow/errores_bd.ts';
+import { textoCifNormalizado } from '../server/cashflow/cif_fila.ts';
 import { ErrorApi, enviar } from './api.ts';
 import { euros, fechaCorta, plural } from './formato.ts';
 
@@ -139,7 +140,7 @@ function cuerpoAlta(e: Estado): Record<string, unknown> {
   return {
     tipo: e.tipo, cuenta: e.cuenta, categoria: e.categoria,
     concepto: nuevo || e.concepto === '' ? null : e.concepto,
-    concepto_nuevo: nuevo ? { nombre: e.nombreNuevo, proveedor_cif: e.cif.trim() === '' ? null : e.cif.trim().toUpperCase() } : null,
+    concepto_nuevo: nuevo ? { nombre: e.nombreNuevo, proveedor_cif: e.cif.trim() === '' ? null : e.cif.trim() } : null,
     importe: numero(e.importe), nota: e.nota.trim() === '' ? null : e.nota,
     fecha: e.tipo === 'SUELTO' ? e.fecha || null : null,
     frecuencia: e.tipo === 'RECURRENTE' ? e.frecuencia : null, dia: e.tipo === 'RECURRENTE' ? numero(e.dia) : null,
@@ -211,6 +212,7 @@ export function FormularioApunte({ d, fija = null, edicion = null, preset = null
   };
   const sinEscritura = escritura.habilitada ? null : escritura.mensaje ?? mensaje('CREDENCIAL_CASHFLOW_AUSENTE');
   const sentido = sentidoTexto(e.categoria);
+  const cifNormalizado = textoCifNormalizado(e.cif);
   return (
     <form className="ap-form" onSubmit={enviarFormulario} noValidate data-ap-form={edicion ? 'editar' : fija ? 'celda' : 'nuevo'}>
       <div className="cf-segmento" role="group" aria-label="Tipo de apunte">
@@ -253,7 +255,11 @@ export function FormularioApunte({ d, fija = null, edicion = null, preset = null
             <input type="text" data-ap-campo="concepto_nuevo" maxLength={LARGO.nombre} value={e.nombreNuevo} onChange={(x) => cambiar('nombreNuevo', x.target.value)} aria-invalid={!!errores.concepto_nuevo} />
           ), `en ${e.categoria || 'la categoría'}`)}
           {e.concepto === NUEVO && campo('proveedor_cif', 'CIF del proveedor', (
-            <input type="text" data-ap-campo="proveedor_cif" maxLength={20} value={e.cif} onChange={(x) => cambiar('cif', x.target.value)} aria-invalid={!!errores.proveedor_cif} />
+            <>
+              <input type="text" data-ap-campo="proveedor_cif" maxLength={30} value={e.cif} onChange={(x) => cambiar('cif', x.target.value)} aria-invalid={!!errores.proveedor_cif} />
+              {/* H7-LAB-1c: el CIF se guarda normalizado (sin ES ni signos): se enseña antes de guardar. */}
+              {cifNormalizado && !errores.proveedor_cif && <span className="tenue" data-ap-cif-normalizado>{cifNormalizado}</span>}
+            </>
           ), 'opcional: coloca sus facturas')}
         </div>
       )}

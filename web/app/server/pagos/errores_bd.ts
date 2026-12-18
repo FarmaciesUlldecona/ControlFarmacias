@@ -15,6 +15,8 @@
  *
  * Solo sintaxis TypeScript borrable.
  */
+import { MENSAJE_CIF_NO_VALIDO } from '../cashflow/cif_fila.ts';
+import { esCheckDeCif } from '../cashflow/errores_bd.ts';
 
 export class ErrorPagosBd extends Error {
   codigo: CodigoErrorPagos;
@@ -55,6 +57,8 @@ export const MENSAJES_PAGOS = {
   // --- PostgreSQL --------------------------------------------------------------------------------------------------
   DUPLICADO: { http: 409, mensaje: `Ya hay una marca vigente para ese vencimiento o una forma vigente para ese CIF (otro cambio se ha guardado antes). Pulsa Actualizar. ${NADA}` },
   REGLA_TABLA: { http: 400, mensaje: `La base de datos ha rechazado los datos: no cumplen sus reglas (forma, origen, CIF o fechas). ${NADA}` },
+  // H7-LAB-1c: 23514 del CHECK del CIF (migración 35 y la 54).
+  CIF_NO_VALIDO: { http: 400, mensaje: `${MENSAJE_CIF_NO_VALIDO} ${NADA}` },
   PERMISO_DENEGADO: { http: 403, mensaje: `La base de datos no permite este cambio a la web (permiso denegado). ${NADA}` },
   RLS_DENEGADO: { http: 403, mensaje: `La base de datos no permite ese registro para esa farmacia (política de seguridad). ${NADA}` },
   TIEMPO_AGOTADO: { http: 504, mensaje: `La operación ha tardado demasiado y la base de datos la ha cancelado. ${NADA}` },
@@ -88,6 +92,7 @@ export function traducirErrorPagos(e: unknown): ErrorPagosBd {
     const k = [...CODIGOS_TRIGGER].sort((a, b) => b.length - a.length).find((c) => msg === c || msg.startsWith(`${c}:`) || msg.startsWith(`${c} `));
     return errorPagos(k ?? 'ERROR_BD');
   }
+  if (code === '23514' && esCheckDeCif(e, msg)) return errorPagos('CIF_NO_VALIDO');
   if (code === '42501' && /row-level security/i.test(msg)) return errorPagos('RLS_DENEGADO');
   if (POR_SQLSTATE[code]) return errorPagos(POR_SQLSTATE[code]);
   if (RED.has(code) || /timeout exceeded when trying to connect|Connection terminated/i.test(msg)) return errorPagos('SIN_CONEXION');

@@ -10,7 +10,12 @@ import {
 import {
   CIF_FILA_FIXTURES, MOTIVO_AMBIGUO, MOTIVO_SIN_FILA, NOTA_AMBIGUOS, NOTA_SIN_FILA, TEXTO_AMBIGUOS, textoAvisoExclusion, PATRON_CIF_FILA, SQL_CIF_FILA, TEXTO_CIF_FILA_NO_DISPONIBLE, asignacionDesdeFilas,
   leerAsignacionCifFila, nifEspanolValido, normalizarCifComparable, totalVencimientos, type AsignacionCifFila, type FilaCifCashflow,
+  MENSAJE_CIF_NO_VALIDO, cifParaGuardar, textoCifNormalizado,
 } from '../cashflow/cif_fila.ts';
+import { CIF_CONCEPTO, validarAlta } from '../cashflow/apuntes.ts';
+import { traducirErrorCashflow } from '../cashflow/errores_bd.ts';
+import { traducirErrorPagos } from '../pagos/errores_bd.ts';
+import { esCifComparable, normalizarCifPago } from '../pagos/pagos.ts';
 import { nombreComercial } from '../proveedor_comercial.ts';
 import { DESTINOS_VENCIMIENTO_FUTURO, diagnosticoCashflow } from '../cashflow/lectura_real.ts';
 import { readFileSync } from 'node:fs';
@@ -405,5 +410,59 @@ describe('H7-LAB-1b: huecos del diagnóstico de vencimientos (revisión del 17/1
       (dCon.vencimientos_futuros_excluidos_sin_fila as number) - (dBase.vencimientos_futuros_excluidos_sin_fila as number)], [1, 1, 1]);
     assert.equal(dCon.indicador_despues_prevista_eur_mes, dBase.indicador_despues_prevista_eur_mes);
     assert.deepEqual(calcularCashflow(conV).vistas, calcularCashflow(sinV).vistas);
+  });
+});
+
+describe('H7-LAB-1c: CIF que guarda la web (formato del CHECK de la 54)', () => {
+  // El texto del CHECK de la 54 (Programa, 18/12/2026), tal cual: el de la web tiene que ser el mismo.
+  const CHECK_54 = '^([ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]|[0-9]{8}[A-Z]|[KLMXYZ][0-9]{7}[A-Z])$';
+  test('el patrón de la web es el del CHECK de la 54 (y el de la 51)', () => {
+    assert.equal(PATRON_CIF_FILA.source, CHECK_54);
+    assert.equal(CIF_CONCEPTO, PATRON_CIF_FILA);
+  });
+  test('cifParaGuardar: normaliza (ES, signos, minúsculas) y exige el formato; si no, null', () => {
+    for (const [v, esperado] of [
+      ['A50004324', 'A50004324'], ['es a-50004324', 'A50004324'], ['ESA50004324', 'A50004324'], ['B 12.345.678', 'B12345678'],
+      ['12345678z', '12345678Z'], ['x1234567l', 'X1234567L'], ['ES-Q2826000H', 'Q2826000H'], ['K1234567S', 'K1234567S'],
+      // Formato de la 54 sin exigir el dígito de control (como la BD): se guarda tal cual.
+      ['A61674348', 'A61674348'],
+      // No cumplen el formato: ni la BD los aceptaría.
+      ['Z99999999', null], ['ESA61674348', null], ['I1234567A', null], ['A1234567K', null], ['1234567Z', null], ['B-1', null],
+      ['', null], ['   ', null], [null, null],
+    ] as const) assert.equal(cifParaGuardar(v), esperado, String(v));
+  });
+  test('en pantalla: cómo se guardará; nada que avisar si ya está normalizado o no vale', () => {
+    assert.equal(textoCifNormalizado('es a-50004324'), 'Se guardará como A50004324');
+    assert.equal(textoCifNormalizado('A50004324'), null);
+    assert.equal(textoCifNormalizado(' A50004324 '), null);
+    assert.equal(textoCifNormalizado('Z99999999'), null);
+    assert.equal(textoCifNormalizado(''), null);
+  });
+  test('apuntes: el concepto nuevo guarda el CIF normalizado; no válido → mensaje claro', () => {
+    const base = { tipo: 'SUELTO', cuenta: 'PIO', categoria: 'RS Gastos generales', concepto: null, importe: 100, nota: null, fecha: '2026-12-20' };
+    const ok = validarAlta({ ...base, concepto_nuevo: { nombre: 'Lab', proveedor_cif: 'ES A-50004324' } });
+    assert.ok(ok.ok && ok.datos.concepto_nuevo?.proveedor_cif === 'A50004324', JSON.stringify(ok));
+    const sin = validarAlta({ ...base, concepto_nuevo: { nombre: 'Lab', proveedor_cif: null } });
+    assert.ok(sin.ok && sin.datos.concepto_nuevo?.proveedor_cif === null);
+    const malo = validarAlta({ ...base, concepto_nuevo: { nombre: 'Lab', proveedor_cif: 'Z99999999' } });
+    assert.ok(!malo.ok && malo.errores.proveedor_cif === MENSAJE_CIF_NO_VALIDO);
+  });
+  test('pagos: esCifComparable y normalizarCifPago con el formato de la 54', () => {
+    assert.deepEqual([esCifComparable('A50004324'), esCifComparable('ESA50004324'), esCifComparable('Z99999999'), esCifComparable(1)], [true, false, false, false]);
+    assert.deepEqual([normalizarCifPago('es a-50004324'), normalizarCifPago('Z99999999')], ['A50004324', null]);
+  });
+  test('la BD rechaza el CIF (23514 del CHECK, 35/40 o 54) → CIF_NO_VALIDO con el mensaje claro; otro 23514 → REGLA_TABLA', () => {
+    const pg = (constraint?: string, message = 'check') => Object.assign(new Error(message), { code: '23514', ...(constraint ? { constraint } : {}) });
+    for (const c of ['proveedores_forma_pago_cif_check', 'proveedores_forma_pago_cif']) {
+      const t = traducirErrorPagos(pg(c));
+      assert.deepEqual([t.codigo, t.http, t.mensaje.startsWith(MENSAJE_CIF_NO_VALIDO)], ['CIF_NO_VALIDO', 400, true], c);
+    }
+    for (const c of ['cf_cashflow_conceptos_proveedor_cif_check', 'cf_cashflow_conceptos_proveedor_cif']) {
+      const t = traducirErrorCashflow(pg(c));
+      assert.deepEqual([t.codigo, t.http, t.mensaje.startsWith(MENSAJE_CIF_NO_VALIDO)], ['CIF_NO_VALIDO', 400, true], c);
+    }
+    assert.equal(traducirErrorCashflow(pg(undefined, 'new row for relation "cf_cashflow_conceptos" violates check constraint "cf_cashflow_conceptos_proveedor_cif"')).codigo, 'CIF_NO_VALIDO');
+    assert.equal(traducirErrorPagos(pg('vencimientos_marcas_pago_forma_check')).codigo, 'REGLA_TABLA');
+    assert.equal(traducirErrorCashflow(pg()).codigo, 'REGLA_TABLA');
   });
 });

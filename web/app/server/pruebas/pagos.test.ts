@@ -13,6 +13,7 @@ import { DIR_DTO } from '../adaptador_fixtures.ts';
 import type { VencimientosDTO } from '../contrato.ts';
 import { crearServidor } from '../index.ts';
 import { vencimientoCashflow } from '../cashflow/rutas.ts';
+import { MENSAJE_CIF_NO_VALIDO } from '../cashflow/cif_fila.ts';
 import {
   BLOQUE_DE_ESTADO, DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, ESTADOS_PAGO, MAX_VENCIMIENTOS_PETICION,
   claveVencimiento, construirPantalla, crearAlmacenPagos, cumpleBusquedaPago, cumplePeriodo, diferenciasMarca, esCargoNegativo, estadoPago,
@@ -81,6 +82,9 @@ describe('estados de pago', () => {
     assert.deepEqual(formaEfectiva('A50004324', formas), { forma: 'TRANSFERENCIA', por_defecto: false, sin_cif: false });
     assert.deepEqual(formaEfectiva('A00000001', formas), { forma: 'DOMICILIACION', por_defecto: true, sin_cif: false });
     assert.deepEqual(formaEfectiva(null, formas), { forma: 'SIN_DETERMINAR', por_defecto: false, sin_cif: true });
+    // H7-LAB-1c: por CIF normalizado en los dos lados (con o sin ES, signos o minúsculas es el mismo proveedor).
+    assert.deepEqual(formaEfectiva('ES A-50004324', formas), { forma: 'TRANSFERENCIA', por_defecto: false, sin_cif: false });
+    assert.deepEqual(formaEfectiva('a50004324', new Map([['ESA50004324', 'EFECTIVO' as FormaPago]])), { forma: 'EFECTIVO', por_defecto: false, sin_cif: false });
   });
   test('diccionario: A_REVISAR naranja («a revisar», nunca pagado); PAGADO_BANCO reservado; domiciliado con color propio', () => {
     assert.deepEqual([...ESTADOS_PAGO], ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'PAGADO_BANCO']);
@@ -472,11 +476,21 @@ describe('API /api/pagos (FIXTURES)', async () => {
     assert.equal((await put('/api/pagos/formas/A00000001', { forma: 'TRANSFERENCIA' })).statusCode, 200);
     assert.equal((await estado(4)).estado_pago, 'VENCIDO_SIN_PAGAR');
     assert.equal((await put('/api/pagos/formas/A00000001', { forma: 'TRANSFERENCIA' })).json().error, 'SIN_CAMBIOS');
-    assert.equal((await put('/api/pagos/formas/Z99999999', { forma: 'EFECTIVO' })).statusCode, 404);
+    assert.equal((await put('/api/pagos/formas/B99999999', { forma: 'EFECTIVO' })).statusCode, 404);
+    // H7-LAB-1c: formato de la 54 → 400 con mensaje claro (antes de leer nada).
+    const malo = await put('/api/pagos/formas/Z99999999', { forma: 'EFECTIVO' });
+    assert.deepEqual([malo.statusCode, malo.json().errores.cif], [400, MENSAJE_CIF_NO_VALIDO]);
     assert.equal((await put('/api/pagos/formas/A00000001', { forma: null })).statusCode, 200);
     assert.equal((await estado(4)).estado_pago, 'DOMICILIADO_PREVISTO');
     const h = (await get()).historial.slice(0, 2).map((e: { accion: string; autor: string }) => [e.accion, e.autor]);
     assert.deepEqual(h, [['FORMA_POR_DEFECTO', 'Marc'], ['FORMA', 'Marc']]);
+  });
+  test('H7-LAB-1c: el CIF de la ruta se normaliza (ES, minúsculas, guiones) y se guarda sin ellos', async () => {
+    const r = await put(`/api/pagos/formas/${encodeURIComponent('es a-50004324')}`, { forma: 'EFECTIVO' });
+    assert.deepEqual([r.statusCode, r.json().cif], [200, 'A50004324']);
+    assert.equal((await get()).proveedores.find((p: { cif: string }) => p.cif === 'A50004324').forma, 'EFECTIVO');
+    assert.equal((await put('/api/pagos/formas/A50004324', { forma: 'EFECTIVO' })).json().error, 'SIN_CAMBIOS');
+    assert.equal((await put('/api/pagos/formas/A50004324', { forma: 'TRANSFERENCIA' })).statusCode, 200);
   });
   test('solo las rutas de escritura previstas; sin Origin 403; nada de DELETE; otras rutas siguen en solo lectura', async () => {
     assert.equal((await app.inject({ method: 'POST', url: '/api/pagos/marcas', headers: { ...H, cookie, 'content-type': 'application/json' }, payload: '{}' })).statusCode, 403);
@@ -487,7 +501,8 @@ describe('API /api/pagos (FIXTURES)', async () => {
       ['POST', '/api/pagos/marcas', true], ['POST', '/api/pagos/marcas/domiciliados', true],
       ['PUT', '/api/pagos/marcas/70000000-0000-4000-8000-000000000002/anular', true], ['PUT', '/api/pagos/marcas/42/anular', true],
       ['PUT', '/api/pagos/formas/A50004324', true],
-      ['PUT', '/api/pagos/marcas', false], ['POST', '/api/pagos/formas/A50004324', false], ['PUT', '/api/pagos/formas/a-50004324', false],
+      ['PUT', '/api/pagos/marcas', false], ['POST', '/api/pagos/formas/A50004324', false], ['PUT', '/api/pagos/formas/a-50004324', true], ['PUT', '/api/pagos/formas/es%20a-50004324', true],
+      ['PUT', '/api/pagos/formas/A50004324;x', false], ['PUT', '/api/pagos/formas/A5/x', false], ['PUT', `/api/pagos/formas/${'A'.repeat(61)}`, false],
       ['PUT', '/api/pagos/marcas/x;drop/anular', false], ['PUT', '/api/pagos/marcas/0/anular', false],
       ['DELETE', '/api/pagos/marcas/70000000-0000-4000-8000-000000000002', false], ['POST', '/api/pagos/vencimientos', false],
     ] as const) assert.equal(esEscrituraPagos(m, u), si, `${m} ${u}`);

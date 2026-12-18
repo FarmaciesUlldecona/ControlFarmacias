@@ -4,7 +4,8 @@
  * pruebas.
  *
  * Tablas (escribe cf_cashflow_web; lee cf_lectura, con la misma RLS):
- *   cf_cashflow_conceptos   conceptos nuevos (nombre 1–120, proveedor_cif opcional ^[A-Z0-9]{5,20}$) por cuenta y categoría.
+ *   cf_cashflow_conceptos   conceptos nuevos (nombre 1–120, proveedor_cif opcional; H7-LAB-1c: normalizado y con el
+ *                           formato del CHECK de la migración 54, cifParaGuardar) por cuenta y categoría.
  *   cf_cashflow_recurrentes concepto, importe > 0, nota ≤ 500, frecuencia MENSUAL|TRIMESTRAL|ANUAL, día 1–31 (si el mes no
  *                           lo tiene, el último día del mes), inicio (= primera ocurrencia) y fin opcional (≥ inicio).
  *   cf_cashflow_apuntes     suelto (importe > 0, fecha) o anulación de una ocurrencia (recurrente_id + fecha_ocurrencia,
@@ -28,7 +29,7 @@ import {
   type ApunteManualCashflow, type CuentaCashflow, type DatosCashflow, type ImportacionCashflow, type SaldoCashflow, type VencimientoCashflow,
 } from './cashflow.ts';
 import type { CodigoErrorCashflow } from './errores_bd.ts';
-import { normalizarCifComparable } from './cif_fila.ts';
+import { MENSAJE_CIF_NO_VALIDO, PATRON_CIF_FILA, cifParaGuardar, normalizarCifComparable } from './cif_fila.ts';
 
 // ---------------------------------------------------------------------------
 // Configuración (único punto)
@@ -42,7 +43,8 @@ export const TEXTO_FRECUENCIA: Readonly<Record<Frecuencia, string>> = { MENSUAL:
 export const MARGEN_SUSTITUCION = 0.05;
 /** Largos del esquema. */
 export const LARGO = { nombre: 120, concepto: 255, nota: 500, motivo: 500 } as const;
-export const CIF_CONCEPTO = /^[A-Z0-9]{5,20}$/;
+/** H7-LAB-1c: formato del CIF guardado (CHECK de la migración 54 = PATRON_CIF_FILA de la 51). */
+export const CIF_CONCEPTO = PATRON_CIF_FILA;
 /** Ventana de ocurrencias que se leen (REAL: cf_cashflow_ocurrencias): 12 meses atrás y 36 adelante. */
 export const VENTANA_OCURRENCIAS = { meses_pasados: 12, meses_proximos: 36 } as const;
 /** check:real: ocurrencias en los próximos 12 meses. */
@@ -284,8 +286,10 @@ export function validarAlta(body: unknown): Validacion<AltaApunte> {
     const nombre = typeof n?.nombre === 'string' ? limpiarNombre(n.nombre) : '';
     const cif = textoONull(n?.proveedor_cif);
     if (nombre === '' || nombre.length > LARGO.nombre) errores.concepto_nuevo = `Nombre del concepto nuevo de 1 a ${LARGO.nombre} caracteres`;
-    if (cif === undefined || (cif !== null && !CIF_CONCEPTO.test(cif.trim().toUpperCase()))) errores.proveedor_cif = 'CIF de 5 a 20 letras o números, sin espacios ni guiones';
-    conceptoNuevo = { nombre, proveedor_cif: typeof cif === 'string' ? cif.trim().toUpperCase() : null };
+    // H7-LAB-1c: se guarda normalizado (sin ES ni signos) y con el formato del CHECK de la 54.
+    const guardado = typeof cif === 'string' ? cifParaGuardar(cif) : null;
+    if (cif === undefined || (cif !== null && guardado === null)) errores.proveedor_cif = MENSAJE_CIF_NO_VALIDO;
+    conceptoNuevo = { nombre, proveedor_cif: guardado };
   }
   if ((concepto ?? null) === null && conceptoNuevo === null) errores.concepto = errores.concepto ?? 'Elige un concepto o crea uno nuevo';
   if (concepto && conceptoNuevo) errores.concepto = 'O un concepto existente o uno nuevo, no los dos';

@@ -33,6 +33,7 @@
  *
  * Solo sintaxis TypeScript borrable.
  */
+import { PATRON_CIF_FILA, cifParaGuardar, normalizarCifComparable } from '../cashflow/cif_fila.ts';
 import { sumaConocida, type EstadoPago, type Importe, type SentidoVencimiento, type VencimientoListado, type VencimientosDTO } from '../contrato.ts';
 
 // ---------------------------------------------------------------------------
@@ -154,21 +155,29 @@ export function motivoNoMarcable(v: Pick<VencimientoListado, 'factura_id' | 'ord
 // Forma efectiva y estado
 // ---------------------------------------------------------------------------
 
-/** CIF comparable válido para la configuración (como normalizarCif: solo A-Z y 0-9). */
+/** H7-LAB-1c: CIF ya normalizado y con el formato del CHECK de la migración 54 (= PATRON_CIF_FILA de la 51). */
 export function esCifComparable(v: unknown): v is string {
-  return typeof v === 'string' && /^[A-Z0-9]{5,20}$/.test(v);
+  return typeof v === 'string' && PATRON_CIF_FILA.test(v);
 }
-/** CIF normalizado: mayúsculas y sin separadores; null si no cumple ^[A-Z0-9]{5,20}$. */
+/** H7-LAB-1c: CIF que se guarda (cifParaGuardar: normalizarCifComparable + formato de la 54); null si no cumple. */
 export function normalizarCifPago(v: string): string | null {
-  const c = v.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return esCifComparable(c) ? c : null;
+  return cifParaGuardar(v);
+}
+
+/** H7-LAB-1c: formas vigentes por CIF normalizado (normalizarCifComparable); si dos coinciden, la primera. */
+export function formasPorCifNormalizado(formas: ReadonlyMap<string, FormaPago>): Map<string, FormaPago> {
+  const m = new Map<string, FormaPago>();
+  for (const [k, f] of formas) { const c = normalizarCifComparable(k); if (c !== null && !m.has(c)) m.set(c, f); }
+  return m;
 }
 
 export interface FormaResuelta { forma: FormaEfectiva; por_defecto: boolean; sin_cif: boolean }
-/** Forma de un CIF: la configurada vigente; si no hay, DOMICILIACION; sin CIF, sin determinar. */
+/** Forma de un CIF: la configurada vigente; si no hay, DOMICILIACION; sin CIF, sin determinar. H7-LAB-1c: por CIF
+ *  normalizado (normalizarCifComparable) en los dos lados. */
 export function formaEfectiva(cif: string | null, formas: ReadonlyMap<string, FormaPago>): FormaResuelta {
-  if (cif === null) return { forma: 'SIN_DETERMINAR', por_defecto: false, sin_cif: true };
-  const f = formas.get(cif);
+  const c = normalizarCifComparable(cif);
+  if (c === null) return { forma: 'SIN_DETERMINAR', por_defecto: false, sin_cif: true };
+  const f = formasPorCifNormalizado(formas).get(c);
   return f === undefined ? { forma: FORMA_POR_DEFECTO, por_defecto: true, sin_cif: false } : { forma: f, por_defecto: false, sin_cif: false };
 }
 
@@ -561,7 +570,11 @@ export function construirPantalla(dto: VencimientosDTO, f: FuentePagos | null,
       || (a.f.numero_factura ?? '').localeCompare(b.f.numero_factura ?? '') || (a.f.orden ?? 0) - (b.f.orden ?? 0) || a.i - b.i)
     .map((x) => x.f);
   const porCif = new Map<string, FilaVencimientoPago[]>();
-  for (const f of filas) if (f.proveedor_cif_comparable !== null) porCif.set(f.proveedor_cif_comparable, [...(porCif.get(f.proveedor_cif_comparable) ?? []), f]);
+  // H7-LAB-1c: un proveedor por CIF normalizado (con o sin «ES» es el mismo).
+  for (const f of filas) {
+    const c = normalizarCifComparable(f.proveedor_cif_comparable);
+    if (c !== null) porCif.set(c, [...(porCif.get(c) ?? []), f]);
+  }
   const proveedores: ProveedorPagoVista[] = [...porCif.entries()].map(([cif, fs]) => ({
     cif,
     nombre: nombreFila(fs[0]),
@@ -582,7 +595,7 @@ export function construirPantalla(dto: VencimientosDTO, f: FuentePagos | null,
       sentido: v?.sentido ?? null,
       numero_factura: (v ?? fa)?.numero_factura ?? null,
       fecha_vencimiento: v?.fecha_vencimiento ?? null,
-      proveedor_nombre: v ?? fa ? nombreFila((v ?? fa) as VencimientoListado) : e.cif === null ? null : nombreCif.get(e.cif) ?? null,
+      proveedor_nombre: v ?? fa ? nombreFila((v ?? fa) as VencimientoListado) : e.cif === null ? null : nombreCif.get(normalizarCifComparable(e.cif) ?? '') ?? null,
     };
   });
   const marcas_huerfanas: MarcaHuerfana[] = [...fuente.marcas.entries()].filter(([k]) => !venc.has(k)).map(([, m]) => {
