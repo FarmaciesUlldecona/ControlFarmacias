@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -565,6 +565,21 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   importador del extracto del banco.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
+
+### Migración 51 de la web aplicada (2026-12-18)
+
+- **51-D (2026-12-18, CONFIRMACIÓN EXPLÍCITA DE PIO; web con H7-LAB-1b, `c7d7a95`):**
+  - Comprobaciones previas: cobertura de CIF `COBERTURA_OK` (los vencimientos de PIO desde hoy tienen 3 CIF, los
+    3 con fila, y ninguno sin CIF) y preflight de ensayo `OK_SALVO_FLAGS`.
+  - Flags apagados y la web avisada. Preflight `PRECONDICIONES_OK` (10:48 UTC).
+  - Pio ejecutó `desplegar_51.py` una sola vez (`342dfa1`): `APLICADA` de 10:59:47 a 11:00:01 UTC, 7/7 y 6/6.
+    Postcheck de la web `POSTCHECK_OK`, 35 vigentes de 35.
+  - `check:real` de la web OK: 35 filas, 0 no localizados, 0 sin fila, 0 ambiguos, 0 abonos pendientes y 0
+    conceptos sin coincidencia; 41 vencimientos futuros enlazados por CIF (113.632 €).
+  - Flags encendidos y `FLAGS_OK` `t|t|f|{PIO}`.
+  - Evidencias en `C:\ControlFarmacias\evidencias_51` (`NOTA_VENTANA_51_1812.md` y `SHA256SUMS.txt`).
+  - Los ensayos de despliegue y rollback de la 51 pasan a `SUITE_HISTORICA`. `desplegar_51` no se repite.
+- **Siguiente:** H7-LAB-1c de la web (normalización del CIF en pantalla) y después la 54.
 
 ### Migración 53 aplicada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
 

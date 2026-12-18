@@ -1,6 +1,6 @@
 # Reglas críticas
 
-Actualizado: 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
+Actualizado: 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
 (migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la 42; decisión de Pio
 del 2026-12-17); 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
 `crear_conexion_lector_ia.ps1` y escritor 1.1.0 con `--probar`; decisión de Pio); 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
@@ -518,7 +518,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
            (`cf_lecturas_ia_confirmaciones`), de solo inserción, sin cambiar nada de lo existente; la **50** (DECISIÓN
            DE PIO, 2026-12-14, tarde) crea el rol `cf_lector_ia` del orquestador con dos funciones de registro; la
            **52** hace que la persistencia acepte la confirmación de Pio como evidencia (la **51** es de la web:
-           `cf_cashflow_cif_fila`). Tres ventanas;
+           `cf_cashflow_cif_fila`, APLICADA en producción el 2026-12-18 desde `342dfa1`, `POSTCHECK_OK` con 35 filas
+           vigentes de PIO). Tres ventanas;
         2. la evidencia es la confirmación de Pio (la de página + literal de la IA queda como mejora);
         3. los SÍ ya dados cuentan, atados al hash de la lectura actual; si la lectura cambia, se confirma otra vez;
         4. las facturas de laboratorio se guardan `PENDIENTE_CONCILIAR` y fuera de la noche hasta que haya regla; las
@@ -614,7 +615,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       `datos_extraidos.tipo_documento.valor`**, nunca de la columna;
 
       La 42 no rellenó `proveedor_cif` en las facturas guardadas antes del 2026-11-28. Ni ella ni la RPC quitan el
-      prefijo `ES` (la normalización al grabar irá en una migración aparte, a propuesta).
+      prefijo `ES`: la normalización al grabar va en la migración 54, aprobada por Pio el 2026-12-18 (abajo).
       **Migración 53 (DECISIÓN DE PIO, 2026-12-17; `e2bba36`, APLICADA en producción el 2026-12-18 con la confirmación
       explícita de Pio, `POSTCHECK_OK`; `desplegar_53` no se vuelve a ejecutar):**
       - pone `proveedor_cif` en las 95 facturas de PIO que lo tenían vacío (medición READ_ONLY del 2026-12-17;
@@ -634,8 +635,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - **migración 54 (APROBADA por Pio el 2026-12-18, sin escribir):** normaliza el CIF al grabarlo (mayúsculas,
         solo letras y dígitos, sin `ES` solo si lo que queda es un CIF o NIF válido) con un trigger sobre
         `facturas.proveedor_cif`. Además pone el CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y
-        `cf_cashflow_conceptos.proveedor_cif`, con el visto bueno de la web. Orden: 51 → H7-LAB-1c de la web
-        (normalización en pantalla) → 54;
+        `cf_cashflow_conceptos.proveedor_cif`, con el visto bueno de la web. Orden: 51 (APLICADA el 2026-12-18) →
+        H7-LAB-1c de la web (normalización en pantalla) → 54. Su preflight vuelve a contar las filas con `ES` de esas
+        dos columnas (el 2026-12-18, 0) y falla cerrado si hay alguna;
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):
       - el identificador `certificacion/emisor.py` (1.1.0, orden de Pio del 2026-11-28) lee la página 1 y, si en
         ella no hay ningún CIF, las siguientes; admite separadores (`F-08-173395`, `B-83.608.604`). Solo recoge CIF
@@ -1638,6 +1640,53 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
   - **`CONCEPTOS_SIN_PREVISION` (DECISIÓN DE PIO, 2026-12-14; la web es la autoridad del motor, aquí solo se
     registra):** PAGOS PARA MEJORAR FARMA (PIO) y PAGOS MEJORAR FARMA (RITA) no llevan previsión por media ni por el
     año anterior. El Excel y los apuntes manuales de esos conceptos siguen contando.
+  - **Fila por CIF (migración 51 de la web, `cf_cashflow_cif_fila`; APLICADA en producción el 2026-12-18 desde
+    `342dfa1`, `POSTCHECK_OK` con 35 filas vigentes de PIO). La web es la autoridad del motor; aquí solo se registra
+    (texto de la web del 2026-12-18):**
+    - **DECISIÓN DE PIO (2026-12-14, decisión 5, con el añadido del 2026-12-16):** el vencimiento de una factura con
+      CIF va a la fila de su cuenta en `cf_cashflow_cif_fila`. Una fila es una categoría y un concepto exactos del
+      Excel, con su regla y su ciclo de facturación.
+      - `MANDA_FACTURA`: si la decena está cerrada, manda la factura, con aviso si difiere; si es parcial, sigue la
+        regla de H7-VENC-3.
+      - `GANA_MAYOR`: gana el mayor en valor absoluto entre la suma de los vencimientos de la fila y la estimación
+        (apunte, Excel o media). Sus abonos ni suman ni restan y van al bloque gris «Abonos pendientes de aplicar».
+    - **DECISIÓN DE PIO (2026-12-16):** «DERMOFARM (CUMLAUDE)» y «DERMOFARM (SENSILIS)» comparten el CIF A08283624 y se
+      unen en una sola fila, DERMOFARM. Las filas de la tabla tienen que coincidir con conceptos del Excel de su
+      cuenta: `concepto_sin_coincidencia` debe valer 0 tras la carga.
+    - Vencimiento con CIF sin fila vigente: no suma. Se ve en el bloque gris «Facturas sin fila del cashflow», con el
+      total en € en el título y un aviso naranja en la cabecera.
+    - Vencimiento sin CIF: se busca por nombre comercial exacto, la regla anterior a la 51.
+      - Si el nombre coincide con una sola línea, suma en ella.
+      - Si coincide con varias, no suma y va al bloque «Vencimientos ambiguos», uno por uno, con su motivo e importe,
+        con su total y con aviso naranja.
+      - Si no coincide con ninguna, va a «Fuera de la previsión» como «sin concepto».
+    - Si la tabla no existe, no se puede leer, tiene filas no válidas o no tiene filas vigentes, se aplica la regla
+      anterior con un aviso gris. Nunca se deja fuera un vencimiento por ese motivo.
+    - **check:real tras la 51 (2026-12-18):** `cif_fila_disponible` sí, 35 filas, `no_localizados` 0, sin fila 0,
+      abonos pendientes 0, ambiguos 0, `concepto_sin_coincidencia` 0; 41 vencimientos futuros enlazados por CIF
+      (113.632 €).
+  - **Revisión del 2026-12-17 (web): ningún vencimiento deja de sumar sin verse en pantalla.**
+    - Todo vencimiento futuro que no suma se ve en un bloque, en «Fuera de la previsión» o en el desglose de su celda.
+      La excepción es el vencimiento de una decena real ya pagado, que no se muestra porque ya está en el banco.
+    - check:real:
+      - `vencimientos_futuros_no_localizados` = 0;
+      - `vencimientos_futuros_excluidos_sin_fila` = `venc_sin_fila`;
+      - `vencimientos_futuros_excluidos_abono_pendiente` = `venc_abonos_pendientes_aplicar`;
+      - `venc_sin_fila`, `venc_abonos_pendientes_aplicar`, `venc_ambiguos` y `vencimientos_decena_real_sin_pagar`
+        llevan cada una `_eur`, `_negativa`, `_eur_disponible` y `_sin_importe`.
+    - Los totales de lo que no suma son cargos menos abonos, contando solo los de importe y sentido conocidos. Si no
+      hay ninguno conocido, el total es nulo, nunca 0.
+  - **Normalización del CIF en la web (chat de facturas, 2026-12-17; H7-LAB-1c, 2026-12-18):**
+    - En la web, una sola función normaliza el CIF para comparar: pasa a mayúsculas, quita espacios, guiones, puntos y
+      cualquier otro carácter que no sea letra o cifra, y quita el prefijo «ES» solo si lo que queda es un NIF, CIF o
+      NIE español válido, con formato y dígito de control.
+    - Lo que guarda la web (`proveedores_forma_pago.cif` y `cf_cashflow_conceptos.proveedor_cif`) va normalizado y
+      debe cumplir el formato del CHECK de la 54, el mismo que el de la 51:
+      `^([ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]|[0-9]{8}[A-Z]|[KLMXYZ][0-9]{7}[A-Z])$`.
+      - Si no lo cumple, la web lo rechaza con un mensaje claro y no lo envía.
+      - Si lo rechaza la base de datos, se muestra el mismo mensaje.
+    - Orden de despliegue: 51 → H7-LAB-1c subido → 54 (ver «migración 54» en «Extractores locales», tras la migración 53). Antes de aplicar la 54,
+      ninguna de las dos tablas puede tener un CIF fuera del formato, porque entonces la 54 falla entera.
   - **40-D (2026-11-26):** `desplegar_40` `APLICADA` una sola vez (7/7 precondiciones, 5/5 postcondiciones); **no se
     vuelve a ejecutar**: con la 40 aplicada su precondición 1 falla cerrado. Se informa a la web del nombre del rol
     `cf_cashflow_web`, sin credenciales (`docs/web/ESQUEMA_CASHFLOW.md`).
@@ -1744,6 +1793,9 @@ pasa a `REAL` y Pio enciende los dos flags. Primera noche `REAL` con 5 + 5.
   2. **Pagos**: marcas de pago y forma de pago por proveedor, con `cf_pagos_web` (migración 35; ver «Pagos (H6)»).
   3. **Cashflow**, con `cf_cashflow_web` (**migración 40**; ver «Cashflow (H7)»): apuntes, recurrentes y conceptos,
      sus anulaciones y sus sustituciones, según `docs/web/ESQUEMA_CASHFLOW.md`. Lo importado del Excel no lo escribe.
+     Desde la **migración 51** (APLICADA el 2026-12-18), también `cf_cashflow_cif_fila`: solo alta (`INSERT`) y baja
+     (`UPDATE` de `vigente`), sin borrar (`BORRADO_NO_PERMITIDO`, `SOLO_BAJA`) y con la RLS del módulo `CASHFLOW`.
+     Esta tabla no usa `cf.autor`: cada fila lleva en `cita` la decisión de la que sale.
 
   En las tres: **autor por transacción** (`cf.autor`, sin autor se rechaza) y **anular, nunca borrar** (sin `DELETE`
   ni `TRUNCATE`). RITA en Cashflow sigue limitada a sus datos (excepción del 2026-11-17), también en los apuntes.

@@ -202,6 +202,20 @@ SUITE_HISTORICA = {
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_50_es_de_solo_lectura",
         "test_precondicion_exige_la_49", "test_postcondiciones_en_una_base_con_la_50",
         "test_postcondiciones_detectan_un_privilegio_de_mas"),
+    # 51-D (2026-12-18): cf_cashflow_cif_fila de la web, desplegada en produccion (APLICADA desde 342dfa1,
+    # 10:59:47-11:00:01 UTC; POSTCHECK_OK de la web, 35 vigentes). Las pruebas de comportamiento de la tabla (carga,
+    # solo alta y baja, privilegios, lectura por el modulo) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_51.py
+    "test_integracion_pg17_51.py": (
+        "test_rollback_51_con_la_carga_intacta_devuelve_exactamente_el_esquema_50", "test_rollback_51_es_idempotente",
+        "test_rollback_51_con_datos_posteriores_falla_cerrado", "test_51_exige_la_50",
+        "test_sql_de_precondiciones_51_es_de_solo_lectura", "test_precondicion_exige_la_50",
+        "test_postcondiciones_detectan_un_privilegio_de_mas", "test_el_despliegue_exige_el_preflight_de_la_ventana",
+        "test_el_preflight_de_la_ventana_valido_pasa", "test_sha_del_preflight_es_el_lf_del_despliegue",
+        "test_preflight_y_postcheck_de_la_web_en_pg17", "test_preflight_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_51_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_no_conecta_sin_un_preflight_valido", "test_el_despliegue_rechaza_un_sql_distinto_del_commit",
+        "test_el_despliegue_rechaza_otro_sha"),
     # 53-D (2026-12-18): proveedor_cif de las 95 facturas de PIO anteriores a la 42, desplegada en produccion (APLICADA
     # desde e2bba36 entre las 09:31 y las 09:43 UTC; POSTCHECK_OK). Las pruebas de comportamiento (lista, regla del
     # NIF, fallos cerrados, CHECK de la 51, preflight que falla cerrado) se quedan en la suite principal.
