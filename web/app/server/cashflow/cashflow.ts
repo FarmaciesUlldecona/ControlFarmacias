@@ -69,7 +69,7 @@
 import type { EstadoPago, Importe, SentidoVencimiento } from '../contrato.ts';
 import { esPagado, type EstadoPagoVencimiento } from '../pagos/pagos.ts';
 import type { EscrituraCashflow, PrevisionesCashflow } from './apuntes.ts';
-import { cicloMotor, textoCifFilaNoDisponible, type AsignacionCifFila, type FilaCifCashflow, type ReglaCifFila } from './cif_fila.ts';
+import { cicloMotor, normalizarCifComparable, textoCifFilaNoDisponible, type AsignacionCifFila, type FilaCifCashflow, type ReglaCifFila } from './cif_fila.ts';
 
 // ---------------------------------------------------------------------------
 // Configuración (único punto)
@@ -285,8 +285,8 @@ export function decenaCerrada(decena: string, hoy: string, plazo: number | null,
   const c = cierreDecena(decena, plazo, ciclo);
   return c !== null && hoy >= c.cerrada_desde;
 }
-/** CIF comparable: solo letras y dígitos, en mayúsculas. */
-const cifComparable = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** CIF comparable: la normalización única de cif_fila.ts (H7-LAB-1b: también sin el prefijo «ES» de un NIF válido). */
+const cifComparable = (s: string) => normalizarCifComparable(s) ?? '';
 
 const normal =(s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
@@ -1408,7 +1408,7 @@ export function calcularCashflow(
   const comercialDeCif = (cif: string): string | null => {
     const n = new Map<string, number>();
     for (const v of dto.vencimientos) {
-      if (v.proveedor_comercial && v.proveedor_cif && cifComparable(v.proveedor_cif) === cif) n.set(v.proveedor_comercial, (n.get(v.proveedor_comercial) ?? 0) + 1);
+      if (v.proveedor_comercial && v.proveedor_cif && cifComparable(v.proveedor_cif) === cifComparable(cif)) n.set(v.proveedor_comercial, (n.get(v.proveedor_comercial) ?? 0) + 1);
     }
     return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
   };
@@ -1649,7 +1649,7 @@ export function calcularCashflow(
     const filaDe = (v: VencimientoCashflow): { tabla: FilaResuelta | undefined; via: 'CIF' | 'NOMBRE'; sinFila: boolean } => {
       const cif = v.proveedor_cif ? cifComparable(v.proveedor_cif) : '';
       if (modoTabla && cif !== '') {
-        const t = tablaRes.find((x) => x.e.cif === cif);
+        const t = tablaRes.find((x) => x.e.cif !== null && cifComparable(x.e.cif) === cif);
         return { tabla: t, via: 'CIF', sinFila: t === undefined };
       }
       const porCif = cif === '' ? undefined : cifResueltos.find((x) => x.e.cif !== null && cifComparable(x.e.cif) === cif);

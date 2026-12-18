@@ -1,0 +1,85 @@
+{
+  "importes": [
+    {
+      "id": "h7lab1b-1",
+      "importacion_id": "c7000000-0000-4000-8000-000000000002",
+      "cuenta": "PIO",
+      "farmacia": "PIO",
+      "decena_inicio": "2025-10-11",
+      "decena_fin": "2025-10-20",
+      "categoria": "RS Pago mayorista",
+      "concepto": "LOGISTA",
+      "importe": 800
+    }
+  ],
+  "vencimientos": [
+    {
+      "vencimiento_id": "c7f10000-0000-4000-8000-000000000101",
+      "factura_id": "c7f20000-0000-4000-8000-000000000101",
+      "vencimiento_orden": 1,
+      "proveedor_cif": "B11111113",
+      "numero_factura": "CF-101",
+      "proveedor_comercial": null,
+      "proveedor_nombre": "LABORATORIO FICTICIO SIN FILA",
+      "fecha_vencimiento": "2026-12-15",
+      "importe": 212.4,
+      "sentido": "CARGO",
+      "estado_revision": "NO_REQUERIDA",
+      "estado_pago": "PENDIENTE",
+      "fecha_pago": null,
+      "cargo_negativo": false,
+      "fecha_factura": null
+    },
+    {
+      "vencimiento_id": "c7f10000-0000-4000-8000-000000000102",
+      "factura_id": "c7f20000-0000-4000-8000-000000000102",
+      "vencimiento_orden": 1,
+      "proveedor_cif": "F30004444",
+      "numero_factura": "CF-102",
+      "proveedor_comercial": "HEFAME",
+      "proveedor_nombre": "HEFAME",
+      "fecha_vencimiento": "2026-12-15",
+      "importe": 35.4,
+      "sentido": "ABONO",
+      "estado_revision": "NO_REQUERIDA",
+      "estado_pago": "ABONO_PENDIENTE_COMPENSAR",
+      "fecha_pago": null,
+      "cargo_negativo": false,
+      "fecha_factura": null
+    },
+    {
+      "vencimiento_id": "c7f10000-0000-4000-8000-000000000103",
+      "factura_id": "c7f20000-0000-4000-8000-000000000103",
+      "vencimiento_orden": 1,
+      "proveedor_cif": null,
+      "numero_factura": "CF-103",
+      "proveedor_comercial": "LOGISTA PHARMA",
+      "proveedor_nombre": "LOGISTA PHARMA",
+      "fecha_vencimiento": "2026-12-15",
+      "importe": 88.15,
+      "sentido": "CARGO",
+      "estado_revision": "NO_REQUERIDA",
+      "estado_pago": "PENDIENTE",
+      "fecha_pago": null,
+      "cargo_negativo": false,
+      "fecha_factura": null
+    },
+    {
+      "vencimiento_id": "c7f10000-0000-4000-8000-000000000104",
+      "factura_id": "c7f20000-0000-4000-8000-000000000104",
+      "vencimiento_orden": 1,
+      "proveedor_cif": "ES F-30004444",
+      "numero_factura": "CF-104",
+      "proveedor_comercial": "HEFAME",
+      "proveedor_nombre": "HEFAME",
+      "fecha_vencimiento": "2026-12-15",
+      "importe": 5000,
+      "sentido": "CARGO",
+      "estado_revision": "NO_REQUERIDA",
+      "estado_pago": "PENDIENTE",
+      "fecha_pago": null,
+      "cargo_negativo": false,
+      "fecha_factura": null
+    }
+  ]
+}

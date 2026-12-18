@@ -1085,7 +1085,7 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     // H7-REAL-12: el de reclasificaciones y conceptos siempre visibles (reclasificaciones_*, siempre_visibles_*), también.
     // H7-VENC-1: el de vencimientos futuros por destino y tipo (vencimientos_futuros*, vencimientos_excluidos_*,
     // vencimientos_sin_fecha), también (cashflow_venc1.test.ts). H7-REAL-13: sin_prevision_*, también (h7_real13.test.ts).
-    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|sin_prevision_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_servicio_|vencimientos_sin_fecha|facturas_|venc_enlace_|venc_regla_|paralelo_|venc_factura_|venc_antes_|venc_cambia_|cif_fila_|venc_sin_fila|venc_abonos_pendientes_aplicar)/;
+    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|sin_prevision_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_servicio_|vencimientos_sin_fecha|vencimientos_decena_real_sin_pagar|facturas_|venc_enlace_|venc_regla_|paralelo_|venc_factura_|venc_antes_|venc_cambia_|cif_fila_|venc_sin_fila|venc_abonos_pendientes_aplicar|venc_ambiguos_)/;
     assert.deepEqual(Object.fromEntries(Object.entries(diag).filter(([k]) => !nuevas.test(k))), {
       vigente: true, dias_desde_vigente: 6, ultima_error: true,
       importes_pio: 4, saldos_pio: 2, importes_rita: 1, saldos_rita: 2, importes_sl: 1, saldos_sl: 0, importes_otras: 0, saldos_otras: 0,

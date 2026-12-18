@@ -47,9 +47,80 @@ export function textoCifFilaNoDisponible(motivo: MotivoCifFilaNoDisponible): str
 }
 export const TEXTO_SIN_FILA = 'Facturas sin fila del cashflow';
 export const TEXTO_ABONOS_PENDIENTES = 'Abonos pendientes de aplicar';
+/** H7-LAB-1b: notas de los bloques grises y motivo de los ambiguos en «Fuera de la previsión». */
+export const NOTA_SIN_FILA = 'Su CIF no tiene fila vigente en la asignación CIF → fila. Estos importes NO suman en la previsión.';
+export const NOTA_ABONOS_PENDIENTES = 'Abonos de proveedores con regla «gana el mayor»: ni suman ni restan hasta aplicarlos.';
+export const MOTIVO_AMBIGUO = 'el nombre coincide con varias filas';
+/** H7-LAB-1b (2.ª parte): bloque propio de los ambiguos y avisos de cabecera (uno por caso, con importe). */
+export const TEXTO_AMBIGUOS = 'Vencimientos ambiguos';
+export const NOTA_AMBIGUOS = 'Su nombre comercial coincide con varias filas del Excel. Estos importes NO suman en la previsión.';
+export const MOTIVO_SIN_FILA = 'su CIF no tiene fila';
+/** «N vencimientos (X) no suman: motivo», en singular con N = 1. `importe`: ya formateado (o «importe pendiente»). */
+export function textoAvisoExclusion(n: number, importe: string, motivo: string): string {
+  return `${n} ${n === 1 ? 'vencimiento' : 'vencimientos'} (${importe}) no ${n === 1 ? 'suma' : 'suman'}: ${motivo}`;
+}
+
+/**
+ * H7-LAB-1b: total de una lista de vencimientos que no suman (bloques grises y check:real). neto = cargos − abonos, en
+ * euros (2 decimales), de los de importe y sentido conocidos; null si no hay ninguno (nunca 0). Importe null o sentido
+ * no documentado: no entran en el neto y se cuentan en `desconocidos`.
+ */
+export interface TotalVencimientos { neto: number | null; conocidos: number; desconocidos: number }
+export function totalVencimientos(vs: readonly { importe: number | null; sentido: string }[]): TotalVencimientos {
+  let c = 0;
+  let conocidos = 0;
+  for (const v of vs) {
+    if (v.importe === null || (v.sentido !== 'CARGO' && v.sentido !== 'ABONO')) continue;
+    const x = Math.abs(Math.round(v.importe * 100));
+    c += v.sentido === 'ABONO' ? -x : Math.round(v.importe * 100);
+    conocidos += 1;
+  }
+  return { neto: conocidos === 0 ? null : c / 100, conocidos, desconocidos: vs.length - conocidos };
+}
 
 /** Formato de CIF, NIF o NIE (el CHECK de la migración 51). */
 export const PATRON_CIF_FILA = /^([ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]|[0-9]{8}[A-Z]|[KLMXYZ][0-9]{7}[A-Z])$/;
+
+/**
+ * H7-LAB-1b (chat de facturas, 17/12/2026): NIF, NIE o CIF español válido, con formato Y dígito de control.
+ *  - DNI (8 cifras + letra) y K/L/M (letra + 7 cifras + letra): letra = TRWAGMYFPDXBNJZSQVHLCKE[número mod 23].
+ *  - NIE (X/Y/Z + 7 cifras + letra): X→0, Y→1, Z→2 y la regla del DNI.
+ *  - CIF (letra de entidad + 7 cifras + control): suma de las cifras pares + suma de las cifras de 2× las impares;
+ *    control = (10 − suma mod 10) mod 10, como cifra o como letra JABCDEFGHI[control]. A, B, E y H: solo cifra;
+ *    K, P, Q, S, N y W: solo letra; el resto, cualquiera de las dos.
+ */
+const LETRAS_DNI = 'TRWAGMYFPDXBNJZSQVHLCKE';
+export function nifEspanolValido(c: string): boolean {
+  if (/^[0-9]{8}[A-Z]$/.test(c)) return LETRAS_DNI[Number(c.slice(0, 8)) % 23] === c[8];
+  if (/^[XYZ][0-9]{7}[A-Z]$/.test(c)) return LETRAS_DNI[Number('XYZ'.indexOf(c[0]) + c.slice(1, 8)) % 23] === c[8];
+  if (/^[KLM][0-9]{7}[A-Z]$/.test(c)) return LETRAS_DNI[Number(c.slice(1, 8)) % 23] === c[8];
+  const m = /^([ABCDEFGHJNPQRSUVW])([0-9]{7})([0-9A-J])$/.exec(c);
+  if (m === null) return false;
+  const d = [...m[2]].map(Number);
+  let suma = 0;
+  d.forEach((x, i) => { suma += i % 2 === 1 ? x : Math.floor((2 * x) / 10) + ((2 * x) % 10); });
+  const control = (10 - (suma % 10)) % 10;
+  const comoCifra = m[3] === String(control);
+  const comoLetra = m[3] === 'JABCDEFGHI'[control];
+  if ('ABEH'.includes(m[1])) return comoCifra;
+  if ('KPQSNW'.includes(m[1])) return comoLetra;
+  return comoCifra || comoLetra;
+}
+
+/**
+ * H7-LAB-1b (chat de facturas, 17/12/2026): CIF comparable, la ÚNICA normalización para comparar CIF en la web
+ * (enlace vencimiento → fila de cf_cashflow_cif_fila, nombre comercial por CIF y, por el motor, check:real):
+ *  1. mayúsculas y sin separadores (espacios, guiones, puntos y cualquier otro carácter que no sea A-Z o 0-9);
+ *  2. sin el prefijo de país «ES» SOLO si lo que queda es un NIF/NIE/CIF español válido (nifEspanolValido); si no, el
+ *     valor queda tal cual. «ESA61674347» → «A61674347»; «ES A-61674347» → «A61674347»; «ESX» → «ESX».
+ * Vacío → null.
+ */
+export function normalizarCifComparable(v: string | null | undefined): string | null {
+  if (v === null || v === undefined) return null;
+  const t = v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (t === '') return null;
+  return t.startsWith('ES') && nifEspanolValido(t.slice(2)) ? t.slice(2) : t;
+}
 
 /** Lectura con cf_lectura: solo las vigentes (la baja = vigente false). */
 export const SQL_CIF_FILA = 'select cif, cuenta, categoria, concepto, regla, ciclo, cita, vigente '

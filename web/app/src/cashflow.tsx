@@ -17,7 +17,10 @@ import {
   type AvisoCashflow, type AvisoFactura, type CashflowDTO, type Celda, type CeldaColumna, type Columna, type Escala, type EstadoImportacion,
   type Linea, type ResultadoCashflow, type ResultadoVista, type ResumenFacturas, type TipoColumna, type VencimientoCashflow, type VistaCuenta,
 } from '../server/cashflow/cashflow.ts';
-import { TEXTO_ABONOS_PENDIENTES, TEXTO_SIN_FILA } from '../server/cashflow/cif_fila.ts';
+import {
+  MOTIVO_AMBIGUO, MOTIVO_SIN_FILA, NOTA_ABONOS_PENDIENTES, NOTA_AMBIGUOS, NOTA_SIN_FILA, TEXTO_ABONOS_PENDIENTES, TEXTO_AMBIGUOS,
+  TEXTO_SIN_FILA, textoAvisoExclusion, totalVencimientos,
+} from '../server/cashflow/cif_fila.ts';
 import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
 import { useApiRecargable } from './api.ts';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
@@ -712,7 +715,7 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
 // Desglose de una celda
 // ---------------------------------------------------------------------------
 
-function ListaVenc({ vs, titulo }: { vs: VencimientoCashflow[]; titulo?: string }) {
+function ListaVenc({ vs, titulo, motivo }: { vs: VencimientoCashflow[]; titulo?: string; motivo?: string }) {
   if (vs.length === 0) return null;
   return (
     <>
@@ -724,6 +727,7 @@ function ListaVenc({ vs, titulo }: { vs: VencimientoCashflow[]; titulo?: string 
             <span>{x.proveedor_nombre}</span>
             <span className="tenue">vto. {fechaCorta(x.fecha_vencimiento)} · {DICCIONARIO_ESTADOS[x.estado_pago].texto}{x.fecha_pago ? ` el ${fechaCorta(x.fecha_pago)}` : ''}</span>
             <span className="cf-num">{eurosExactos(x.importe)}</span>
+            {motivo !== undefined && <span className="tenue" data-cf-motivo>Motivo: {motivo}</span>}
             {/* H7-LAB-1: origen del vencimiento y, si la hay, su marca (informativa: no cambia el cálculo). */}
             <span className="tenue cf-venc-origen" data-cf-origen={x.estado_revision === ESTADO_VALIDADA_PIO ? 'validada' : 'lector'}>
               {textoOrigenVencimiento(x)}
@@ -1065,13 +1069,14 @@ function Fuera({ r }: { r: ResultadoCashflow }) {
   const filas: [string, number, string][] = [
     ['cuentas-fuera', f.cuentas_fuera.length, `${f.cuentas_fuera.length === 1 ? 'cuenta' : 'cuentas'} fuera de la pantalla: ${f.cuentas_fuera.join(', ')}`
       + (f.filas_otras_cuentas > 0 ? ` (${plural(f.filas_otras_cuentas, 'fila', 'filas')} en la importación vigente, no se suman)` : ' (sin filas en la importación vigente)')],
-    ['sin-concepto', f.venc_sin_concepto.length, 'vencimientos de PIO sin concepto en el Excel (su proveedor no tiene correspondencia por nombre comercial)'],
-    ['no-suman', f.venc_no_suman.length, 'vencimientos con concepto que no suman (ya pagados, sentido no documentado o importe negativo): cuenta el Excel'],
-    ['decenas-reales', f.venc_en_decenas_reales.length, 'vencimientos sin pagar con fecha en decenas ya reales (lo real es el Excel)'],
-    ['sin-fecha', f.venc_sin_fecha, 'vencimientos sin fecha'],
-    ['otra-importacion', f.filas_otra_importacion, 'filas de una importación que no es la vigente (no se usan)'],
-    ['no-reconocidas', f.filas_no_reconocidas, `filas con categoría sin RE/RS${f.categorias_no_reconocidas.length ? `: ${f.categorias_no_reconocidas.join(', ')}` : ''}`],
-    ['decena-no-valida', f.filas_decena_no_valida, 'filas con una decena no válida'],
+    // H7-LAB-1b (2.ª parte): singular y plural según el número; los ambiguos van a su bloque propio («Vencimientos ambiguos»).
+    ['sin-concepto', f.venc_sin_concepto.length, `${pl(f.venc_sin_concepto.length, 'vencimiento', 'vencimientos')} de PIO sin concepto en el Excel (su proveedor no tiene correspondencia por nombre comercial)`],
+    ['no-suman', f.venc_no_suman.length, `${pl(f.venc_no_suman.length, 'vencimiento con concepto que no suma', 'vencimientos con concepto que no suman')} (ya pagados, sentido no documentado o importe negativo): cuenta el Excel`],
+    ['decenas-reales', f.venc_en_decenas_reales.length, `${pl(f.venc_en_decenas_reales.length, 'vencimiento', 'vencimientos')} sin pagar con fecha en decenas ya reales (lo real es el Excel)`],
+    ['sin-fecha', f.venc_sin_fecha, `${pl(f.venc_sin_fecha, 'vencimiento', 'vencimientos')} sin fecha`],
+    ['otra-importacion', f.filas_otra_importacion, pl(f.filas_otra_importacion, 'fila de una importación que no es la vigente (no se usa)', 'filas de una importación que no es la vigente (no se usan)')],
+    ['no-reconocidas', f.filas_no_reconocidas, `${pl(f.filas_no_reconocidas, 'fila', 'filas')} con categoría sin RE/RS${f.categorias_no_reconocidas.length ? `: ${f.categorias_no_reconocidas.join(', ')}` : ''}`],
+    ['decena-no-valida', f.filas_decena_no_valida, `${pl(f.filas_decena_no_valida, 'fila', 'filas')} con una decena no válida`],
   ];
   const visibles = filas.filter(([, n]) => n > 0);
   const proveedores = [...new Set(f.venc_sin_concepto.map((v) => v.proveedor_nombre))].sort();
@@ -1087,23 +1092,67 @@ function Fuera({ r }: { r: ResultadoCashflow }) {
     </details>
   );
 }
+/** Singular o plural según n (sin el número). */
+const pl = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+/**
+ * H7-LAB-1b (2.ª parte): avisos de cabecera, uno por caso con N > 0 y su importe; pulsar abre su bloque y lleva a él.
+ */
+function AvisosExclusion({ r }: { r: ResultadoCashflow }) {
+  const casos: [string, VencimientoCashflow[], string][] = [
+    ['sin-fila', r.fuera.venc_sin_fila, MOTIVO_SIN_FILA],
+    ['ambiguos', r.fuera.venc_ambiguos, MOTIVO_AMBIGUO],
+  ];
+  const ir = (k: string) => {
+    const el = document.querySelector<HTMLDetailsElement>(`details[data-cf-${k}]`);
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  return (
+    <>
+      {casos.filter(([, vs]) => vs.length > 0).map(([k, vs, motivo]) => (
+        <button key={k} type="button" className="cf-aviso-exclusion" data-cf-aviso-exclusion={k} onClick={() => ir(k)}>
+          {textoAvisoExclusion(vs.length, eurosExactos(totalVencimientos(vs).neto), motivo)}
+          <span className="cf-aviso-exclusion-ir">Ver</span>
+        </button>
+      ))}
+    </>
+  );
+}
 
 /**
  * H7-LAB-1: bloques grises de la asignación CIF → fila. «Facturas sin fila del cashflow»: vencimientos con CIF sin fila
  * vigente (no suman). «Abonos pendientes de aplicar»: abonos de los CIF con regla GANA_MAYOR (ni suman ni restan).
+ * H7-LAB-1b: «Vencimientos ambiguos» (nombre comercial con varias filas del Excel: no suman), con su motivo.
  */
+/**
+ * H7-LAB-1b: total en euros de un bloque gris (neto = cargos − abonos de los conocidos; totalVencimientos). Sin ninguno
+ * conocido: «importe pendiente» (nunca 0); los de importe o sentido desconocido se cuentan aparte.
+ */
+function TotalGris({ vs }: { vs: VencimientoCashflow[] }) {
+  const t = totalVencimientos(vs);
+  return (
+    <span className="cf-num" data-cf-total-eur={t.neto ?? 'null'} data-cf-total-desconocidos={t.desconocidos}>
+      {eurosExactos(t.neto)}
+      {t.desconocidos > 0 && <span className="tenue"> · {plural(t.desconocidos, 'sin importe o sentido', 'sin importe o sentido')}</span>}
+    </span>
+  );
+}
+
 function BloquesCifFila({ r }: { r: ResultadoCashflow }) {
-  const bloques: [string, string, VencimientoCashflow[], string][] = [
-    ['sin-fila', TEXTO_SIN_FILA, r.fuera.venc_sin_fila, 'Su CIF no tiene fila vigente en la asignación CIF → fila: no suman en el cashflow.'],
-    ['abonos-pendientes', TEXTO_ABONOS_PENDIENTES, r.fuera.venc_abonos_pendientes, 'Abonos de proveedores con regla «gana el mayor»: ni suman ni restan hasta aplicarlos.'],
+  const bloques: [string, string, VencimientoCashflow[], string, string | undefined][] = [
+    ['sin-fila', TEXTO_SIN_FILA, r.fuera.venc_sin_fila, NOTA_SIN_FILA, undefined],
+    ['ambiguos', TEXTO_AMBIGUOS, r.fuera.venc_ambiguos, NOTA_AMBIGUOS, MOTIVO_AMBIGUO],
+    ['abonos-pendientes', TEXTO_ABONOS_PENDIENTES, r.fuera.venc_abonos_pendientes, NOTA_ABONOS_PENDIENTES, undefined],
   ];
   return (
     <>
-      {bloques.filter(([, , vs]) => vs.length > 0).map(([k, titulo, vs, nota]) => (
+      {bloques.filter(([, , vs]) => vs.length > 0).map(([k, titulo, vs, nota, motivo]) => (
         <details key={k} className="tarjeta cf-fuera cf-gris" {...{ [`data-cf-${k}`]: vs.length }}>
-          <summary>{titulo} <span className="insignia n">{vs.length}</span></summary>
+          <summary>{titulo} <span className="insignia n">{vs.length}</span> <TotalGris vs={vs} /></summary>
           <p className="tenue">{nota}</p>
-          <ListaVenc vs={vs} />
+          <ListaVenc vs={vs} motivo={motivo} />
         </details>
       ))}
     </>
@@ -1210,6 +1259,7 @@ export function PaginaCashflow() {
             <p className="rrhh-banner" data-banner-cashflow="fixtures"><span className="rrhh-banner-marca">Ejemplo</span>Datos ficticios con la forma del Excel importado: PIO y RITA, 2026 y 2027.</p>
           )}
           {avisosGrises}
+          <AvisosExclusion r={r} />
 
           <Resumen r={r} d={d} />
 

@@ -59,8 +59,10 @@ import {
   CATEGORIAS_SIN_MEDIA, CITA_FEDERACIO, CITA_MANDA_FACTURA, CONCEPTOS_CON_CIF, ESTADO_NO_REQUIERE_CONCILIACION, CONCEPTOS_DE_BAJA, CONFIG_CASHFLOW, UMBRAL_PARALELO_DECENAS, calcularCashflow, columnasVista, esDecenaInicio, finDecena, resolverEquivalencias, traspasosNoCompensados,
 } from '../../app/server/cashflow/cashflow.ts';
 import { RUTA_SEMILLA_APUNTES, vencimientoCashflow } from '../../app/server/cashflow/rutas.ts';
-import { CIF_FILA_FIXTURES, asignacionDesdeFilas } from '../../app/server/cashflow/cif_fila.ts';
+import { CIF_FILA_FIXTURES, asignacionDesdeFilas, normalizarCifComparable, totalVencimientos } from '../../app/server/cashflow/cif_fila.ts';
 import { CITA_DERMOFARM } from '../../app/server/cashflow/cashflow.ts';
+import { diagnosticoCashflow } from '../../app/server/cashflow/lectura_real.ts';
+import { H7_LAB1B, RUTA_H7_LAB1B } from './gen_cashflow.mjs';
 import { ALLIANCE_PARCIAL, FEDERACIO_MANDA, FEDERACIO_SERVICIO, FILAS_EQUIVALENTES, PLAZOS_FIXTURE, FUERA_HORIZONTE, PAGO_HACE_8_MESES, PRESTAMO_ALLIANCE, RUTA_CASHFLOW, generarCashflow, serializarCashflow } from './gen_cashflow.mjs';
 import {
   apuntesMotor, calcularOcurrencias, candidatosSustitucion, inicioEsOcurrencia, limiteFuturo, plantillaCuenta, ventanaOcurrencias,
@@ -2172,6 +2174,48 @@ comprobar('H7-LAB-1: DERMOFARM (Pío 16/12: mismo CIF A08283624, dos marcas): «
     && c?.fuente === 'VENCIMIENTOS' && c.importe === -700 && c.comparada?.fuente === 'MEDIA' && c.comparada.importe === -500
     && r.facturas.cif_fila.concepto_sin_coincidencia === 0 && CITA_DERMOFARM === 'Pío 16/12: mismo CIF A08283624, dos marcas';
   return si(ok, JSON.stringify({ incluye: l?.incluye, c: c && [c.fuente, c.importe, c.comparada], cif: r.facturas.cif_fila }));
+});
+
+// --- Casos H7-LAB-1b (revisión del 17/12/2026): huecos del diagnóstico de vencimientos ------------------------------
+const H7LAB1B = JSON.parse(readFileSync(RUTA_H7_LAB1B, 'utf8'));
+const destinosLab1b = (dto) => {
+  const d = validarDiagnostico(diagnosticoCashflow({ ...dto, otras_cuentas: [] }, dto.hoy, dto.vencimientos));
+  return Object.fromEntries(['no_localizados', 'excluidos_sin_fila', 'excluidos_abono_pendiente', 'excluidos_concepto_ambiguo'].map((k) => [k, d[`vencimientos_futuros_${k}`]])
+    .concat([['indicador', d.indicador_despues_prevista_eur_mes], ['sin_fila_eur', d.venc_sin_fila_eur], ['abonos_eur', d.venc_abonos_pendientes_aplicar_eur], ['ambiguos_eur', d.venc_ambiguos_eur]]));
+};
+comprobar('H7-LAB-1b: variante cashflow/h7_lab1b.json al día (un vencimiento sin fila, un abono pendiente de aplicar, un ambiguo y uno con «ES F-30004444»; el juego base no los tiene)', () =>
+  si(isDeepStrictEqual(H7LAB1B, JSON.parse(JSON.stringify(H7_LAB1B))) && H7LAB1B.vencimientos.length === 4
+    && !cashflowDatos.vencimientos.some((v) => H7LAB1B.vencimientos.some((x) => x.vencimiento_id === v.vencimiento_id)),
+  'desactualizada (npm run fixtures:cashflow)'));
+comprobar('H7-LAB-1b: con la tabla de prueba, cada vencimiento en su destino (sin fila, abono pendiente, ambiguo); no_localizados 0 (también en el juego base); ninguna cifra cambia (previsión e indicador iguales con y sin los tres)', () => {
+  const baseT = { ...cashflowDatos, cif_fila: CIF_FILA_TABLA };
+  const tres = H7LAB1B.vencimientos.slice(0, 3);
+  const sinV = { ...baseT, importes: [...baseT.importes, ...H7LAB1B.importes] };
+  const conV = { ...sinV, vencimientos: [...baseT.vencimientos, ...tres] };
+  const a = calcularCashflow(sinV);
+  const b = calcularCashflow(conV);
+  const ids = (vs) => vs.map((v) => v.vencimiento_id);
+  const [sf, ab, am] = tres.map((v) => v.vencimiento_id);
+  const dBase = destinosLab1b(baseT);
+  const dSin = destinosLab1b(sinV);
+  const dCon = destinosLab1b(conV);
+  const ok = isDeepStrictEqual(a.vistas, b.vistas)
+    && ids(b.fuera.venc_sin_fila).includes(sf) && isDeepStrictEqual(ids(b.fuera.venc_abonos_pendientes), [ab]) && isDeepStrictEqual(ids(b.fuera.venc_ambiguos), [am])
+    && dBase.no_localizados === 0 && dCon.no_localizados === 0
+    && dCon.excluidos_sin_fila === dBase.excluidos_sin_fila + 1 && dCon.excluidos_abono_pendiente === 1 && dCon.excluidos_concepto_ambiguo === 1
+    && Number.isInteger(dBase.indicador) && dCon.indicador === dSin.indicador && dSin.indicador === dBase.indicador
+    && dCon.sin_fila_eur === Math.round(Math.abs(totalVencimientos(b.fuera.venc_sin_fila).neto)) && dCon.abonos_eur === 35 && dCon.ambiguos_eur === 88 && dBase.ambiguos_eur === undefined;
+  return si(ok, JSON.stringify({ dBase, dSin, dCon }));
+});
+comprobar('H7-LAB-1b: CIF normalizado (chat de facturas, 17/12): el vencimiento con «ES F-30004444» cae en la fila de HEFAME (F30004444, GANA_MAYOR) y suma (5.000 frente a la media de 3.500); sin la normalización quedaría «sin fila»', () => {
+  const esa = H7LAB1B.vencimientos[3];
+  const dto = { ...cashflowDatos, cif_fila: CIF_FILA_TABLA, importes: [...cashflowDatos.importes, ...H7LAB1B.importes], vencimientos: [...cashflowDatos.vencimientos, ...H7LAB1B.vencimientos] };
+  const r = calcularCashflow(dto);
+  const c = r.vistas.PIO.lineas.find((l) => l.concepto === 'HEFAME' && l.categoria === 'RS Proveedores')?.celdas['2026-12-11'];
+  const ok = esa.proveedor_cif === 'ES F-30004444' && normalizarCifComparable(esa.proveedor_cif) === 'F30004444'
+    && c?.fuente === 'VENCIMIENTOS' && c.importe === -5000 && (c.vencimientos?.incluidos ?? []).some((v) => v.vencimiento_id === esa.vencimiento_id)
+    && !r.fuera.venc_sin_fila.some((v) => v.vencimiento_id === esa.vencimiento_id);
+  return si(ok, JSON.stringify({ c: c && [c.fuente, c.importe, c.comparada], sinFila: r.fuera.venc_sin_fila.map((v) => v.proveedor_cif) }));
 });
 
 // --- Informe ----------------------------------------------------------------------

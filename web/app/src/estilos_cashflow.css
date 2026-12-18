@@ -32,6 +32,16 @@
   background: var(--gris-fondo); color: var(--gris-texto); font-size: 14px;
 }
 
+/* H7-LAB-1b: avisos de cabecera de vencimientos que no suman (naranja: a revisar); pulsar lleva a su bloque. */
+.cf-aviso-exclusion {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin: 0; padding: 10px 14px;
+  border-radius: 10px; border: 1px solid #f0c99c; border-left: 4px solid var(--naranja); background: var(--naranja-fondo);
+  color: var(--naranja-texto); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.cf-aviso-exclusion:hover { border-color: var(--naranja); }
+.cf-aviso-exclusion:focus-visible { outline: 2px solid var(--naranja); outline-offset: 2px; }
+.cf-aviso-exclusion-ir { flex: none; font-size: 13px; font-weight: 700; text-decoration: underline; }
+
 /* Fichas de cabecera */
 .cf-resumen { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .cf-ficha {

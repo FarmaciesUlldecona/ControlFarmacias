@@ -315,6 +315,33 @@ export const VENCIMIENTOS_CASHFLOW = [
   vencimientoCf(14, 'ALLIANCE', ALLIANCE_PARCIAL.vencimiento, ALLIANCE_PARCIAL.factura),
 ];
 
+/**
+ * H7-LAB-1b (revisión del 17/12/2026): variante aparte (cashflow/h7_lab1b.json), sin tocar el juego base. Con la tabla de
+ * prueba CIF_FILA_FIXTURES (ALLIANCE y HEFAME), tres vencimientos futuros que no suman, uno por destino:
+ *  - sin fila: CIF ficticio B11111113 sin fila en la asignación (212,40 €, 15/12/2026);
+ *  - abono pendiente de aplicar: abono de HEFAME (F30004444, fila GANA_MAYOR) de 35,40 € (15/12/2026);
+ *  - ambiguo: «LOGISTA PHARMA» sin CIF, con dos filas en el Excel de PIO (88,15 €, 15/12/2026). La segunda fila
+ *    («RS Pago mayorista / LOGISTA», 800 € en 11–20/10/2025) es real y anterior a la ventana de 12 meses: sin media ni año
+ *    anterior en el horizonte.
+ * Los tres no cambian ninguna cifra: la previsión de la variante con y sin ellos es la misma (check_fixtures).
+ * Añadido del chat de facturas (17/12/2026), normalización del CIF: un cuarto vencimiento de HEFAME con el CIF escrito
+ * «ES F-30004444» (prefijo de país, espacio y guion) de 5.000 € (15/12/2026): cae en la fila de F30004444 (GANA_MAYOR,
+ * decena) y SUMA: 5.000 frente a la media de 3.500 de la decena 11–20/12/2026 → cuenta la factura.
+ */
+const vencimientoLab1b = (n, extra) => ({ ...vencimientoCf(n, null, '2026-12-15', 0), fecha_factura: null, ...extra });
+export const H7_LAB1B = {
+  importes: [{ id: 'h7lab1b-1', importacion_id: 'c7000000-0000-4000-8000-000000000002', cuenta: 'PIO', farmacia: 'PIO', decena_inicio: '2025-10-11',
+    decena_fin: '2025-10-20', categoria: 'RS Pago mayorista', concepto: 'LOGISTA', importe: 800 }],
+  vencimientos: [
+    vencimientoLab1b(101, { proveedor_cif: 'B11111113', proveedor_nombre: 'LABORATORIO FICTICIO SIN FILA', importe: 212.4 }),
+    vencimientoLab1b(102, { proveedor_cif: 'F30004444', proveedor_comercial: 'HEFAME', proveedor_nombre: 'HEFAME', importe: 35.4, sentido: 'ABONO',
+      estado_pago: 'ABONO_PENDIENTE_COMPENSAR' }),
+    vencimientoLab1b(103, { proveedor_comercial: 'LOGISTA PHARMA', proveedor_nombre: 'LOGISTA PHARMA', importe: 88.15 }),
+    vencimientoLab1b(104, { proveedor_cif: 'ES F-30004444', proveedor_comercial: 'HEFAME', proveedor_nombre: 'HEFAME', importe: 5000 }),
+  ],
+};
+export const RUTA_H7_LAB1B = join(import.meta.dirname, '..', 'cashflow', 'h7_lab1b.json');
+
 const signo = (categoria) => (categoria.startsWith('RE ') ? 1 : -1);
 
 /** Importación vigente de la semilla (todas las filas son suyas). */
@@ -404,4 +431,6 @@ if (import.meta.main) {
   mkdirSync(join(import.meta.dirname, '..', 'cashflow'), { recursive: true });
   writeFileSync(RUTA_CASHFLOW, serializarCashflow(generarCashflow()), 'utf8');
   console.log('escrito cashflow/cashflow.json');
+  writeFileSync(RUTA_H7_LAB1B, `${JSON.stringify(H7_LAB1B, null, 2)}\n`, 'utf8');
+  console.log('escrito cashflow/h7_lab1b.json');
 }

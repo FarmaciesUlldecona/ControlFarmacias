@@ -65,7 +65,8 @@ describe('H7-VENC-1: diagnóstico de check:real (cashflow)', () => {
     const destinos = DESTINOS_VENCIMIENTO_FUTURO.map((x) => d[x === 'incluidos' ? 'vencimientos_futuros_incluidos' : x === 'excluidos_por_tipo' ? 'vencimientos_excluidos_por_tipo' : `vencimientos_futuros_${x}`]);
     // H7-VENC-2: HEFAME está fuera de la lista blanca de «manda la factura»: con la regla de siempre (gana el mayor), su
     // abono (v4) es un incluido (solo la lista blanca separa los «solo abono»).
-    assert.deepEqual(destinos, [3, 2, 1, 0, 1, 0, 0, 0]);
+    // H7-LAB-1b: sin asignación CIF → fila, «sin fila» y «abono pendiente» a 0 (antes de no_localizados).
+    assert.deepEqual(destinos, [3, 2, 1, 0, 1, 0, 0, 0, 0, 0]);
     assert.equal((destinos as number[]).reduce((a, x) => a + x, 0), d.vencimientos_futuros);
     // Neto de los incluidos: 100 + 200 − 50.
     assert.deepEqual([d.vencimientos_futuros_incluidos_eur, d.vencimientos_futuros_incluidos_negativa, d.vencimientos_futuros_incluidos_importe_null], [250, false, 0]);

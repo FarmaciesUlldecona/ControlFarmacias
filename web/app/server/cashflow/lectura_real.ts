@@ -25,7 +25,7 @@ import {
   type ApunteCashflow, type ConceptoCashflow, type Frecuencia, type OcurrenciaCashflow, type PrevisionesCashflow, type RecurrenteCashflow,
 } from './apuntes.ts';
 import { SQL_LECTURA_APUNTES } from './sql_apuntes.ts';
-import type { AsignacionCifFila } from './cif_fila.ts';
+import { totalVencimientos, type AsignacionCifFila } from './cif_fila.ts';
 
 export const OBJETOS_CASHFLOW = ['cf_cashflow_importaciones', 'cf_cashflow_cuentas', 'cf_cashflow_importes', 'cf_cashflow_saldos'] as const;
 
@@ -418,7 +418,8 @@ const nombreDiagnostico = (s: string) => { const k = claveCategoria(s); return (
  * H7-LAB-1: diagnóstico de la asignación CIF → fila (solo recuentos, sí/no y nombres normalizados; nunca importes ni CIF):
  *   cif_fila_disponible (se usa la tabla) | cif_fila_filas (vigentes) | cif_fila_manda_factura | cif_fila_gana_mayor;
  *   venc_sin_fila (vencimientos futuros con CIF sin fila: no suman) | venc_abonos_pendientes_aplicar (abonos de filas
- *   GANA_MAYOR: no suman ni restan);
+ *   GANA_MAYOR: no suman ni restan); H7-LAB-1b: de cada uno y de venc_ambiguos (nombre comercial con varias filas),
+ *   _eur + _negativa (neto de los conocidos), _eur_disponible y _sin_importe;
  *   conceptos_pio_pago_proveedores | _pago_mayorista | _gastos_recurrentes: conceptos de esas categorías del Excel de PIO
  *   (importación vigente), normalizados, sin importes, para que Pío elija la fila de cada CIF.
  */
@@ -434,6 +435,15 @@ export function diagnosticoCifFila(d: Pick<DatosCashflow, 'importes'>, r: Result
     venc_sin_fila: r.fuera.venc_sin_fila.length,
     venc_abonos_pendientes_aplicar: r.fuera.venc_abonos_pendientes.length,
   };
+  // H7-LAB-1b: euros que no suman (neto = cargos − abonos de los conocidos; totalVencimientos). Sin ninguno conocido:
+  // _eur_disponible false y sin _eur (nunca 0); _sin_importe: importe null o sentido no documentado.
+  for (const [k, vs] of [['venc_sin_fila', r.fuera.venc_sin_fila], ['venc_abonos_pendientes_aplicar', r.fuera.venc_abonos_pendientes],
+    ['venc_ambiguos', r.fuera.venc_ambiguos]] as const) {
+    const t = totalVencimientos(vs);
+    out[`${k}_eur_disponible`] = t.neto !== null;
+    if (t.neto !== null) eurEntero(out, k, Math.round(t.neto * 100));
+    out[`${k}_sin_importe`] = t.desconocidos;
+  }
   const listas = new Map<string, Set<string>>([...new Set(Object.values(CATEGORIAS_CONCEPTOS_PIO))].map((k) => [k, new Set<string>()]));
   for (const f of d.importes) {
     const lista = CATEGORIAS_CONCEPTOS_PIO[claveCategoria(f.categoria)];
@@ -658,7 +668,8 @@ function eurEntero(out: Record<string, ValorDiagnostico>, k: string, centimos: n
 
 /** H7-VENC-1: destino de un vencimiento futuro en Cashflow (exhaustivos y excluyentes; no_localizados = control, 0). */
 export const DESTINOS_VENCIMIENTO_FUTURO = ['incluidos', 'excluidos_por_tipo', 'excluidos_cargo_negativo', 'excluidos_ya_en_banco',
-  'excluidos_sin_concepto', 'excluidos_solo_abono', 'excluidos_concepto_ambiguo', 'no_localizados'] as const;
+  'excluidos_sin_concepto', 'excluidos_solo_abono', 'excluidos_concepto_ambiguo', 'excluidos_sin_fila', 'excluidos_abono_pendiente',
+  'no_localizados'] as const;
 export type DestinoVencimientoFuturo = (typeof DESTINOS_VENCIMIENTO_FUTURO)[number];
 /** Etiqueta del tipo para el diagnóstico: la de categoriaTipoDocumental; «no_leido» si la lectura no trajo el campo. */
 const etiquetaTipo = (t: string | null | undefined): string => (t === undefined ? 'no_leido' : categoriaTipoDocumental(t));
@@ -668,6 +679,7 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  * sentido sigue saliendo de datos_extraidos (regla H4c-2). Vencimientos del sistema (PIO) con fecha en una decena
  * futura de Cashflow (posterior a la última real de PIO), por destino en el cálculo:
  *   vencimientos_futuros (total), vencimientos_futuros_disponible (hay decena real), vencimientos_sin_fecha;
+ *   H7-LAB-1b: vencimientos_decena_real_sin_pagar (+ _eur, _negativa, _eur_disponible, _sin_importe);
  *   M48-WEB: vencimientos_no_requiere_conciliacion (futuros de facturas NO_REQUIERE_CONCILIACION; solo recuento);
  *   vencimientos_futuros_incluidos: entran en la previsión de su concepto y decena (comparados con la previsión base:
  *     gane quien gane); _eur + _negativa: neto (cargos − abonos) de los de importe conocido; _importe_null;
@@ -676,6 +688,7 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  *     _eur + _negativa (suma literal de los importes conocidos);
  *   vencimientos_futuros_excluidos_cargo_negativo | _ya_en_banco | _sin_concepto (sin nombre comercial con concepto) |
  *     H7-VENC-2: _solo_abono (decena con solo abonos: no sustituye) | _concepto_ambiguo (enlace con varias líneas) |
+ *     H7-LAB-1b: _sin_fila (CIF sin fila en la asignación) | _abono_pendiente (abono de una fila GANA_MAYOR) |
  *     _no_localizados (control: debería ser 0);
  *   por mayorista (MAYORISTAS, por su nombre comercial): vencimientos_futuros_<mayorista>_incluidos (+ _eur, _negativa),
  *     _excluidos_por_tipo y _excluidos_otros.
@@ -688,6 +701,14 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
   const finReal = L === null ? null : finDecena(L);
   out.vencimientos_futuros_disponible = L !== null;
   out.vencimientos_sin_fecha = vencimientos.filter((v) => v.fecha_vencimiento === null).length;
+  // H7-LAB-1b (cierre): sin pagar con fecha en una decena real (cashflow.ts, «decenas ya reales»: no suman, lo real es el
+  // Excel); recuento y euros (totalVencimientos). Los pagados en decena real no tienen clave (lo previsto).
+  const dr = r.fuera.venc_en_decenas_reales;
+  const tdr = totalVencimientos(dr);
+  out.vencimientos_decena_real_sin_pagar = dr.length;
+  out.vencimientos_decena_real_sin_pagar_eur_disponible = tdr.neto !== null;
+  if (tdr.neto !== null) eurEntero(out, 'vencimientos_decena_real_sin_pagar', Math.round(tdr.neto * 100));
+  out.vencimientos_decena_real_sin_pagar_sin_importe = tdr.desconocidos;
   const futuros = L === null ? [] : vencimientos.filter((v) => v.fecha_vencimiento !== null && decenaDe(v.fecha_vencimiento.slice(0, 10)) > L);
   out.vencimientos_futuros = futuros.length;
   // M48-WEB: vencimientos futuros de facturas que no requieren conciliación (servicios; en Cashflow cuentan como los
@@ -718,6 +739,9 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimient
   }
   marcar(r.fuera.venc_sin_concepto, 'excluidos_sin_concepto');
   marcar(r.fuera.venc_ambiguos, 'excluidos_concepto_ambiguo');
+  // H7-LAB-1b: asignación CIF → fila: con CIF sin fila (no suman) y abonos de filas GANA_MAYOR (ni suman ni restan).
+  marcar(r.fuera.venc_sin_fila, 'excluidos_sin_fila');
+  marcar(r.fuera.venc_abonos_pendientes, 'excluidos_abono_pendiente');
   const de = (d: DestinoVencimientoFuturo) => futuros.filter((v) => (destino.get(v.vencimiento_id) ?? 'no_localizados') === d);
 
   const cent = (v: VencimientoCashflow) => Math.round((v.importe as number) * 100);

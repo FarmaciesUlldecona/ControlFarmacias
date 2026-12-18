@@ -8,10 +8,13 @@ import {
   type ImporteCashflow, type ImportacionCashflow, type Linea, type ResultadoCashflow, type SaldoCashflow, type VencimientoCashflow,
 } from '../cashflow/cashflow.ts';
 import {
-  CIF_FILA_FIXTURES, PATRON_CIF_FILA, SQL_CIF_FILA, TEXTO_CIF_FILA_NO_DISPONIBLE, asignacionDesdeFilas, leerAsignacionCifFila,
-  type AsignacionCifFila, type FilaCifCashflow,
+  CIF_FILA_FIXTURES, MOTIVO_AMBIGUO, MOTIVO_SIN_FILA, NOTA_AMBIGUOS, NOTA_SIN_FILA, TEXTO_AMBIGUOS, textoAvisoExclusion, PATRON_CIF_FILA, SQL_CIF_FILA, TEXTO_CIF_FILA_NO_DISPONIBLE, asignacionDesdeFilas,
+  leerAsignacionCifFila, nifEspanolValido, normalizarCifComparable, totalVencimientos, type AsignacionCifFila, type FilaCifCashflow,
 } from '../cashflow/cif_fila.ts';
-import { diagnosticoCashflow } from '../cashflow/lectura_real.ts';
+import { nombreComercial } from '../proveedor_comercial.ts';
+import { DESTINOS_VENCIMIENTO_FUTURO, diagnosticoCashflow } from '../cashflow/lectura_real.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { validarDiagnostico } from '../adaptador_real.ts';
 import { crearAdaptadorFixtures } from '../adaptador_fixtures.ts';
 import { construirPantalla, crearAlmacenPagos } from '../pagos/pagos.ts';
@@ -245,6 +248,10 @@ describe('H7-LAB-1: textos, check:real y FIXTURES', () => {
     const diag = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, vs));
     assert.deepEqual([diag.cif_fila_disponible, diag.cif_fila_filas, diag.cif_fila_manda_factura, diag.cif_fila_gana_mayor, diag.cif_fila_concepto_sin_coincidencia,
       diag.cif_fila_concepto_ambiguo, diag.venc_sin_fila, diag.venc_abonos_pendientes_aplicar], [true, 3, 1, 2, 1, 0, 1, 1]);
+    // H7-LAB-1b: euros que no suman (neto de los conocidos) y destinos del diagnóstico de vencimientos.
+    assert.deepEqual([diag.venc_sin_fila_eur_disponible, diag.venc_sin_fila_eur, diag.venc_sin_fila_negativa, diag.venc_sin_fila_sin_importe,
+      diag.venc_abonos_pendientes_aplicar_eur, diag.venc_abonos_pendientes_aplicar_negativa], [true, 9, false, 0, 100, true]);
+    assert.deepEqual([diag.vencimientos_futuros_excluidos_sin_fila, diag.vencimientos_futuros_excluidos_abono_pendiente, diag.vencimientos_futuros_no_localizados], [1, 1, 0]);
     assert.deepEqual(diag.conceptos_pio_pago_proveedores, ['labx']);
     assert.deepEqual(diag.conceptos_pio_pago_mayorista, ['alliance']);
     assert.deepEqual(diag.conceptos_pio_gastos_recurrentes, ['agua_1']);
@@ -289,5 +296,114 @@ describe('H7-LAB-1: textos, check:real y FIXTURES', () => {
     assert.ok(r.fuera.venc_sin_fila.length > 0);
     assert.ok(r.fuera.venc_sin_fila.every((v) => hoy.fuera.venc_sin_concepto.some((x) => x.vencimiento_id === v.vencimiento_id)
       || hoy.fuera.venc_ambiguos.some((x) => x.vencimiento_id === v.vencimiento_id)), 'solo los que antes tampoco sumaban');
+  });
+});
+
+describe('H7-LAB-1b: huecos del diagnóstico de vencimientos (revisión del 17/12)', () => {
+  test('totalVencimientos: neto = cargos − abonos de los conocidos; importe null o sentido no documentado aparte; ninguno conocido → null (nunca 0)', () => {
+    const t = totalVencimientos([{ importe: 150, sentido: 'CARGO' }, { importe: -45.3, sentido: 'ABONO' }, { importe: 10, sentido: 'ABONO' },
+      { importe: null, sentido: 'CARGO' }, { importe: 375.15, sentido: 'NO_DOCUMENTADO' }]);
+    assert.deepEqual(t, { neto: 94.7, conocidos: 3, desconocidos: 2 });
+    assert.deepEqual(totalVencimientos([{ importe: null, sentido: 'CARGO' }]), { neto: null, conocidos: 0, desconocidos: 1 });
+    assert.deepEqual(totalVencimientos([]), { neto: null, conocidos: 0, desconocidos: 0 });
+    assert.match(NOTA_SIN_FILA, /NO suman en la previsión/);
+    assert.equal(MOTIVO_AMBIGUO, 'el nombre coincide con varias filas');
+    // 2.ª parte: avisos de cabecera en singular y plural.
+    assert.equal(textoAvisoExclusion(1, '88,15 €', MOTIVO_AMBIGUO), '1 vencimiento (88,15 €) no suma: el nombre coincide con varias filas');
+    assert.equal(textoAvisoExclusion(5, '317,10 €', MOTIVO_SIN_FILA), '5 vencimientos (317,10 €) no suman: su CIF no tiene fila');
+    assert.match(NOTA_AMBIGUOS, /NO suman en la previsión/);
+    assert.equal(TEXTO_AMBIGUOS, 'Vencimientos ambiguos');
+  });
+
+  test('CIF normalizado (chat de facturas, 17/12): mayúsculas, sin separadores y sin «ES» solo ante un NIF/NIE/CIF válido', () => {
+    // Con y sin ES, con espacios y guiones, en minúsculas.
+    for (const v of ['ESA61674347', 'ES A-61674347', 'es a-61.674.347', 'A61674347', 'a 61674347', ' ES-A61674347 ']) assert.equal(normalizarCifComparable(v), 'A61674347', v);
+    assert.equal(normalizarCifComparable('ES F-30004444'), 'F30004444');
+    // «ES» + algo que no es un NIF válido: no se quita.
+    for (const v of ['ESX', 'ES12345', 'ESZZ1234567', 'ESPANA2026']) assert.equal(normalizarCifComparable(v), v.toUpperCase(), v);
+    // Dígito de control incorrecto: no se quita (A61674347 → A61674348).
+    assert.equal(normalizarCifComparable('ESA61674348'), 'ESA61674348');
+    assert.equal(nifEspanolValido('A61674348'), false);
+    // NIE (X/Y/Z) y DNI.
+    for (const nie of ['X1234567L', 'Y1234567X', 'Z1234567R']) {
+      assert.ok(nifEspanolValido(nie), nie);
+      assert.equal(normalizarCifComparable(`ES ${nie.toLowerCase()}`), nie);
+    }
+    assert.equal(normalizarCifComparable('ESX1234567A'), 'ESX1234567A');
+    assert.equal(normalizarCifComparable('ES12345678Z'), '12345678Z');
+    assert.equal(normalizarCifComparable('ES12345678A'), 'ES12345678A');
+    // CIF con control en letra (S: solo letra) y vacío.
+    assert.ok(nifEspanolValido('Q2826000H'));
+    assert.equal(nifEspanolValido('Q28260008'), false);
+    assert.deepEqual([normalizarCifComparable(''), normalizarCifComparable(' - '), normalizarCifComparable(null)], [null, null, null]);
+    // Los CIF de las tablas y de los fixtures son válidos (sin ellos, el «ES» no se quitaría).
+    for (const c of ['A50004324', 'F30004444', 'F08173395', 'A61674347', 'A08283624']) assert.ok(nifEspanolValido(c), c);
+  });
+
+  test('CIF normalizado en uso: enlace a la fila (cashflow), nombre comercial (HPLUS = HEFAME con «ES F30004444»; LOGISTA sin ES) y check:real', () => {
+    const imp = [...reales(MAY, 'HEFAME', [3500, 3500, 3500])];
+    const t = tabla(filaCif('F30004444', MAY, 'HEFAME', 'GANA_MAYOR', 'decena'));
+    const r = calc(imp, [venc({ proveedor_cif: 'es f-30004444', importe: 5000 })], t);
+    const c = linea(r, MAY, 'HEFAME').celdas[D];
+    assert.deepEqual([c.fuente, c.importe, r.fuera.venc_sin_fila.length], ['VENCIMIENTOS', -5000, 0]);
+    // «ES» + NIF no válido: no se quita → sin fila (no suma).
+    const malo = calc(imp, [venc({ proveedor_cif: 'ESF30004445', importe: 5000 })], t);
+    assert.deepEqual([linea(malo, MAY, 'HEFAME').celdas[D].fuente, malo.fuera.venc_sin_fila.length], ['MEDIA', 1]);
+    // check:real (sale del motor): sin «sin fila» con el CIF con ES.
+    const diag = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, [venc({ proveedor_cif: 'ES F30004444', importe: 5000 })]));
+    assert.deepEqual([diag.venc_sin_fila, diag.vencimientos_futuros_excluidos_sin_fila, diag.vencimientos_futuros_no_localizados], [0, 0, 0]);
+    // Nombre comercial por CIF.
+    assert.equal(nombreComercial('ES F30004444', 'HPLUS CONSUMO SL'), 'HEFAME');
+    assert.equal(nombreComercial('ESF30004445', 'HPLUS CONSUMO SL'), null);
+    assert.equal(nombreComercial('A61674347', null), 'LOGISTA PHARMA');
+    assert.equal(nombreComercial('ESA61674347', null), 'LOGISTA PHARMA');
+    assert.equal(nombreComercial('es b-30462451', 'HEFAME'), 'ARTICULOS DE CONSUMO INTERHOGAR');
+  });
+
+  test('destinos: «sin fila» y «abono pendiente» en el diagnóstico (no_localizados 0); ambiguo en su destino; sin ninguno conocido, _eur_disponible false', () => {
+    assert.ok(DESTINOS_VENCIMIENTO_FUTURO.includes('excluidos_sin_fila') && DESTINOS_VENCIMIENTO_FUTURO.includes('excluidos_abono_pendiente'));
+    const imp = [...reales(PROV, 'LABX', [0, 800, 0]), ...reales('RS Proveedores', 'LOGISTA', [0, 800, 0]), ...reales(MAY, 'LOGISTA', [0, 100, 0])];
+    const t = tabla(filaCif(LAB1, PROV, 'LABX', 'GANA_MAYOR'));
+    const vs = [venc({ proveedor_cif: SIN_FILA, importe: null }), venc({ proveedor_cif: LAB1, importe: 40, sentido: 'ABONO' }),
+      venc({ proveedor_comercial: 'LOGISTA PHARMA', importe: 88.15 })];
+    const diag = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, vs));
+    assert.deepEqual([diag.vencimientos_futuros_excluidos_sin_fila, diag.vencimientos_futuros_excluidos_abono_pendiente,
+      diag.vencimientos_futuros_excluidos_concepto_ambiguo, diag.vencimientos_futuros_no_localizados], [1, 1, 1, 0]);
+    assert.deepEqual([diag.venc_sin_fila_eur_disponible, diag.venc_sin_fila_eur, diag.venc_sin_fila_sin_importe], [false, undefined, 1]);
+    assert.deepEqual([diag.venc_abonos_pendientes_aplicar_eur_disponible, diag.venc_abonos_pendientes_aplicar_eur], [true, 40]);
+    // 2.ª parte: euros de los ambiguos (totalVencimientos).
+    assert.deepEqual([diag.venc_ambiguos_eur_disponible, diag.venc_ambiguos_eur, diag.venc_ambiguos_negativa, diag.venc_ambiguos_sin_importe], [true, 88, false, 0]);
+    // Cierre: «decena real, sin pagar» (recuento y euros; el de importe null aparte); el pagado en decena real, sin clave.
+    const enReal = [venc({ fecha_vencimiento: '2026-11-05', importe: 60 }), venc({ fecha_vencimiento: '2026-11-12', importe: null }),
+      venc({ fecha_vencimiento: '2026-11-06', importe: 70, estado_pago: 'PAGADO_BANCO', fecha_pago: '2026-11-06' })];
+    const dr = validarDiagnostico(diagnosticoCashflow({ ...base, otras_cuentas: [], importes: imp, cif_fila: t }, base.hoy, enReal));
+    assert.deepEqual([dr.vencimientos_decena_real_sin_pagar, dr.vencimientos_decena_real_sin_pagar_eur_disponible, dr.vencimientos_decena_real_sin_pagar_eur,
+      dr.vencimientos_decena_real_sin_pagar_negativa, dr.vencimientos_decena_real_sin_pagar_sin_importe], [2, true, 60, false, 1]);
+    assert.equal(diag.vencimientos_decena_real_sin_pagar, 0);
+    assert.equal(diag.vencimientos_decena_real_sin_pagar_eur, undefined);
+    // Ninguna cifra cambia: la previsión con y sin los tres vencimientos es la misma.
+    const con = calcularCashflow({ ...base, importes: imp, vencimientos: vs, cif_fila: t });
+    const sin = calcularCashflow({ ...base, importes: imp, vencimientos: [], cif_fila: t });
+    assert.deepEqual(con.vistas, sin.vistas);
+    assert.equal(con.fuera.venc_ambiguos.length, 1);
+  });
+
+  test('FIXTURES: variante cashflow/h7_lab1b.json (sin fila, abono pendiente, ambiguo): cada uno en su destino; no_localizados 0; el indicador no cambia', async () => {
+    const V = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', '..', 'fixtures', 'cashflow', 'h7_lab1b.json'), 'utf8')) as
+      { importes: ImporteCashflow[]; vencimientos: VencimientoCashflow[] };
+    const semilla = leerSemillaCashflow();
+    const almacen = crearAlmacenPagos(leerSemillaPagos());
+    const p = construirPantalla(await crearAdaptadorFixtures().vencimientos(), almacen.fuente(), { hoy: almacen.hoy, modo: 'FIXTURES' });
+    const dto = { ...semilla, vencimientos: vencimientosCashflow(p, semilla), cif_fila: { disponible: true as const, filas: [...CIF_FILA_FIXTURES] } };
+    const sinV = { ...dto, importes: [...dto.importes, ...V.importes] };
+    // Los tres que no suman (el 4.º, con «ES F-30004444», suma: test de normalización del CIF).
+    const conV = { ...sinV, vencimientos: [...dto.vencimientos, ...V.vencimientos.slice(0, 3)] };
+    const d = (x: typeof dto) => validarDiagnostico(diagnosticoCashflow(x, x.hoy, x.vencimientos));
+    const [dBase, dCon] = [d(dto), d(conV)];
+    assert.deepEqual([dBase.vencimientos_futuros_no_localizados, dCon.vencimientos_futuros_no_localizados], [0, 0]);
+    assert.deepEqual([dCon.vencimientos_futuros_excluidos_abono_pendiente, dCon.vencimientos_futuros_excluidos_concepto_ambiguo,
+      (dCon.vencimientos_futuros_excluidos_sin_fila as number) - (dBase.vencimientos_futuros_excluidos_sin_fila as number)], [1, 1, 1]);
+    assert.equal(dCon.indicador_despues_prevista_eur_mes, dBase.indicador_despues_prevista_eur_mes);
+    assert.deepEqual(calcularCashflow(conV).vistas, calcularCashflow(sinV).vistas);
   });
 });

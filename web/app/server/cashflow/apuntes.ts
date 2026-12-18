@@ -28,6 +28,7 @@ import {
   type ApunteManualCashflow, type CuentaCashflow, type DatosCashflow, type ImportacionCashflow, type SaldoCashflow, type VencimientoCashflow,
 } from './cashflow.ts';
 import type { CodigoErrorCashflow } from './errores_bd.ts';
+import { normalizarCifComparable } from './cif_fila.ts';
 
 // ---------------------------------------------------------------------------
 // Configuración (único punto)
@@ -337,7 +338,9 @@ export function comprobarAlta(a: AltaApunte, ctx: ContextoCashflow): FalloRegla 
   if (a.concepto_nuevo !== null) {
     if (cat.conceptos.some((x) => mismoNombre(x.nombre, (a.concepto_nuevo as { nombre: string }).nombre))) return f('CONCEPTO_YA_EXISTE', 'concepto_nuevo');
     const cif = a.concepto_nuevo.proveedor_cif;
-    if (cif !== null && ctx.previsiones.conceptos.some((c) => !c.anulado && c.cuenta === a.cuenta && c.proveedor_cif === cif)) return f('CIF_YA_ASIGNADO', 'proveedor_cif');
+    // H7-LAB-1b: comparado con la normalización única (también «ESA…» = «A…» si es un NIF válido).
+    if (cif !== null && ctx.previsiones.conceptos.some((c) => !c.anulado && c.cuenta === a.cuenta
+      && normalizarCifComparable(c.proveedor_cif) === normalizarCifComparable(cif))) return f('CIF_YA_ASIGNADO', 'proveedor_cif');
   } else if (a.concepto === null || conceptoEnPlantilla(pl, a.categoria, a.concepto) === null) {
     return f('CONCEPTO_DESCONOCIDO', 'concepto');
   }
@@ -453,7 +456,8 @@ export function candidatosSustitucion(ctx: ContextoCashflow, vencimientos: reado
       if (v.cargo_negativo || v.sentido !== (c.sentido === 'SALIDA' ? 'CARGO' : 'ABONO')) continue;
       if (usados.has(`${v.factura_id}|${v.vencimiento_orden}`)) continue;
       if (!decenas.includes(decenaDe(v.fecha_vencimiento.slice(0, 10)))) continue;
-      const mismo = (comercial !== null && v.proveedor_comercial === comercial) || (cif !== null && v.proveedor_cif === cif);
+      const mismo = (comercial !== null && v.proveedor_comercial === comercial)
+        || (cif !== null && normalizarCifComparable(v.proveedor_cif) === normalizarCifComparable(cif));
       if (!mismo) continue;
       const dif = cent(Math.abs(v.importe)) - cent(x.importe);
       if (Math.abs(dif) > Math.round(cent(x.importe) * MARGEN_SUSTITUCION)) continue;

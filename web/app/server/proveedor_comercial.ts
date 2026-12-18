@@ -10,7 +10,9 @@
  * Si CIF y literal dan nombres distintos: null (falla cerrado; se muestra el literal).
  * H8-5: excepción a «sale de src/»: HPLUS CONSUMO → HEFAME, con fuente «decisión de Pío, 22/11/2026».
  * H7-REAL-7: JNTL CONSUMER… / JHONSON & JHONSON → KENVUE, con fuente «decisión de Pío, 25/11/2026».
+ * H7-LAB-1b: el CIF se compara con normalizarCifComparable (cif_fila.ts, módulo sin imports: no crea ciclos).
  */
+import { normalizarCifComparable } from './cashflow/cif_fila.ts';
 
 /**
  * Identidad del proveedor como la canonicaliza el motor (conciliacion.py:124-141): mayúsculas sin acentos, solo
@@ -32,10 +34,12 @@ export function canonicalizarProveedor(v: string | null): string | null {
   return n;
 }
 
-/** CIF comparable, igual que normalizarCif de contrato.ts (mayúsculas, solo A-Z/0-9; vacío → null). */
+/**
+ * CIF comparable: la normalización única de cashflow/cif_fila.ts (H7-LAB-1b, chat de facturas 17/12/2026): mayúsculas,
+ * solo A-Z/0-9 y sin el prefijo «ES» si lo que queda es un NIF/NIE/CIF español válido; vacío → null.
+ */
 function cifComparable(v: string | null): string | null {
-  const t = v === null ? '' : v.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return t === '' ? null : t;
+  return normalizarCifComparable(v);
 }
 
 export interface EquivalenciaComercial {
@@ -104,6 +108,9 @@ function equivalenciaLiteral(literal: string | null): EquivalenciaComercial | nu
   return COMERCIAL_POR_LITERAL[canon] ?? PREFIJOS_COMERCIAL.find((p) => canon.startsWith(p.prefijo))?.equivalencia ?? null;
 }
 
+/** H7-LAB-1b: COMERCIAL_POR_CIF por su clave normalizada (ESA61674347 → A61674347, un CIF válido). */
+const POR_CIF_NORMALIZADO = new Map(Object.entries(COMERCIAL_POR_CIF).map(([k, e]) => [normalizarCifComparable(k) as string, e]));
+
 /** Nombres comerciales con CIF propio en COMERCIAL_POR_CIF. */
 const COMERCIALES_CON_CIF = new Set(Object.values(COMERCIAL_POR_CIF).map((e) => e.nombre));
 
@@ -117,7 +124,7 @@ const COMERCIALES_CON_CIF = new Set(Object.values(COMERCIAL_POR_CIF).map((e) => 
  */
 export function nombreComercial(cif: string | null, literal: string | null): string | null {
   const c = cifComparable(cif);
-  const porCif = c === null ? null : COMERCIAL_POR_CIF[c]?.nombre ?? null;
+  const porCif = c === null ? null : POR_CIF_NORMALIZADO.get(c)?.nombre ?? null;
   if (porCif !== null) return porCif;
   const e = equivalenciaLiteral(literal);
   if (e === null || e.solo_con_cif !== undefined) return null;
