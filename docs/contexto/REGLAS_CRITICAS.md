@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
+Actualizado: 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR: CIF normalizado al grabar y CHECK de las tablas de la
+web; decisión de Pio); 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
 (migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la 42; decisión de Pio
 del 2026-12-17); 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
 `crear_conexion_lector_ia.ps1` y escritor 1.1.0 con `--probar`; decisión de Pio); 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
@@ -632,12 +633,30 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - se desplegó con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
         flags apagados. Va antes de la ventana de la 51: sin CIF, los vencimientos no encuentran su fila de
         `cf_cashflow_cif_fila`. La 52 sigue reservada para la persistencia de las confirmaciones de la IA;
-      - **migración 54 (APROBADA por Pio el 2026-12-18, sin escribir):** normaliza el CIF al grabarlo (mayúsculas,
-        solo letras y dígitos, sin `ES` solo si lo que queda es un CIF o NIF válido) con un trigger sobre
-        `facturas.proveedor_cif`. Además pone el CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y
-        `cf_cashflow_conceptos.proveedor_cif`, con el visto bueno de la web. Orden: 51 (APLICADA el 2026-12-18) →
-        H7-LAB-1c de la web (normalización en pantalla) → 54. Su preflight vuelve a contar las filas con `ES` de esas
-        dos columnas (el 2026-12-18, 0) y falla cerrado si hay alguna;
+      - **migración 54 (APROBADA por Pio el 2026-12-18; PREPARADA SIN DESPLEGAR,
+        `sql/migrations/54_cf_normalizar_cif.sql`):** normaliza el CIF al grabarlo con un trigger sobre
+        `facturas.proveedor_cif` (`facturas_normalizar_proveedor_cif`, antes de insertar o de actualizar esa columna).
+        La regla es `cf_normalizar_cif(text)`, la misma que la web (`normalizarCifComparable`, H7-LAB-1b/1c): mayúsculas,
+        solo letras A-Z y cifras, y sin `ES` solo si lo que queda es un NIF, NIE o CIF español válido con su dígito
+        de control (`cf_nif_espanol_valido(text)`, como `nifEspanolValido`); vacío → nulo. Además pone el CHECK del
+        patrón de la 51 en `proveedores_forma_pago.cif` y `cf_cashflow_conceptos.proveedor_cif` (texto revisado por
+        la web, `C:\ControlFarmacias\evidencias_51\CHECK_CIF_54.sql`). Orden: 51 (APLICADA el 2026-12-18) →
+        H7-LAB-1c de la web (`56a91c4`, subido el 2026-12-18) → 54. Reglas de la 54:
+        - **no cambia datos.** Falla cerrada sin aplicar nada si alguna factura guardada cambiaría al normalizarla
+          (`FACTURAS_CON_CIF_SIN_NORMALIZAR`) o alguna fila de las dos tablas de la web no cumple el formato
+          (`CIF_FUERA_DE_FORMATO`). El preflight READ_ONLY (`pruebas/auditoria_54`) vuelve a contar las filas con
+          `ES` de las tres columnas, las facturas que cambiarían y las filas fuera de formato, y falla cerrado si
+          alguna no es 0 (ensayo READ_ONLY del 2026-12-18: 169 facturas, todas con CIF, 0 en todo; las dos tablas
+          de la web vacías);
+        - funciones sin security definer y sin `EXECUTE` para PUBLIC, `anon` ni `authenticated`: las RPC que graban
+          facturas son security definer del propietario. No toca privilegios por defecto ni nombra el rol del
+          sistema;
+        - efecto conocido: la identidad del enriquecimiento de Alliance (migración 20) compara el CIF quitando solo los
+          separadores; si una lectura trajera `ES…` y la factura lo guardara sin `ES`, esa comparación fallaría
+          cerrada (`IDENTIDAD_NO_COINCIDE:proveedor_cif`). Hoy ninguna factura lleva `ES` y el CIF de Alliance no lo
+          lleva;
+        - se despliega con `desplegar_54.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_54` y los
+          flags apagados, patrón de la 51; ensayo completo en PG17 (`test_integracion_pg17_54.py`);
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):
       - el identificador `certificacion/emisor.py` (1.1.0, orden de Pio del 2026-11-28) lee la página 1 y, si en
         ella no hay ningún CIF, las siguientes; admite separadores (`F-08-173395`, `B-83.608.604`). Solo recoge CIF
@@ -1793,11 +1812,12 @@ pasa a `REAL` y Pio enciende los dos flags. Primera noche `REAL` con 5 + 5.
   2. **Pagos**: marcas de pago y forma de pago por proveedor, con `cf_pagos_web` (migración 35; ver «Pagos (H6)»).
   3. **Cashflow**, con `cf_cashflow_web` (**migración 40**; ver «Cashflow (H7)»): apuntes, recurrentes y conceptos,
      sus anulaciones y sus sustituciones, según `docs/web/ESQUEMA_CASHFLOW.md`. Lo importado del Excel no lo escribe.
-     Desde la **migración 51** (APLICADA el 2026-12-18), también `cf_cashflow_cif_fila`: solo alta (`INSERT`) y baja
+     Desde la **migración 51** (APLICADA el 2026-12-18; DECISIÓN DE PIO, 2026-12-18), también `cf_cashflow_cif_fila`: solo alta (`INSERT`) y baja
      (`UPDATE` de `vigente`), sin borrar (`BORRADO_NO_PERMITIDO`, `SOLO_BAJA`) y con la RLS del módulo `CASHFLOW`.
      Esta tabla no usa `cf.autor`: cada fila lleva en `cita` la decisión de la que sale.
 
-  En las tres: **autor por transacción** (`cf.autor`, sin autor se rechaza) y **anular, nunca borrar** (sin `DELETE`
+  En las tres: **autor por transacción** (`cf.autor`, sin autor se rechaza; salvo `cf_cashflow_cif_fila`, que lleva
+  `cita`) y **anular, nunca borrar** (sin `DELETE`
   ni `TRUNCATE`). RITA en Cashflow sigue limitada a sus datos (excepción del 2026-11-17), también en los apuntes.
 - Beiersdorf: **SIN EXTRACTOR IMPLEMENTADO**.
 

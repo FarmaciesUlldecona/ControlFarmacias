@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
+`OK_SALVO_FLAGS`); 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -580,6 +581,29 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   - Evidencias en `C:\ControlFarmacias\evidencias_51` (`NOTA_VENTANA_51_1812.md` y `SHA256SUMS.txt`).
   - Los ensayos de despliegue y rollback de la 51 pasan a `SUITE_HISTORICA`. `desplegar_51` no se repite.
 - **Siguiente:** H7-LAB-1c de la web (normalización del CIF en pantalla) y después la 54.
+
+### Migración 54 preparada: CIF normalizado al grabar (2026-12-18, sin desplegar)
+
+- La web subió H7-LAB-1c (`56a91c4`): normaliza el CIF en pantalla y rechaza lo que no cumple el patrón.
+- `sql/migrations/54_cf_normalizar_cif.sql` y su rollback, PREPARADOS SIN DESPLEGAR:
+  - funciones `cf_nif_espanol_valido` y `cf_normalizar_cif`, con la regla de la web;
+  - trigger `facturas_normalizar_proveedor_cif`;
+  - CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y `cf_cashflow_conceptos.proveedor_cif`.
+- No cambia datos. Falla cerrada si alguna factura cambiaría o alguna fila de la web no cumple.
+- `pruebas/auditoria_54`: `desplegar_54.py`, `preflight_readonly.py`, `postcheck_readonly.py` y `sql_54.py`, el SQL
+  común con los ejemplos de la web.
+- Ensayo en PG17 (`test_integracion_pg17_54.py`):
+  - la función, la expresión del preflight y la regla de la web dan lo mismo en los ejemplos de la web y en 3000
+    cadenas al azar;
+  - trigger, CHECK y fallo cerrado;
+  - rollback exacto al esquema 51;
+  - despliegue completo con postcheck, segundo intento `REVERTIDA` y rechazos.
+- Preflight READ_ONLY de ensayo en producción (2026-12-18, 17:31 UTC): `OK_SALVO_FLAGS` sin fallos.
+  - 169 facturas, todas con CIF; 0 que cambiarían y 0 con `ES`.
+  - `proveedores_forma_pago` y `cf_cashflow_conceptos` vacías.
+  - Evidencia en `C:\ControlFarmacias\evidencias_54\preflight_54_ensayo.json`.
+- **Siguiente:** ventana de la 54 con Pio (flags apagados, preflight nuevo, `desplegar_54`, postcheck, flags y
+  `FLAGS_OK`), el lunes; no a las 10:30 ni a las 16:00.
 
 ### Migración 53 aplicada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
 

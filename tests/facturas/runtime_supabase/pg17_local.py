@@ -281,6 +281,8 @@ MIGRACION_50 = MIG / "50_cf_lector_ia_escritura.sql"
 ROLLBACK_50 = MIG / "50_cf_lector_ia_escritura.rollback.sql"
 MIGRACION_51 = MIG / "51_cf_cashflow_cif_fila.sql"
 ROLLBACK_51 = MIG / "51_cf_cashflow_cif_fila.rollback.sql"
+MIGRACION_54 = MIG / "54_cf_normalizar_cif.sql"
+ROLLBACK_54 = MIG / "54_cf_normalizar_cif.rollback.sql"
 
 
 # Norma de Pio (2BN-D): todo ensayo de despliegue se hace con un rol que imita al postgres de Supabase. Alli postgres
@@ -627,7 +629,8 @@ VARIANTES = ("16", "17", "16_rollback", "18", "17_rollback", "19", "20", "20_rol
              "30", "30_rollback", "31", "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback",
              "35", "35_rollback", "36", "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback",
              "40", "40_rollback", "41", "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback",
-             "47", "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback")
+             "47", "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
+             "54", "54_rollback")
 
 
 def construir_plantilla(contenedor: str, variante: str) -> str:
@@ -672,6 +675,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
     rollback.
     51 (H7-LAB-1 de la web, fila del Cashflow por CIF): 50 + migracion 51 dos veces; 51_rollback: 51 +
     rollback.
+    54 (CIF normalizado al grabar; la 52 reservada y la 53 solo datos): 51 + migracion 54 dos veces; 54_rollback: 54 +
+    rollback.
     Idempotente: si la plantilla ya existe en el contenedor, se reutiliza.
     """
     assert variante in VARIANTES
@@ -684,7 +689,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                     "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback", "35", "35_rollback", "36",
                     "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback", "40", "40_rollback", "41",
                     "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback", "47",
-                    "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback"):
+                    "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
+                    "54", "54_rollback"):
         nombre = f"cf_plantilla_{variante}"
         base = construir_plantilla(contenedor, {"19": "18", "20": "19", "20_rollback": "20",
                                                  "21": "20", "21_rollback": "21",
@@ -715,7 +721,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "48": "47", "48_rollback": "48",
                                                  "49": "48", "49_rollback": "49",
                                                  "50": "49", "50_rollback": "50",
-                                                 "51": "50", "51_rollback": "51"}[variante])
+                                                 "51": "50", "51_rollback": "51",
+                                                 "54": "51", "54_rollback": "54"}[variante])
         cerrar_sesiones(contenedor, base)  # CREATE DATABASE ... TEMPLATE exige que nadie este conectado al origen
         crear_base(contenedor, nombre, base)
         pg = _Pg(contenedor, nombre)
@@ -871,8 +878,13 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
         elif variante == "51":
             pg.sql(MIGRACION_51.read_text(encoding="utf-8"))
             pg.sql(MIGRACION_51.read_text(encoding="utf-8"))
-        else:
+        elif variante == "51_rollback":
             pg.sql(ROLLBACK_51.read_text(encoding="utf-8"))
+        elif variante == "54":
+            pg.sql(MIGRACION_54.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_54.read_text(encoding="utf-8"))
+        else:
+            pg.sql(ROLLBACK_54.read_text(encoding="utf-8"))
         cerrar_sesiones(contenedor, nombre)
         return nombre
     assert variante in VARIANTES
