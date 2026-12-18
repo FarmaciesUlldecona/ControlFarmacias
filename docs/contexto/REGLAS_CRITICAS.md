@@ -1,7 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la
-42; decisión de Pio del 2026-12-17); 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
+Actualizado: 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
+(migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la 42; decisión de Pio
+del 2026-12-17); 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
 `crear_conexion_lector_ia.ps1` y escritor 1.1.0 con `--probar`; decisión de Pio); 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
 por CIF, `CONCEPTOS_SIN_PREVISION` del Cashflow y COFARES 5460017198 en la web; decisiones de Pio del 2026-12-14);
 2026-12-15 (migración 50 APLICADA en producción, 50-D; contraseña de `cf_lector_ia` y carga inicial
@@ -614,7 +615,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 
       La 42 no rellenó `proveedor_cif` en las facturas guardadas antes del 2026-11-28. Ni ella ni la RPC quitan el
       prefijo `ES` (la normalización al grabar irá en una migración aparte, a propuesta).
-      **Migración 53 (DECISIÓN DE PIO, 2026-12-17; PREPARADA SIN DESPLEGAR):**
+      **Migración 53 (DECISIÓN DE PIO, 2026-12-17; `e2bba36`, APLICADA en producción el 2026-12-18 con la confirmación
+      explícita de Pio, `POSTCHECK_OK`; `desplegar_53` no se vuelve a ejecutar):**
       - pone `proveedor_cif` en las 95 facturas de PIO que lo tenían vacío (medición READ_ONLY del 2026-12-17;
         lista cerrada en `pruebas/auditoria_53/lista_53.json`);
       - 94 son `LITERAL`: el NIF de su lectura guardada (`datos_extraidos.proveedor.nif.valor`), solo si, sin el
@@ -626,9 +628,14 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         `PROVEEDOR_CIF_MIGRACION_53`. No toca nada más;
       - con cualquier diferencia respecto de lo medido (identidad, sha del documento, CIF o marca ya presentes, NIF
         leído distinto), no aplica nada. Es idempotente; el rollback solo deshace lo que sigue como lo dejó;
-      - se despliega con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
+      - se desplegó con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
         flags apagados. Va antes de la ventana de la 51: sin CIF, los vencimientos no encuentran su fila de
         `cf_cashflow_cif_fila`. La 52 sigue reservada para la persistencia de las confirmaciones de la IA;
+      - **migración 54 (APROBADA por Pio el 2026-12-18, sin escribir):** normaliza el CIF al grabarlo (mayúsculas,
+        solo letras y dígitos, sin `ES` solo si lo que queda es un CIF o NIF válido) con un trigger sobre
+        `facturas.proveedor_cif`. Además pone el CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y
+        `cf_cashflow_conceptos.proveedor_cif`, con el visto bueno de la web. Orden: 51 → H7-LAB-1c de la web
+        (normalización en pantalla) → 54;
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):
       - el identificador `certificacion/emisor.py` (1.1.0, orden de Pio del 2026-11-28) lee la página 1 y, si en
         ella no hay ningún CIF, las siguientes; admite separadores (`F-08-173395`, `B-83.608.604`). Solo recoge CIF

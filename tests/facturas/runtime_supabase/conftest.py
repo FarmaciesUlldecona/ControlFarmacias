@@ -202,6 +202,17 @@ SUITE_HISTORICA = {
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_50_es_de_solo_lectura",
         "test_precondicion_exige_la_49", "test_postcondiciones_en_una_base_con_la_50",
         "test_postcondiciones_detectan_un_privilegio_de_mas"),
+    # 53-D (2026-12-18): proveedor_cif de las 95 facturas de PIO anteriores a la 42, desplegada en produccion (APLICADA
+    # desde e2bba36 entre las 09:31 y las 09:43 UTC; POSTCHECK_OK). Las pruebas de comportamiento (lista, regla del
+    # NIF, fallos cerrados, CHECK de la 51, preflight que falla cerrado) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_53.py
+    "test_integracion_pg17_53.py": (
+        "test_rollback_53_devuelve_exactamente_el_esquema",
+        "test_rollback_deshace_y_es_idempotente_y_falla_cerrado_si_cambio",
+        "test_ensayo_completo_despliegue_53_y_segundo_intento_revierte",
+        "test_preflight_despliegue_y_postcheck_53_en_pg17",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_53_es_de_solo_lectura",
+        "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_53"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+Actualizado: 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
 corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
@@ -566,13 +566,27 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
-### Migración 53 preparada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
+### Migración 53 aplicada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
+
+- **53-D (2026-12-18, CONFIRMACIÓN EXPLÍCITA DE PIO):**
+  - Noche 17→18 `NOCHE_OK`, sin documentos ni conciliaciones nuevas.
+  - Pasada IA de las 10:30 terminada. Flags apagados y preflight `PRECONDICIONES_OK` (09:30 UTC).
+  - Pio ejecutó `desplegar_53` (`e2bba36`). La primera ejecución la aplicó; el JSON de esa ejecución no se
+    conserva, porque las dos repeticiones (`REVERTIDA`, precondiciones 1 y 7) escribieron en la misma ruta.
+  - Postcheck `POSTCHECK_OK` (09:44 UTC): 95 eventos `PROVEEDOR_CIF_MIGRACION_53`, 0 facturas de PIO sin CIF, y
+    los datos y el esquema iguales que en el preflight.
+  - Flags encendidos por Pio y `FLAGS_OK` `t|t|f|{PIO}`.
+  - Evidencias en `C:\ControlFarmacias\evidencias_53`, con `NOTA_DESPLIEGUE_53.md` y `SHA256SUMS.txt`.
+  - Los ensayos de despliegue y rollback de la 53 pasan a `SUITE_HISTORICA`. `desplegar_53` no se repite.
+- **CIF con `ES` (lectura del 2026-12-18):** ninguna factura los tiene; `proveedores_forma_pago` y
+  `cf_cashflow_conceptos` están vacías. Migración 54 aprobada (ver REGLAS); orden: 51 → H7-LAB-1c → 54.
 
 - **Por qué (2026-12-17):** la ventana de la 51 no se hizo. 25 vencimientos futuros de Alliance (≈ 77.800 €) son
   de facturas sin `proveedor_cif`, porque la persistencia no lo copiaba antes de la 42 y la 42 no rellenó las ya
   guardadas. Hay 95 facturas de PIO sin CIF, todas creadas antes del 2026-11-28: Alliance 88, Alliance/Cencora 3,
   Interhogar, HEFAME, Logista y Cofares, una cada una.
-- **Migración 53 (DECISIÓN DE PIO, 2026-12-17; PREPARADA SIN DESPLEGAR; ver REGLAS, «la RPC de la 42»):** 94 `LITERAL`
+- **Migración 53 (DECISIÓN DE PIO, 2026-12-17; preparada en `e2bba36` y APLICADA el 2026-12-18, arriba; ver REGLAS,
+  «la RPC de la 42»):** 94 `LITERAL`
   desde el NIF de su lectura y la 5460017198 de Cofares `DERIVADO` (A80904576). Lista cerrada generada desde la
   medición READ_ONLY (`C:\ControlFarmacias\evidencias_53\medicion_53.csv`) por
   `pruebas/auditoria_53/generar_migracion_53.py`. Ficheros: `sql/migrations/53_cf_proveedor_cif_facturas_antiguas.sql`

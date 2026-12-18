@@ -1,6 +1,7 @@
 """Migracion 53 (DECISION DE PIO del 2026-12-17) en PostgreSQL 17 local: CIF del proveedor en las 95 facturas de PIO
 guardadas antes de la 42 (94 LITERAL desde el NIF de su lectura, Logista sin el prefijo ES, y 5460017198 de Cofares
-DERIVADO). Solo datos. SIN DESPLEGAR.
+DERIVADO). Solo datos. APLICADA en produccion el 2026-12-18 (53-D); sus ensayos de despliegue y rollback estan en
+SUITE_HISTORICA (conftest).
 
 Plantilla (pg17_local): "50" (estado productivo). Las 95 facturas se siembran como las midio la lectura READ_ONLY del
 2026-12-17 (evidencias_53\\medicion_53.csv -> pruebas/auditoria_53/lista_53.json): mismo id de factura y de documento,
