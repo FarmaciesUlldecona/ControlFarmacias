@@ -141,6 +141,18 @@
 .cf-aviso-icono { font-size: 12px; }
 .cf-aviso-etiqueta { font-weight: 800; white-space: nowrap; }
 .cf-aviso-texto { color: var(--texto); }
+/* H7-UI-1: una línea de resumen por tipo, plegada por defecto. */
+.cf-avisos-grupo > summary {
+  list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+  padding: 10px 14px; border-radius: 10px; font-size: var(--cf-tam-aviso); line-height: 1.45; min-height: 28px;
+}
+.cf-avisos-grupo > summary::-webkit-details-marker { display: none; }
+.cf-avisos-grupo > summary .cf-num { font-weight: 700; }
+.cf-avisos-grupo.rojo > summary { background: var(--rojo-fondo); color: var(--rojo-texto); border: 1px solid #f1b8b3; }
+.cf-avisos-grupo.naranja > summary { background: var(--naranja-fondo); color: var(--naranja-texto); border: 1px solid #f0c99c; }
+.cf-avisos-grupo > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.cf-avisos-grupo-flecha { width: 14px; font-size: 16px; line-height: 1; }
+.cf-avisos-grupo[open] > ul { margin-top: 8px; padding-left: 14px; }
 
 /* Tabla */
 /*

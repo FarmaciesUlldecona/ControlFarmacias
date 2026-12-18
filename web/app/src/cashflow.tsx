@@ -25,6 +25,7 @@ import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo,
 import { useApiRecargable } from './api.ts';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
 import { Cabecera, MOVIL, useMedia } from './ui.tsx';
+import { guardarPlegado, leerPlegado, resumenAvisosSaldo, type TipoAvisoSaldo } from './avisos_saldo.ts';
 import { Dialogo, FormularioApunte, SeccionApuntes, Sugerencia, contextoDe, type CeldaFija } from './cashflow_apuntes.tsx';
 
 // ---------------------------------------------------------------------------
@@ -164,6 +165,43 @@ function textoAviso(a: AvisoCashflow, imp?: EstadoImportacion): ReactNode {
 /** H7-REAL-11: «Sigue activo»: recurrente con cuenta, categoría, concepto y la media mensual de cuando estaba activo. */
 export interface RecurrenteSugerido { cuenta: 'PIO' | 'RITA'; categoria: string; concepto: string; importe: number }
 
+/**
+ * H7-UI-1: «Falta saldo» (rojo) y «Cuenta cubierta» (naranja), plegados por defecto en una línea de resumen por tipo;
+ * al pulsarla, la lista completa de siempre. Sin avisos de un tipo, no sale su línea. Solo presentación.
+ */
+function GrupoAvisosSaldo({ tipo, avisos }: { tipo: TipoAvisoSaldo; avisos: AvisoCashflow[] }) {
+  const [abierto, setAbierto] = useState(() => leerPlegado()[tipo]);
+  const r = resumenAvisosSaldo(avisos, tipo);
+  if (r === null) return null;
+  const rojo = tipo === 'rojo';
+  const cifraResumen = r.importe === null ? 'importe pendiente' : eurosExactos(rojo ? -r.importe : r.importe);
+  return (
+    <details className={`cf-avisos-grupo ${tipo}`} data-cf-avisos-grupo={tipo} data-tramos={r.tramos} open={abierto}
+      onToggle={(e) => {
+        const v = e.currentTarget.open;
+        if (v === abierto) return;
+        setAbierto(v);
+        guardarPlegado({ ...leerPlegado(), [tipo]: v });
+      }}>
+      <summary data-cf-avisos-resumen={tipo}>
+        <span className="cf-avisos-grupo-flecha" aria-hidden="true">{abierto ? '▾' : '▸'}</span>
+        <span className="cf-aviso-etiqueta">{rojo ? 'Falta saldo' : 'Cuenta cubierta'}:</span>{' '}
+        <span>{plural(r.tramos, 'tramo', 'tramos')} · {rojo ? 'peor' : 'mayor'} <strong className="cf-num">{cifraResumen}</strong>
+          {r.decena ? ` (${textoDecenaLargo(r.decena)})` : ''}</span>
+      </summary>
+      <ul>
+        {avisos.map((a, i) => (
+          <li key={i} className={`cf-aviso ${a.tipo}`} data-cf-aviso={a.tipo} data-decena={a.decena ?? ''}>
+            <span className="cf-aviso-icono" aria-hidden="true">{a.tipo === 'rojo' ? '■' : '▲'}</span>
+            <span className="cf-aviso-etiqueta">{a.tipo === 'rojo' ? 'Falta saldo' : 'Cuenta cubierta'}</span>
+            <span className="cf-aviso-texto">{textoAviso(a)}{a.incompleto && <span className="tenue"> Con importes pendientes: puede ser peor.</span>}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function ListaAvisos({ avisos, facturas, escritura, onRecurrente }: {
   avisos: AvisoCashflow[]; facturas: ResumenFacturas; escritura: boolean; onRecurrente: (x: RecurrenteSugerido) => void;
 }) {
@@ -177,15 +215,10 @@ function ListaAvisos({ avisos, facturas, escritura, onRecurrente }: {
     <section className="tarjeta cf-avisos" aria-labelledby="t-cf-avisos" id="cf-avisos">
       <h2 id="t-cf-avisos">Avisos de saldo <span className="tenue">(mínimo 0 €)</span></h2>
       {saldo.length === 0 ? <p className="tenue">Ningún saldo previsto queda por debajo del mínimo.</p> : (
-        <ul>
-          {saldo.map((a, i) => (
-            <li key={i} className={`cf-aviso ${a.tipo}`} data-cf-aviso={a.tipo} data-decena={a.decena ?? ''}>
-              <span className="cf-aviso-icono" aria-hidden="true">{a.tipo === 'rojo' ? '■' : '▲'}</span>
-              <span className="cf-aviso-etiqueta">{a.tipo === 'rojo' ? 'Falta saldo' : 'Cuenta cubierta'}</span>
-              <span className="cf-aviso-texto">{textoAviso(a)}{a.incompleto && <span className="tenue"> Con importes pendientes: puede ser peor.</span>}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <GrupoAvisosSaldo tipo="rojo" avisos={saldo.filter((a) => a.tipo === 'rojo')} />
+          <GrupoAvisosSaldo tipo="naranja" avisos={saldo.filter((a) => a.tipo === 'naranja')} />
+        </>
       )}
       {terminados.length > 0 && (
         <details className="cf-terminados" data-cf-terminados={terminados.length}>
