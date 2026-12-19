@@ -227,6 +227,21 @@ SUITE_HISTORICA = {
         "test_preflight_despliegue_y_postcheck_53_en_pg17",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_53_es_de_solo_lectura",
         "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_53"),
+    # 54-D (2026-12-19): CIF normalizado al grabar (trigger de facturas.proveedor_cif) y CHECK del patron de la 51 en
+    # las tablas de la web, desplegada en produccion (APLICADA desde bc6eb33, 11:18:46-11:18:58 UTC; POSTCHECK_OK y
+    # FLAGS_OK). Las pruebas de comportamiento (funcion y regla de la web, trigger, CHECK, fallo cerrado de la 54,
+    # conteos y preflight que falla cerrado con ES) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_54.py
+    "test_integracion_pg17_54.py": (
+        "test_rollback_54_devuelve_exactamente_el_esquema_51", "test_rollback_54_es_idempotente",
+        "test_54_exige_la_51", "test_sql_de_precondiciones_54_es_de_solo_lectura",
+        "test_precondiciones_exigen_la_51_y_ningun_cif_que_impida_la_54", "test_postcondiciones_en_una_base_con_la_54",
+        "test_postcondiciones_detectan_un_cambio", "test_el_despliegue_exige_el_preflight_de_la_ventana",
+        "test_el_preflight_de_la_ventana_valido_pasa", "test_preflight_y_postcheck_54_en_pg17",
+        "test_preflight_54_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_54_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_no_conecta_sin_un_preflight_valido", "test_el_despliegue_rechaza_un_sql_distinto_del_commit",
+        "test_el_despliegue_rechaza_otro_sha"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

@@ -9,6 +9,9 @@ SQL del preflight y en la regla de la web pasada a Python. Trigger de facturas.p
 el postcheck READ_ONLY se ejecutan de verdad contra PG17 (conexion READ_ONLY REPEATABLE READ con el _Lector de la
 puerta del 2AT; tareas simuladas). desplegar_54.py ensayado con el rol que imita al postgres de Supabase, postcheck
 incluido, segundo intento revertido y rechazos. Sin produccion ni Farmatic.
+
+APLICADA en produccion el 2026-12-19 (54-D); sus ensayos de despliegue, rollback, precondiciones y postcondiciones
+estan en SUITE_HISTORICA (conftest).
 """
 from __future__ import annotations
 

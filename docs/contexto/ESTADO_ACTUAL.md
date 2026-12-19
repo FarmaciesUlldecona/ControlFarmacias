@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
+Actualizado: 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
+con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
+2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
 `OK_SALVO_FLAGS`); 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
 2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
 48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
@@ -562,8 +564,8 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   las 128 facturas del staging: solo Arkopharma A2007731 (abono de 2020, `AUTO_OK` con la 2.5.0) habría ido a
   `REVISION`; TOTALCARE G/21.506 sin fecha sale `NO_APLICA` y ya estaba en `REVISION`. Las lecturas guardadas no se
   revalidan. El banco de regresión (296 lecturas, 268 `AUTO_OK`) no cambia: sin referencia el validador no aparece.
-- **Pendiente:** saldo PIO↔RITA (1.664,94 € a favor de PIO del 15/06 al 19/10, si no hay compensaciones) con el
-  importador del extracto del banco.
+- **Saldo PIO↔RITA:** ya no se analiza (DECISIÓN DE PIO, 2026-12-19; ver «Extractos del banco: F0 de PIO y RITA»).
+  Los 1.664,94 € que PIO pagó por cuenta de RITA (15/06 a 19/10) están en el extracto de PIO.
 - **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
   de farmacias. Hoy no se añade.
 
@@ -580,12 +582,67 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   - Flags encendidos y `FLAGS_OK` `t|t|f|{PIO}`.
   - Evidencias en `C:\ControlFarmacias\evidencias_51` (`NOTA_VENTANA_51_1812.md` y `SHA256SUMS.txt`).
   - Los ensayos de despliegue y rollback de la 51 pasan a `SUITE_HISTORICA`. `desplegar_51` no se repite.
-- **Siguiente:** H7-LAB-1c de la web (normalización del CIF en pantalla) y después la 54.
+- **Siguiente:** H7-LAB-1c de la web (normalización del CIF en pantalla) y después la 54 (APLICADA el 2026-12-19).
 
-### Migración 54 preparada: CIF normalizado al grabar (2026-12-18, sin desplegar)
+### Prioridades de Pio desde el 2026-12-19
+
+- **DECISIÓN DE PIO (2026-12-19):** prioridad absoluta, que la cadena factura → albarán → vencimiento → banco →
+  previsión funcione al milímetro. Orden de trabajo:
+  1. ventana de la 54 y su 54-D (hecho el 2026-12-19);
+  2. migración 52: guardar las facturas de laboratorio confirmadas de la IA, con sus vencimientos en el cashflow;
+  3. banco F1 en sombra: importar cada noche el extracto de PIO y casar cada cargo con su vencimiento, marcando los
+     pagos con la fecha real del banco;
+  4. previsión de tesorería con el saldo real del banco como punto de partida;
+  5. afinar `REVISION`: relecturas de la IA y diferencias de Fedefarma y HEFAME.
+- Antes de cualquier código de la 52 y de F1, un plan sin código con lo que hace falta de Pio.
+
+### Noche 18→19 (READ_ONLY, 2026-12-19)
+
+- Primera revisión con `pruebas/auditoria_noche/revisar_noche.py` (`e4264ba`): `ATENCIÓN: DEFECTOS:1;
+  APARTADAS_NUEVAS:1`. La noche, `NOCHE_OK` en modo `REAL` desde `bc6eb33`: 3 documentos reclamados, 0 facturas
+  creadas, 0 conciliadas, 2 no soportados (Neovital, `JUNY 26/1A` y `SETEMBRE 26/1A`) y 1 defecto.
+- El defecto es un documento nuevo de `DESEMBRE 26/2A DESENA` en `REVISION` (`DEFECTO_DOCUMENTO`,
+  `DocumentoNoAptoManual`), probablemente el abono de Pierre Fabre del 18/12, sin lector local. Pio lo deja en
+  `REVISION` para el punto 5 de las prioridades.
+- 0 facturas en `ERROR`; PIO 145 `CONCILIADA`, 18 `NO_REQUIERE_CONCILIACION` y 6 `PENDIENTE_CONCILIAR`; cashflow de
+  las 23:45 OK (5.305 importes); albaranes sin cambios; las 5 tareas en reposo con resultado 0; flags `t|t|f|{PIO}`.
+
+### Extractos del banco: F0 de PIO y RITA (READ_ONLY, 2026-12-19)
+
+- Ficheros de `C:\GoogleDrive\BANCO\` (CaixaBankNow, `.xls`), sin copiar ni modificar nada. Informe y resultado en
+  `C:\ControlFarmacias\estrategia_facturas\banco_extracto_1112\` (`INFORME_F0_PIO_RITA_1912.md`).
+- Cada fichero se distingue por la cuenta de la cabecera (0048 = PIO, 7723 = RITA); el nombre solo comprueba.
+- CaixaBankNow exporta en el idioma de la sesión: el de PIO en castellano y el de RITA en catalán, con las mismas
+  columnas y en el mismo orden. F1 acepta los dos juegos de nombres y nada más.
+- PIO: 2.100 movimientos del 30/12/2025 al 18/12/2026, saldo encadenado sin saltos. RITA: 1.720 movimientos en el
+  mismo periodo, sin saltos.
+- Préstamos de Alliance (CREDIT ALLIANCE): el banco carga 4.120,24 € al mes a PIO (Excel 4.120,25) y 4.476,18 € a
+  RITA (Excel 4.476,19), el de RITA desde diciembre de 2025 (ver REGLAS, Cashflow).
+- Los tres pagos de PIO por cuenta de RITA (Cofares 1.176,31 y Fenie 284,06 y 204,57) están en el extracto de PIO.
+- **DECISIÓN DE PIO (2026-12-19):** los traspasos PIO↔RITA no se analizan más; el extracto de RITA queda solo como
+  dato. Solo se marca como traspaso el de 3.480,02 € del 05/03; los dos posibles (2.000 € el 05/10 y 3.100 € el
+  22-23/06) no se marcan.
+
+### Migración 54 aplicada: CIF normalizado al grabar (2026-12-18 y 2026-12-19)
+
+- **54-D (2026-12-19, CONFIRMACIÓN EXPLÍCITA DE PIO; web con H7-LAB-1c, `56a91c4`):**
+  - Flags apagados por Pio y la web avisada. Preflight `PRECONDICIONES_OK` (11:13 UTC): 169 facturas, todas con
+    CIF, 0 con `ES` y 0 que cambiarían; las dos tablas de la web vacías.
+  - Pio ejecutó `desplegar_54.py` una sola vez (`bc6eb33`, sha LF `df894a28…1a590`): `APLICADA` de 11:18:46 a
+    11:18:58 UTC, con su postcheck.
+  - Flags encendidos por Pio. `flags_54_readonly.py`: `FLAGS_OK` `t|t|f|{PIO}`, 3 funciones, trigger activo y 2 CHECK
+    nuevos sin los antiguos. Postcheck READ_ONLY tras los flags `POSTCHECK_OK` (11:26 UTC), con los mismos conteos
+    que el preflight: no ha cambiado ningún dato.
+  - Evidencias en `C:\ControlFarmacias\evidencias_54` (`VENTANA_54.md` y `SHA256SUMS`).
+  - Los ensayos de despliegue, rollback, precondiciones y postcondiciones de la 54 pasan a `SUITE_HISTORICA`.
+    `desplegar_54` no se repite.
+- **Siguiente:** la revisión de la noche 19→20 confirma que la noche graba con el trigger de la 54 (sin
+  `CIF_SIN_NORMALIZAR`).
+
+Preparación (2026-12-18):
 
 - La web subió H7-LAB-1c (`56a91c4`): normaliza el CIF en pantalla y rechaza lo que no cumple el patrón.
-- `sql/migrations/54_cf_normalizar_cif.sql` y su rollback, PREPARADOS SIN DESPLEGAR:
+- `sql/migrations/54_cf_normalizar_cif.sql` y su rollback (preparados el 2026-12-18; aplicada el 2026-12-19):
   - funciones `cf_nif_espanol_valido` y `cf_normalizar_cif`, con la regla de la web;
   - trigger `facturas_normalizar_proveedor_cif`;
   - CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y `cf_cashflow_conceptos.proveedor_cif`.
@@ -602,8 +659,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   - 169 facturas, todas con CIF; 0 que cambiarían y 0 con `ES`.
   - `proveedores_forma_pago` y `cf_cashflow_conceptos` vacías.
   - Evidencia en `C:\ControlFarmacias\evidencias_54\preflight_54_ensayo.json`.
-- **Siguiente:** ventana de la 54 con Pio (flags apagados, preflight nuevo, `desplegar_54`, postcheck, flags y
-  `FLAGS_OK`), el lunes; no a las 10:30 ni a las 16:00.
+- La ventana se adelantó al sábado 2026-12-19 por la mañana (54-D, arriba).
 
 ### Migración 53 aplicada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
 

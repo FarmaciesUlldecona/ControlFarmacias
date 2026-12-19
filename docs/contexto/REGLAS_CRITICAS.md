@@ -1,7 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR: CIF normalizado al grabar y CHECK de las tablas de la
-web; decisión de Pio); 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
+Actualizado: 2026-12-19 (migración 54 APLICADA en producción, 54-D; préstamos de Alliance con el importe del banco;
+contra producción solo scripts commiteados y revisados, decisión de Pio); 2026-12-18 (migración 54 PREPARADA SIN
+DESPLEGAR: CIF normalizado al grabar y CHECK de las tablas de la web; decisión de Pio); 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
 (migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la 42; decisión de Pio
 del 2026-12-17); 2026-12-16 (conexión de las pasadas del lector IA con DPAPI de Usuari: `ejecutar_lector_ia.ps1`,
 `crear_conexion_lector_ia.ps1` y escritor 1.1.0 con `--probar`; decisión de Pio); 2026-12-15 (presentaciones de la web: HPLUS CONSUMO = HEFAME solo con `F30004444`, nombre comercial
@@ -69,6 +70,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   `EXECUTE` con efectos laterales ni escrituras directas o indirectas.
 - Supabase productivo, flags, workers, Task Scheduler y documentos reales requieren
   preflight, alcance explícito y confirmación de Pio.
+- **Contra producción, solo scripts commiteados y revisados, también los de solo lectura (DECISIÓN DE PIO,
+  2026-12-19):** ningún script nuevo (tampoco en `C:\ControlFarmacias\evidencias_*`) se ejecuta contra producción
+  sin estar probado en PG17 local, commiteado con su revisor y subido. Ejemplos: `pruebas/auditoria_noche/
+  revisar_noche.py` y `pruebas/auditoria_54/flags_54_readonly.py` (`e4264ba`).
 - **`C:\GoogleDrive` (DECISIÓN DE PIO, 2026-12-09):** no se borra, mueve ni sobrescribe ningún fichero de
   `C:\GoogleDrive` sin el OK expreso de Pio **para ese fichero concreto** (nombrando fichero, carpeta y sha), ni
   siquiera una copia idéntica; un «bórralo» genérico de otra tarea no vale. Copiar o reponer un fichero en Drive
@@ -616,7 +621,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       `datos_extraidos.tipo_documento.valor`**, nunca de la columna;
 
       La 42 no rellenó `proveedor_cif` en las facturas guardadas antes del 2026-11-28. Ni ella ni la RPC quitan el
-      prefijo `ES`: la normalización al grabar va en la migración 54, aprobada por Pio el 2026-12-18 (abajo).
+      prefijo `ES`: la normalización al grabar la hace la migración 54, APLICADA el 2026-12-19 (abajo).
       **Migración 53 (DECISIÓN DE PIO, 2026-12-17; `e2bba36`, APLICADA en producción el 2026-12-18 con la confirmación
       explícita de Pio, `POSTCHECK_OK`; `desplegar_53` no se vuelve a ejecutar):**
       - pone `proveedor_cif` en las 95 facturas de PIO que lo tenían vacío (medición READ_ONLY del 2026-12-17;
@@ -633,8 +638,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - se desplegó con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
         flags apagados. Va antes de la ventana de la 51: sin CIF, los vencimientos no encuentran su fila de
         `cf_cashflow_cif_fila`. La 52 sigue reservada para la persistencia de las confirmaciones de la IA;
-      - **migración 54 (APROBADA por Pio el 2026-12-18; PREPARADA SIN DESPLEGAR,
-        `sql/migrations/54_cf_normalizar_cif.sql`):** normaliza el CIF al grabarlo con un trigger sobre
+      - **migración 54 (APROBADA por Pio el 2026-12-18; `bc6eb33`, `sql/migrations/54_cf_normalizar_cif.sql`,
+        APLICADA en producción el 2026-12-19 con la confirmación explícita de Pio, `POSTCHECK_OK` y `FLAGS_OK`;
+        `desplegar_54` no se vuelve a ejecutar):** normaliza el CIF al grabarlo con un trigger sobre
         `facturas.proveedor_cif` (`facturas_normalizar_proveedor_cif`, antes de insertar o de actualizar esa columna).
         La regla es `cf_normalizar_cif(text)`, la misma que la web (`normalizarCifComparable`, H7-LAB-1b/1c): mayúsculas,
         solo letras A-Z y cifras, y sin `ES` solo si lo que queda es un NIF, NIE o CIF español válido con su dígito
@@ -655,8 +661,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           separadores; si una lectura trajera `ES…` y la factura lo guardara sin `ES`, esa comparación fallaría
           cerrada (`IDENTIDAD_NO_COINCIDE:proveedor_cif`). Hoy ninguna factura lleva `ES` y el CIF de Alliance no lo
           lleva;
-        - se despliega con `desplegar_54.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_54` y los
-          flags apagados, patrón de la 51; ensayo completo en PG17 (`test_integracion_pg17_54.py`);
+        - se desplegó con `desplegar_54.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_54` y los
+          flags apagados, patrón de la 51; ensayo completo en PG17 (`test_integracion_pg17_54.py`). Con los flags
+          encendidos, `flags_54_readonly.py` comprueba los flags, las 3 funciones, el trigger activo y los 2 CHECK
+          nuevos sin los antiguos;
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):
       - el identificador `certificacion/emisor.py` (1.1.0, orden de Pio del 2026-11-28) lee la página 1 y, si en
         ella no hay ningún CIF, las siguientes; admite separadores (`F-08-173395`, `B-83.608.604`). Solo recoge CIF
@@ -1650,8 +1658,9 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
     3. Si hay factura en la decena, el **apunte manual no suma**: se ve y se sugiere sustituirlo.
     4. Las **facturas de servicio de Fedefarma** (`NO_REQUIERE_CONCILIACION`, migración 48) cuentan en la fila
        FEDERACIÓ del Excel (DECISIÓN DE PIO, 2026-12-13). La web solo lee ese estado.
-    5. **Préstamos de Alliance** (CREDIT ALLIANCE, «RS Pago préstamos»; PIO 4.120,25 € y RITA 4.476,19 € al mes,
-       hasta enero de 2029): fuera de esta regla.
+    5. **Préstamos de Alliance** (CREDIT ALLIANCE, «RS Pago préstamos»; al mes, el importe que carga el banco y entre
+       paréntesis el del Excel: PIO 4.120,24 € (Excel 4.120,25) y RITA 4.476,18 € (Excel 4.476,19), el de RITA desde
+       diciembre de 2025; hasta enero de 2029; DECISIÓN DE PIO, 2026-12-19): fuera de esta regla.
   - **La media no se define en la BD ni en el diseño (H7B-D4 corregida):** es la regla del motor de la web
     (`server/cashflow/cashflow.ts`, otro repositorio; la web es la autoridad): por cuenta + concepto, misma posición
     de decena (1–10, 11–20, 21–fin) de los **últimos 12 meses reales** (DECISIÓN DE PIO, 2026-11-25); RS Modelo, el
@@ -1705,7 +1714,9 @@ entran en `SUITE_HISTORICA` en el commit del 38-B, no en el de su «D».
       - Si no lo cumple, la web lo rechaza con un mensaje claro y no lo envía.
       - Si lo rechaza la base de datos, se muestra el mismo mensaje.
     - Orden de despliegue: 51 → H7-LAB-1c subido → 54 (ver «migración 54» en «Extractores locales», tras la migración 53). Antes de aplicar la 54,
-      ninguna de las dos tablas puede tener un CIF fuera del formato, porque entonces la 54 falla entera.
+      ninguna de las dos tablas puede tener un CIF fuera del formato, porque entonces la 54 falla entera. La 54 se
+      aplicó el 2026-12-19 con las dos tablas vacías: desde entonces la base de datos rechaza lo que no cumple el
+      CHECK.
   - **40-D (2026-11-26):** `desplegar_40` `APLICADA` una sola vez (7/7 precondiciones, 5/5 postcondiciones); **no se
     vuelve a ejecutar**: con la 40 aplicada su precondición 1 falla cerrado. Se informa a la web del nombre del rol
     `cf_cashflow_web`, sin credenciales (`docs/web/ESQUEMA_CASHFLOW.md`).
