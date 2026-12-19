@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-19 (migración 54 APLICADA en producción, 54-D; préstamos de Alliance con el importe del banco;
+Actualizado: 2026-12-19 (banco F1 en sombra, `src/banco` 1.0.0: reglas del extracto de PIO, lista cerrada de
+conceptos y emparejamiento; decisiones de Pio); 2026-12-19 (migración 54 APLICADA en producción, 54-D; préstamos de Alliance con el importe del banco;
 contra producción solo scripts commiteados y revisados, decisión de Pio); 2026-12-18 (migración 54 PREPARADA SIN
 DESPLEGAR: CIF normalizado al grabar y CHECK de las tablas de la web; decisión de Pio); 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
 (migración 53 PREPARADA SIN DESPLEGAR: `proveedor_cif` de las 95 facturas de PIO anteriores a la 42; decisión de Pio
@@ -1531,6 +1532,36 @@ antes con la imitación del `postgres` de Supabase.
 - **Cuando haya banco, manda el banco.** La conciliación bancaria y la Norma 43 siguen `NO IMPLEMENTADAS`; cuando
   existan, su estado prevalece sobre la marca manual, que se conserva como histórico. `PAGADO_BANCO` queda reservado,
   sin esquema (D6).
+- **Banco F1 en sombra (DECISIONES DE PIO, 2026-12-19; plan en
+  `C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`, §5; código en `src/banco`,
+  `f1.py` 1.0.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**: el registro de
+  movimientos y el informe van fuera del repo; el paso a la base (F2) será la migración 55, con su ventana.
+  - Solo el extracto de PIO: en la carpeta del banco, exactamente un `.xls` con PIO en el nombre, el de RITA (no se
+    abre) y ningún otro fichero. Manda la cuenta de la cabecera (0048); columnas en castellano o en catalán; fechas
+    descendentes y saldo encadenado. Nunca se lee la columna «Más datos» / «Més dades».
+  - Extracto cada decena (F1-1). Cada extracto nuevo se une al registro solo si el tramo solapado coincide
+    movimiento a movimiento y por orden y el saldo encadena en la costura; sin solape, solape distinto o más de un
+    encaje: no se une (fallo cerrado). El mismo fichero que la vez anterior: `SIN_CAMBIOS`.
+  - **Lista cerrada de conceptos (F1-6, corregida por Pio):** solo conceptos de empresa, en
+    `src/banco/conceptos.py`. «ALLIANCE HEALTHC.» y «ALLIANCE HEALTHAC» son Alliance; HEFAME aparece como
+    «HDAD.FMCTCA.MEDIT», «HDAD.FARM…» o «HDD…»; INCOFAR VALLES es otro proveedor de mercancía (fila 86 del cashflow),
+    nunca Alliance; ALLIANZ es un seguro. El resto de movimientos solo se guarda con su clase (traspaso, nómina,
+    Bizum, transferencia u otro) y una huella, sin texto.
+  - **Cada factura se paga desde la cuenta de la farmacia a la que va dirigida (Pio, 2026-12-19).** Excepciones
+    conocidas: Cofares 1.176,31 € (15/06) y las dos luces de Fenie (284,06 € el 14/09 y 204,57 € el 19/10), de RITA
+    pagadas desde PIO: `POR_CUENTA_DE_RITA`, no se casan. El préstamo de Alliance (4.120,24 €) tampoco.
+  - **Emparejamiento:** mismo proveedor (CIF del maestro de emisores), importe exacto, fecha de operación (F1-2) a
+    ±3 días (F1-3); primero uno a uno y después un cargo = suma de vencimientos del mismo proveedor y la misma fecha.
+    Más de una solución: `AMBIGUO`, sin elegir. Un vencimiento sin cargo pasa a `VENCIDO_SIN_CARGO` tras 5 días
+    laborables (F1-5). Pagos por transferencia (una farmacia a la que se paga así y algún otro esporádico al año):
+    si un movimiento sin proveedor tiene el importe exacto, `REVISAR_TRANSFERENCIA`, para revisar y no como error.
+  - **Informe** `banco_AAAA-MM-DD.md` (+ `.json`) con primera línea «BANCO OK» o «ATENCIÓN: …» y el saldo real del
+    último movimiento. ATENCIÓN por fallo del extracto o de la unión, ambiguos, vencidos sin cargo, extracto de más
+    de 12 días y cargos sin vencimiento desde el 02/12 de proveedores con vencimientos en la base. Los anteriores
+    (diferencias de Alliance del 01/06 al 01/12 y facturas anteriores al corte) van en lista aparte, sin ATENCIÓN
+    (F1-7); los proveedores sin vencimientos en la base (laboratorios, hasta la 52), agregados y sin ATENCIÓN.
+  - Hoy los vencimientos llegan en un JSON. Su lectura READ_ONLY de la base y la tarea de las 07:00 (la crea Pio),
+    con una conexión propia de solo lectura cifrada con DPAPI (F1-4), van en commits aparte.
 - **Farmacia (D1).** La misma fuente que facturas: `cf_configuracion.farmacias_habilitadas` (hoy solo PIO), en los
   triggers y en la RLS. No usa la excepción por módulo de Trabajadores. La marca es de la farmacia de su factura.
 - **Vencimiento por `(factura_id, vencimiento_orden)`, sin claves externas (D7).** El trigger copia fecha e importe

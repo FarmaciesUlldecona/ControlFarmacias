@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
+Actualizado: 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
+conexión a la base); 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
 con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
 `OK_SALVO_FLAGS`); 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
@@ -622,6 +623,23 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **DECISIÓN DE PIO (2026-12-19):** los traspasos PIO↔RITA no se analizan más; el extracto de RITA queda solo como
   dato. Solo se marca como traspaso el de 3.480,02 € del 05/03; los dos posibles (2.000 € el 05/10 y 3.100 € el
   22-23/06) no se marcan.
+
+### Plan de la 52 y del banco F1; banco F1 en sombra (2026-12-19)
+
+- **Plan aprobado por Pio** (`C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`,
+  §5): la 52 con una RPC nueva que construye la factura desde la lectura guardada, estado nuevo
+  `PENDIENTE_REGLA_CONCILIACION` (fuera de la noche), todas las facturas confirmadas (también abonos y vencimientos
+  pasados, con el origen de cada vencimiento); la primera tanda la decide Pio con la medición M0 (propuesta de
+  Dermofarm); antes del código, pregunta a la web. **Se empieza por F1** (F1-8).
+- **F1 en sombra, `src/banco` 1.0.0** (reglas en REGLAS_CRITICAS, «Banco F1 en sombra»): extracto, registro local,
+  lista cerrada, emparejamiento e informe, con 35 tests sobre extractos ficticios en castellano y en catalán. Sin
+  conexión a la base: los vencimientos llegan en un JSON.
+- **Prueba local con el extracto real de PIO** (2.100 movimientos, 30/12/2025 a 18/12/2026) y los vencimientos de
+  Alliance y Cofares de la lectura READ_ONLY del 2026-12-11: `BANCO OK`; 88 de 93 vencimientos `PAGADO_BANCO`
+  (fecha del banco a 0-3 días), 5 `PENDIENTE` (vencen del 11 al 14/12), 0 ambiguos; saldo real 14.259,66 € a
+  18/12. Una segunda ejecución con el mismo fichero da `SIN_CAMBIOS`.
+- **Siguiente:** lectura READ_ONLY de los vencimientos de PIO (script commiteado, probado en PG17) y conexión de
+  solo lectura con DPAPI para la tarea de las 07:00, que crea Pio.
 
 ### Migración 54 aplicada: CIF normalizado al grabar (2026-12-18 y 2026-12-19)
 
