@@ -638,8 +638,17 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   Alliance y Cofares de la lectura READ_ONLY del 2026-12-11: `BANCO OK`; 88 de 93 vencimientos `PAGADO_BANCO`
   (fecha del banco a 0-3 días), 5 `PENDIENTE` (vencen del 11 al 14/12), 0 ambiguos; saldo real 14.259,66 € a
   18/12. Una segunda ejecución con el mismo fichero da `SIN_CAMBIOS`.
-- **Siguiente:** lectura READ_ONLY de los vencimientos de PIO (script commiteado, probado en PG17) y conexión de
-  solo lectura con DPAPI para la tarea de las 07:00, que crea Pio.
+- **F1 1.1.0 (segundo commit, orden de Pio del 2026-12-19):**
+  - registro e informe solo fuera de cualquier repositorio git (`SALIDA_DENTRO_DEL_REPOSITORIO`, código 2);
+  - lectura READ_ONLY de los vencimientos de PIO con `cf_lectura` (`src/banco/vencimientos_bd.py`, `f1 --base`),
+    ensayada en PostgreSQL 17 con el rol de la 29: solo PIO también por la RLS, transacción de solo lectura, el rol
+    no puede escribir (42501) y con otro rol falla cerrada;
+  - los vencimientos de un cargo con varias sumas posibles quedan `AMBIGUO`;
+  - conexión cifrada con DPAPI: `pruebas/banco/crear_conexion_banco.ps1` (la lanza Pio con la contraseña de siempre
+    de `cf_lectura`) y `ejecutar_banco_f1.ps1` para la tarea de las 07:00.
+  - Tests: 66 en `tests/banco` y 4 en `test_integracion_pg17_banco.py`.
+- **Pendiente de Pio:** crear el fichero cifrado con `crear_conexion_banco.ps1` (tras el push) y la tarea de las
+  07:00 con `ejecutar_banco_f1.ps1`; la primera ejecución real con `--base` dirá cuántos vencimientos de PIO lee.
 
 ### Migración 54 aplicada: CIF normalizado al grabar (2026-12-18 y 2026-12-19)
 

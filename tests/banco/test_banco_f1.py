@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -192,6 +193,8 @@ def test_suma_con_dos_soluciones_es_ambigua():
     reg = registro([(dia(0), "OTRO", "-1"), (dia(10), "COFARES CATALUNA", "-150"), (dia(30), "OTRO", "-1")])
     r = emparejar(reg, [v("a", COF, 10, "100"), v("b", COF, 10, "50"), v("c", COF, 10, "50"), v("d", COF, 10, "100")])
     assert r["movimientos"][1]["estado"] == "AMBIGUO"
+    # Los vencimientos de todas sus soluciones quedan AMBIGUO (ninguno es candidato uno a uno del cargo).
+    assert {j: e["estado"] for j, e in r["vencimientos"].items()} == dict.fromkeys("abcd", "AMBIGUO")
 
 
 def test_suma_que_usa_un_candidato_de_otro_cargo_es_ambigua():
@@ -278,3 +281,63 @@ def test_f1_vencimientos_de_otra_farmacia_fallan(tmp_path):
     p.write_text(json.dumps({"farmacia": "RITA", "vencimientos": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="VENCIMIENTOS_NO_SON_DE_PIO"):
         f1.cargar_vencimientos(p)
+
+
+# --- salida fuera de cualquier repositorio (Pio 19/12) y vencimientos de la base ---------------------------------
+
+@pytest.mark.parametrize("que", ["registro", "salida"])
+def test_f1_salida_dentro_del_repositorio_falla_antes_de_leer(tmp_path, monkeypatch, que):
+    movs = [(dia(0), "OTRO", "-1"), (dia(8), "OTRO", "-1")]
+    banco, venc, leidos = _preparar(tmp_path, monkeypatch, movs, [])
+    dentro = f1.ROOT / "tmp_no_debe_existir_banco"
+    reg = dentro / "r.json" if que == "registro" else tmp_path / "r.json"
+    sal = dentro if que == "salida" else tmp_path / "inf"
+    with pytest.raises(f1.SalidaEnRepositorio, match="SALIDA_DENTRO_DEL_REPOSITORIO"):
+        f1.ejecutar(banco, venc, reg, sal, dia(9))
+    assert leidos == [] and not dentro.exists() and not (tmp_path / "inf").exists()
+    assert f1.main(["f1", str(banco), str(venc), str(reg), str(sal), dia(9).isoformat()]) == 2
+    assert leidos == [] and not dentro.exists()
+
+
+def test_f1_salida_dentro_de_otro_repositorio_y_relativa(tmp_path, monkeypatch):
+    otro = tmp_path / "otro_repo"
+    (otro / ".git").mkdir(parents=True)
+    with pytest.raises(f1.SalidaEnRepositorio):
+        f1.fuera_de_repositorio(otro / "a" / "b" / "informes")
+    with pytest.raises(f1.SalidaEnRepositorio):
+        f1.fuera_de_repositorio(otro)
+    monkeypatch.chdir(f1.ROOT)
+    with pytest.raises(f1.SalidaEnRepositorio):
+        f1.fuera_de_repositorio(Path("informes_banco"))
+    with pytest.raises(f1.SalidaEnRepositorio):
+        f1.fuera_de_repositorio(f1.ROOT / ".." / f1.ROOT.name / "x")
+    assert f1.fuera_de_repositorio(tmp_path / "fuera") == (tmp_path / "fuera").resolve()
+
+
+def _base(vencs, **resumen):
+    return lambda: (vencs, {"origen": "BASE", "rol": "cf_lectura", "leidos": len(vencs), "vencimientos": len(vencs),
+                            "incompletos": 0, "sin_cif": 0, **resumen})
+
+
+def test_f1_con_vencimientos_de_la_base(tmp_path, monkeypatch):
+    movs = [(dia(0), "OTRO", "-1"), (dia(5), "ALLIANCE HEALTHC.", "-100"), (dia(8), "OTRO", "-1")]
+    banco, _, _ = _preparar(tmp_path, monkeypatch, movs, [])
+    res = f1.ejecutar(banco, "--base", tmp_path / "r.json", tmp_path / "inf", dia(9),
+                      leer_base=_base([v("x", ALLI, 4, "100")]))
+    assert res["primera_linea"] == "BANCO OK" and res["lectura_vencimientos"]["origen"] == "BASE"
+    assert res["vencimientos"][0]["estado"] == "PAGADO_BANCO"
+    res2 = f1.ejecutar(banco, "--base", tmp_path / "r.json", tmp_path / "inf", dia(9),
+                       leer_base=_base([v("x", ALLI, 4, "100")], incompletos=2))
+    assert res2["causas"] == ["VENCIMIENTOS_INCOMPLETOS:2"]
+
+
+def test_f1_lectura_de_la_base_fallida_es_atencion_sin_casar(tmp_path, monkeypatch):
+    from src.banco.vencimientos_bd import LecturaError
+    movs = [(dia(0), "OTRO", "-1"), (dia(5), "ALLIANCE HEALTHC.", "-100"), (dia(8), "OTRO", "-1")]
+    banco, _, _ = _preparar(tmp_path, monkeypatch, movs, [])
+
+    def falla():
+        raise LecturaError("CONEXION_NO_CONFIGURADA")
+    res = f1.ejecutar(banco, "--base", tmp_path / "r.json", tmp_path / "inf", dia(9), leer_base=falla)
+    assert res["primera_linea"] == "ATENCIÓN: VENCIMIENTOS_BASE:CONEXION_NO_CONFIGURADA"
+    assert "vencimientos" not in res and res["saldo_real"]["fecha"] == dia(8).isoformat()

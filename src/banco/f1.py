@@ -1,14 +1,18 @@
 """Banco F1 en sombra: extracto de PIO -> registro local -> emparejamiento -> informe (plan del 2026-12-19).
 
 No escribe en Supabase ni en Farmatic. No lee el fichero de RITA (solo comprueba que no se confunde con el de PIO).
-Escribe fuera del repo: el registro de movimientos y ``banco_AAAA-MM-DD.md`` / ``.json`` en la carpeta de salida. La
-primera linea del informe es «BANCO OK» o «ATENCIÓN: <causas>». Sin datos personales: fechas, importes, clases,
+Escribe el registro de movimientos y ``banco_AAAA-MM-DD.md`` / ``.json`` en la carpeta de salida, siempre fuera de
+cualquier repositorio git (son datos bancarios; Pio 2026-12-19): si una de las dos rutas cae dentro de este repositorio
+o de otro (una carpeta con ``.git`` en ella o en un ascendiente), ``SALIDA_DENTRO_DEL_REPOSITORIO`` antes de leer
+nada y sin escribir nada, tambien al llamar a ``ejecutar()`` como funcion. La primera linea del informe es «BANCO OK» o «ATENCIÓN: <causas>». Sin datos personales: fechas, importes, clases,
 conceptos de empresa de la lista cerrada y numeros de factura.
 
-Los vencimientos de PIO llegan en un JSON (``{"farmacia": "PIO", "vencimientos": [{"id", "factura",
-"proveedor_cif", "fecha", "importe"}]}``); su lectura READ_ONLY de la base va en un commit aparte.
+Los vencimientos de PIO salen de la base en solo lectura con ``--base`` (``src.banco.vencimientos_bd``, rol
+cf_lectura, conexion DPAPI de ``ejecutar_banco_f1.ps1``) o de un JSON (``{"farmacia": "PIO", "vencimientos": [{"id",
+"factura", "proveedor_cif", "fecha", "importe"}]}``) para ensayos.
 
-Uso: python -m src.banco.f1 <carpeta_banco> <vencimientos.json> <registro.json> <carpeta_salida> [AAAA-MM-DD]
+Uso: python -m src.banco.f1 <carpeta_banco> <vencimientos.json | --base> <registro.json> <carpeta_salida> [AAAA-MM-DD]
+Codigos: 0 BANCO OK; 1 ATENCIÓN; 2 uso incorrecto o salida dentro de un repositorio (sin informe).
 """
 from __future__ import annotations
 
@@ -21,16 +25,34 @@ from decimal import Decimal
 from pathlib import Path
 
 from src.banco import registro as R
+from src.banco import vencimientos_bd
 from src.banco.conceptos import CIF_DE_CLASE
 from src.banco.emparejamiento import Vencimiento, emparejar
 from src.banco.extracto import leer_xls
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+ROOT = Path(__file__).resolve().parents[2]
+BASE = "--base"
 DIAS_EXTRACTO_ANTIGUO = 12  # extracto cada decena (F1-1)
 # F1-7: los cargos de proveedor sin vencimiento hasta el 01/12 (diferencias de Alliance del 01/06 al 01/12 y cargos
 # de facturas anteriores al corte del 2026-04-01) van en lista aparte, sin ATENCIÓN.
 DESDE_ATENCION_SIN_VENCIMIENTO = date(2026, 12, 2)
 CLASE_DE_CIF = {cif: c for c, cif in CIF_DE_CLASE.items()}
+
+
+class SalidaEnRepositorio(ValueError):
+    pass
+
+
+def fuera_de_repositorio(ruta: Path) -> Path:
+    """La ruta resuelta (enlaces y uniones incluidos) si no cae en este repositorio ni en ningun otro; si no, falla."""
+    destino = Path(ruta).resolve()
+    if destino == ROOT or ROOT in destino.parents:
+        raise SalidaEnRepositorio("SALIDA_DENTRO_DEL_REPOSITORIO")
+    for carpeta in (destino, *destino.parents):
+        if (carpeta / ".git").exists():
+            raise SalidaEnRepositorio("SALIDA_DENTRO_DEL_REPOSITORIO")
+    return destino
 
 
 def elegir_fichero_pio(carpeta: Path) -> tuple[Path | None, str | None]:
@@ -57,7 +79,10 @@ def cargar_vencimientos(ruta: Path) -> list[Vencimiento]:
     return out
 
 
-def ejecutar(carpeta_banco: Path, ruta_venc: Path, ruta_registro: Path, salida: Path, hoy: date) -> dict:
+def ejecutar(carpeta_banco: Path, ruta_venc: Path | str, ruta_registro: Path, salida: Path, hoy: date,
+             leer_base=vencimientos_bd.desde_entorno) -> dict:
+    """``ruta_venc``: un JSON de vencimientos o ``--base`` (lectura READ_ONLY con cf_lectura por ``leer_base``)."""
+    ruta_registro, salida = fuera_de_repositorio(ruta_registro), fuera_de_repositorio(salida)
     causas: list[str] = []
     res: dict = {"version": VERSION, "fecha": hoy.isoformat()}
     registrados = R.cargar(ruta_registro)
@@ -96,7 +121,18 @@ def ejecutar(carpeta_banco: Path, ruta_venc: Path, ruta_registro: Path, salida: 
     if dias > DIAS_EXTRACTO_ANTIGUO:
         causas.append(f"EXTRACTO_ANTIGUO:{dias}_DIAS")
 
-    vencs = cargar_vencimientos(ruta_venc)
+    if str(ruta_venc) == BASE:
+        try:
+            vencs, res["lectura_vencimientos"] = leer_base()
+        except vencimientos_bd.LecturaError as exc:
+            causas.append(f"VENCIMIENTOS_BASE:{str(exc).split(':')[0]}")
+            res["lectura_vencimientos"] = {"origen": "BASE", "estado": "ERROR", "error": str(exc)}
+            return _escribir(salida, hoy, res, causas)
+        if res["lectura_vencimientos"]["incompletos"]:
+            causas.append(f"VENCIMIENTOS_INCOMPLETOS:{res['lectura_vencimientos']['incompletos']}")
+    else:
+        vencs = cargar_vencimientos(Path(ruta_venc))
+        res["lectura_vencimientos"] = {"origen": "JSON", "vencimientos": len(vencs)}
     if not vencs:
         causas.append("SIN_VENCIMIENTOS")
     emp = emparejar(registrados, vencs)
@@ -164,12 +200,15 @@ def _escribir(salida: Path, hoy: date, res: dict, causas: list[str]) -> dict:
     v = res.get("vencimientos", [])
     md = [res["primera_linea"], "", f"Banco F1 en sombra {VERSION}, PIO, {hoy.isoformat()}. No escribe en la base.", "",
           f"- Extracto: {res['extracto'].get('estado')} {res['extracto'].get('anadidos', '')}".rstrip()]
+    if "lectura_vencimientos" in res:
+        md.append(f"- Vencimientos: {res['lectura_vencimientos']}")
     if "saldo_real" in res:
         md += [f"- **Saldo real:** {res['saldo_real']['saldo']} € a {res['saldo_real']['fecha']} "
                f"(registro {res['cobertura'][0]} a {res['cobertura'][1]}; "
                f"{res['dias_desde_ultimo_movimiento']} días desde el último movimiento)",
                f"- Vencimientos por estado: {res.get('vencimientos_por_estado', {})}", ""]
-        cols = ["factura", "proveedor", "fecha", "importe", "estado"]
+    if "vencimientos_por_estado" in res:
+        cols =["factura", "proveedor", "fecha", "importe", "estado"]
         for titulo, estados in (("Ambiguos", {"AMBIGUO"}), ("Vencidos sin cargo", {"VENCIDO_SIN_CARGO"}),
                                 ("Para revisar: posible pago por transferencia", {"REVISAR_TRANSFERENCIA"})):
             md += [f"## {titulo}", ""] + _tabla([x for x in v if x["estado"] in estados], cols)
@@ -194,7 +233,12 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     hoy = date.fromisoformat(argv[5]) if len(argv) == 6 else date.today()
-    res = ejecutar(Path(argv[1]), Path(argv[2]), Path(argv[3]), Path(argv[4]), hoy)
+    venc = argv[2] if argv[2] == BASE else Path(argv[2])
+    try:
+        res = ejecutar(Path(argv[1]), venc, Path(argv[3]), Path(argv[4]), hoy)
+    except SalidaEnRepositorio as exc:
+        print(str(exc))
+        return 2
     print(res["primera_linea"])
     return 0 if not res["causas"] else 1
 

@@ -7,7 +7,8 @@
   el vencimiento un solo cargo posible); se repite mientras se casen parejas nuevas.
 - Paso 2, por suma: un cargo = suma de dos o mas vencimientos del mismo proveedor con la misma fecha de vencimiento
   (Cofares carga dos facturas a fin de mes). Solo si hay una unica solucion.
-- Mas de una solucion: AMBIGUO, sin elegir. Nunca se casa por importe aproximado.
+- Mas de una solucion: AMBIGUO, sin elegir, el cargo y todos los vencimientos libres que aparecen en alguna de sus
+  soluciones (o en su grupo, si pasa de MAX_GRUPO_SUMA). Nunca se casa por importe aproximado.
 - Prestamo de Alliance y pagos por cuenta de RITA: no se casan con vencimientos de PIO.
 - Vencimiento sin cargo: PENDIENTE hasta 5 dias laborables (F1-5) despues de su fecha; despues, VENCIDO_SIN_CARGO,
   salvo que un movimiento sin proveedor (transferencia u otro) tenga el importe exacto a +-3 dias: entonces
@@ -91,6 +92,7 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
     # Paso 2: cargos sin pareja = suma de vencimientos libres del mismo proveedor y la misma fecha de vencimiento.
     ambiguos_m: set[int] = set()
     soluciones: dict[int, list[tuple[str, ...]]] = {}
+    en_sumas: dict[int, set[str]] = {}  # vencimientos de cualquier solucion (o grupo demasiado grande) de cada cargo
     for i in cif_mov:
         if i in casado_m:
             continue
@@ -105,11 +107,13 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
                 continue
             if len(grupo) > MAX_GRUPO_SUMA:
                 ambiguos_m.add(i)
+                en_sumas.setdefault(i, set()).update(v.id for v in grupo)
                 continue
             for n in range(2, len(grupo) + 1):
                 for sub in itertools.combinations(grupo, n):
                     if -sum(v.importe for v in sub) == importe[i]:
                         sols.append(tuple(v.id for v in sub))
+                        en_sumas.setdefault(i, set()).update(v.id for v in sub)
         if len(sols) == 1:
             soluciones[i] = sols
         elif len(sols) > 1:
@@ -135,7 +139,7 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
     for i in cif_mov:
         if i not in casado_m and len({j for j in cand_m[i] if j not in casado_v}) > 1:
             ambiguos_m.add(i)
-    ambiguos_v = {j for i in ambiguos_m for j in cand_m.get(i, set()) if j not in casado_v}
+    ambiguos_v = {j for i in ambiguos_m for j in cand_m.get(i, set()) | en_sumas.get(i, set()) if j not in casado_v}
     ambiguos_v |= {j for j in vpos if j not in casado_v and len({k for k in cand_v[j] if k not in casado_m}) > 1}
 
     sin_proveedor = [i for i, m in enumerate(movimientos)
