@@ -7,7 +7,9 @@
     "CONCILIADA": 3,
     "REVISION_CONCILIACION": 1,
     "NO_REQUIERE_CONCILIACION": 1,
-    "NO_APLICA": 1
+    "PENDIENTE_REGLA_CONCILIACION": 0,
+    "NO_APLICA": 1,
+    "SIN_REGLA": 0
   },
   "facturas": [
     {

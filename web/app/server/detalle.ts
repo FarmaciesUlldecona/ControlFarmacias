@@ -34,6 +34,8 @@ const ESTADO_CONCILIACION: Record<string, Etiqueta> = {
   REVISION_CONCILIACION: { texto: 'Revisión conciliación', color: 'naranja' },
   // M48-WEB: facturas de servicio (migración 48): gris neutro.
   NO_REQUIERE_CONCILIACION: { texto: 'No requiere conciliación', color: 'gris' },
+  // H7-LAB-2: laboratorios sin regla de conciliación todavía (migración 52): gris neutro, fuera de los pendientes.
+  PENDIENTE_REGLA_CONCILIACION: { texto: 'Sin regla de conciliación', color: 'gris' },
 };
 const ESTADO_REVISION: Record<string, Etiqueta> = {
   NO_REQUERIDA: { texto: 'No requerida', color: 'gris' },

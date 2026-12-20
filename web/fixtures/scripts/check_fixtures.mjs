@@ -46,6 +46,8 @@ import { F10_INTERHOGAR, F11_COFARES_EXCEPCION, H7_REAL13, generarH7Real13 } fro
 import { EXCEPCIONES_PRESENTACION, MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, excepcionPresentacion } from '../../app/server/contrato.ts';
 import { CITA_SIN_PREVISION, CONCEPTOS_SIN_PREVISION, resolverSinPrevision } from '../../app/server/cashflow/cashflow.ts';
 import { noRequiereConciliacion } from '../../app/server/contrato.ts';
+import { fueraDeConciliacion, sinReglaConciliacion } from '../../app/server/contrato.ts';
+import { F12_SIN_REGLA, H7_LAB2, generarH7Lab2 } from './gen_fixtures.mjs';
 import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
 import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
 import {
@@ -2216,6 +2218,34 @@ comprobar('H7-LAB-1b: CIF normalizado (chat de facturas, 17/12): el vencimiento 
     && c?.fuente === 'VENCIMIENTOS' && c.importe === -5000 && (c.vencimientos?.incluidos ?? []).some((v) => v.vencimiento_id === esa.vencimiento_id)
     && !r.fuera.venc_sin_fila.some((v) => v.vencimiento_id === esa.vencimiento_id);
   return si(ok, JSON.stringify({ c: c && [c.fuente, c.importe, c.comparada], sinFila: r.fuera.venc_sin_fila.map((v) => v.proveedor_cif) }));
+});
+
+// H7-LAB-2: PENDIENTE_REGLA_CONCILIACION («Sin regla de conciliación», gris). Variante dto/h7_lab2.json (juego base + F12).
+const H7L2 = JSON.parse(readFileSync(join(DTO, 'h7_lab2.json'), 'utf8'));
+comprobar('H7-LAB-2: variante dto/h7_lab2.json al día (juego base + F12; el juego base no la tiene y sus recuentos SIN_REGLA son 0)', () =>
+  si(isDeepStrictEqual(H7L2, generarH7Lab2()) && !facturas.facturas.some((f) => f.factura_id === F12_SIN_REGLA)
+    && H7L2.facturas.facturas.length === facturas.facturas.length + 1 && H7L2.vencimientos.vencimientos.length === vencimientos.vencimientos.length + 1
+    && inicio.conciliacion.SIN_REGLA === 0 && conciliacionBandeja.resumen.SIN_REGLA === 0,
+  'desactualizada (npm run fixtures:gen)'));
+comprobar('H7-LAB-2: F12 «Sin regla de conciliación» (gris) fuera de la bandeja, de los pendientes, de «Necesita tu atención» y del denominador de las coberturas; visible en Facturas, detalle y Vencimientos', () => {
+  const id = F12_SIN_REGLA;
+  const f = H7L2.facturas.facturas.find((x) => x.factura_id === id);
+  const v = H7L2.vencimientos.vencimientos.filter((x) => x.factura_id === id);
+  const ok = f?.estado_conciliacion_cf === 'PENDIENTE_REGLA_CONCILIACION' && f.requiere_conciliacion_albaranes === true
+    && sinReglaConciliacion(f) && !noRequiereConciliacion(f) && fueraDeConciliacion(f)
+    && isDeepStrictEqual(etiquetaConciliacion('PENDIENTE_REGLA_CONCILIACION'), { texto: 'Sin regla de conciliación', color: 'gris' })
+    && OPCIONES_CONCILIACION.includes('PENDIENTE_REGLA_CONCILIACION')
+    && !H7L2.conciliacion.facturas.some((x) => x.factura_id === id)
+    && !H7L2.inicio.atencion.grupos.some((g) => g.casos.some((c) => c.factura_id === id))
+    && H7L2.inicio.conciliacion.SIN_REGLA === 1 && H7L2.conciliacion.resumen.SIN_REGLA === 1
+    && H7L2.inicio.conciliacion.NO_APLICA === inicio.conciliacion.NO_APLICA
+    && H7L2.inicio.conciliacion.PENDIENTE_CONCILIAR === inicio.conciliacion.PENDIENTE_CONCILIAR
+    && H7L2.inicio.cobertura.importe_facturado_conocido === inicio.cobertura.importe_facturado_conocido
+    && H7L2.inicio.cobertura.importe_conciliado_conocido === inicio.cobertura.importe_conciliado_conocido
+    && H7L2.inicio.cobertura.facturas_sin_conciliacion === inicio.cobertura.facturas_sin_conciliacion + 1
+    && H7L2.detalles[id].factura.estado_conciliacion_cf === 'PENDIENTE_REGLA_CONCILIACION'
+    && v.length === 1 && v[0].sentido === 'CARGO' && v[0].importe === H7_LAB2.importe;
+  return si(ok, JSON.stringify({ f: f && [f.estado_conciliacion_cf, f.requiere_conciliacion_albaranes], ini: H7L2.inicio.conciliacion, cob: H7L2.inicio.cobertura }));
 });
 
 // --- Informe ----------------------------------------------------------------------

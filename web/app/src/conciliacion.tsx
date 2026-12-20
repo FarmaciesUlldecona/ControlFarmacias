@@ -7,7 +7,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { AlbaranSinFactura, Alerta, Color, ConciliacionBandejaDTO, FacturaBandeja, Importe, OpcionFiltroProveedor, SinFactura, TipoAbonoEnBloque } from '../server/contrato.ts';
 import {
   MARCAS_ALBARANES, OPCIONES_MARCA_ALBARANES, bandejaAlbaranes, cabeceraAlbaranes, coberturaProveedores, cumpleFiltrosDoble,
-  enlaceVencimiento, facturasRevisarNoche, marcaAlbaranes, marcaBanco, notaSinConciliacion, notaBandejaNoRequiere, ENLACE_NO_REQUIERE_CONCILIACION, resumenDoble, type FiltrosDoble, type TramoResumen,
+  enlaceVencimiento, facturasRevisarNoche, marcaAlbaranes, marcaBanco, notaSinConciliacion, notaBandejaNoRequiere, ENLACE_NO_REQUIERE_CONCILIACION,
+  notaBandejaSinRegla, ENLACE_SIN_REGLA_CONCILIACION, excluidasConciliacion, resumenDoble, type FiltrosDoble, type TramoResumen,
 } from '../server/conciliacion.ts';
 import { useApiRecargable } from './api.ts';
 import { Selector } from './facturas.tsx';
@@ -214,7 +215,7 @@ function CoberturaProveedores({ d }: { d: ConciliacionBandejaDTO }) {
   return (
     <section className="tarjeta bloque" aria-labelledby="t-cob-prov">
       <h2 id="t-cob-prov">Cobertura por proveedor</h2>
-      {(d.resumen.NO_APLICA ?? 0) > 0 && <p className="tenue cc-nota"><NotaSinConciliacion d={d} /></p>}
+      {excluidasConciliacion(d.resumen) > 0 && <p className="tenue cc-nota"><NotaSinConciliacion d={d} /></p>}
       <ul className="cc-cobertura">
         {filas.map((f) => f.tipo === 'LECTOR' ? (
           <li key={f.clave} className="cc-cob-fila" data-cobertura-proveedor={f.clave}>
@@ -249,6 +250,7 @@ function Bandeja({ d }: { d: ConciliacionBandejaDTO }) {
   const grupos = bandejaAlbaranes(d.facturas);
   const opcionDe = new Map(d.proveedores_filtro.map((o) => [o.clave, o]));
   const notaBandeja = notaBandejaNoRequiere(d.resumen.NO_APLICA ?? 0);
+  const notaSinRegla = notaBandejaSinRegla(d.resumen.SIN_REGLA ?? 0);
   return (
     <section className="tarjeta bloque" aria-labelledby="t-bandeja">
       <div className="bloque-cabecera">
@@ -256,6 +258,9 @@ function Bandeja({ d }: { d: ConciliacionBandejaDTO }) {
         <span className="tenue">Primero el dinero en riesgo: el vencimiento más próximo y, después, el importe</span>
         {notaBandeja !== null && (
           <Link to={ENLACE_NO_REQUIERE_CONCILIACION} className="insignia n insignia-mini" data-bandeja-no-requiere={d.resumen.NO_APLICA ?? 0}>{notaBandeja}</Link>
+        )}
+        {notaSinRegla !== null && (
+          <Link to={ENLACE_SIN_REGLA_CONCILIACION} className="insignia n insignia-mini" data-bandeja-sin-regla={d.resumen.SIN_REGLA ?? 0}>{notaSinRegla}</Link>
         )}
       </div>
       {grupos.length === 0 ? <p className="tenue vacio">Todas las facturas están conciliadas con sus albaranes.</p> : (
@@ -356,7 +361,8 @@ function Alertas({ d }: { d: ConciliacionBandejaDTO }) {
 
 /** M48-WEB: nota gris de las facturas que no requieren conciliación (fuera de bandeja, tramos y coberturas). */
 function NotaSinConciliacion({ d }: { d: ConciliacionBandejaDTO }) {
-  const n = d.resumen.NO_APLICA ?? 0;
+  // H7-LAB-2: también las que no tienen regla de conciliación.
+  const n = excluidasConciliacion(d.resumen);
   const t = notaSinConciliacion(n);
   return t === null ? null : <> <span className="insignia n insignia-mini" data-sin-conciliacion={n}>{t}</span></>;
 }

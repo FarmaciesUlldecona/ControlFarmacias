@@ -412,6 +412,47 @@ export function generarH7Real13() {
 }
 
 // ---------------------------------------------------------------------------
+// H7-LAB-2: variante aparte (dto/h7_lab2.json), sin tocar el juego base (sus recuentos no cambian). Todo ficticio.
+//  - F12 «LABORATORIO DEMO (FICTICIO)»: copia de F06 (sin conciliación) en PENDIENTE_REGLA_CONCILIACION (migración 52:
+//    laboratorio sin regla de conciliación todavía), requiere_conciliacion_albaranes = true, FACTURA (CARGO), 1.234,56 €;
+//    un vencimiento futuro (23/12/2026). Fuera de la bandeja, de los pendientes y del denominador de las coberturas;
+//    visible en Facturas, en su detalle y en Vencimientos.
+// ---------------------------------------------------------------------------
+export const F12_SIN_REGLA = 'f0000000-0000-4000-8000-000000000012';
+export const H7_LAB2 = { factura_id: F12_SIN_REGLA, numero_factura: 'LAB-26/0042', importe: 1234.56, fecha_factura: '2026-10-01',
+  proveedor: 'LABORATORIO DEMO (FICTICIO)', vencimiento_id: '90000000-0000-4000-8000-000000000017', fecha_vencimiento: '2026-12-23',
+  documento_id: D(18) };
+const FACTURA_H7_LAB2 = {
+  ...facturaDe.get('f0000000-0000-4000-8000-000000000006'), factura_id: F12_SIN_REGLA, documento_id: H7_LAB2.documento_id,
+  numero_factura: H7_LAB2.numero_factura, fecha_factura: H7_LAB2.fecha_factura,
+  archivo_nombre: `H7LAB2_${H7_LAB2.numero_factura.replace('/', '-')}.pdf`, archivo_ruta: `PIO/2026-10/H7LAB2_${H7_LAB2.numero_factura.replace('/', '-')}.pdf`,
+  proveedor_id: P(5), proveedor_codigo: 'LABDEMO', proveedor: H7_LAB2.proveedor, proveedor_literal: H7_LAB2.proveedor,
+  proveedor_cif: null, proveedor_nif_documental: null, id_proveedor_albaranes: null,
+  importe_total: H7_LAB2.importe, base_imponible_total: null, iva_total: null, recargo_equivalencia_total: null, cuadre_fiscal_correcto: null,
+  diferencia_cuadre: null, tipo_documento: 'FACTURA', tipo_documento_documental: 'FACTURA',
+  estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'PENDIENTE_REGLA_CONCILIACION', estado_revision: 'NO_REQUERIDA',
+  requiere_conciliacion_albaranes: true, conciliacion_id: null, factura_provenance: { ficticio: true, fuente: 'FIXTURE_H7_LAB2' },
+};
+const VENCIMIENTO_H7_LAB2 = {
+  vencimiento_id: H7_LAB2.vencimiento_id, factura_id: F12_SIN_REGLA, numero_factura: H7_LAB2.numero_factura, proveedor: H7_LAB2.proveedor,
+  orden: 1, fecha_vencimiento: H7_LAB2.fecha_vencimiento, importe: H7_LAB2.importe, literal: 'Vto: 23/12/2026  1.234,56',
+  importe_factura: H7_LAB2.importe, vencimientos_factura: 1, estado_normalizacion: 'NORMALIZADA',
+  estado_conciliacion_cf: 'PENDIENTE_REGLA_CONCILIACION', estado_revision: 'NO_REQUERIDA', tipo_documento: 'FACTURA',
+  tipo_documento_documental: 'FACTURA', proveedor_cif: null, proveedor_nif_documental: null, proveedor_literal: H7_LAB2.proveedor,
+};
+/** Variante H7-LAB-2: juego base + F12 (Inicio, Facturas, Conciliación, Vencimientos y su detalle). Solo para pruebas y e2e. */
+export function generarH7Lab2() {
+  const c = { ...comunes, facturas: [...comunes.facturas, filaFactura(FACTURA_H7_LAB2)], vencimientos: [...comunes.vencimientos, VENCIMIENTO_H7_LAB2] };
+  return {
+    inicio: construir.inicio(c, GENERADO_AT),
+    facturas: construir.facturas(c, GENERADO_AT),
+    conciliacion: construir.conciliacionBandeja(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(c, GENERADO_AT),
+    detalles: { [F12_SIN_REGLA]: construir.facturaDetalle(filasDetalle(FACTURA_H7_LAB2, [VENCIMIENTO_H7_LAB2]), GENERADO_AT) },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Casos H5: tipos de casado del detalle (todo ficticio; mismos importes que H3a, la conciliación no cambia)
 // ---------------------------------------------------------------------------
 
@@ -877,4 +918,7 @@ if (import.meta.main) {
   // H7-REAL-13: variante aparte (no cambia el juego base).
   writeFileSync(join(DTO, 'h7_real13.json'), JSON.stringify(generarH7Real13(), null, 2) + '\n', 'utf8');
   console.log('escrito dto/h7_real13.json');
+  // H7-LAB-2: variante aparte (no cambia el juego base).
+  writeFileSync(join(DTO, 'h7_lab2.json'), JSON.stringify(generarH7Lab2(), null, 2) + '\n', 'utf8');
+  console.log('escrito dto/h7_lab2.json');
 }

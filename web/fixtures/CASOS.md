@@ -825,3 +825,13 @@ Filas con la forma de la migración 40 (`cf_cashflow_conceptos`, `cf_cashflow_re
 | Ocurrencia anulada | Anulación de la del 31/03/2027 (nota «Marzo sin cuota: promoción del proveedor») | Sin cifra en 21–31/03/2027; «Anuladas: 31/03/2027 (…)» en la sección |
 | Apunte anulado | PIO «Suministros» 120 € el 15/02/2027, anulado con motivo «Duplicado del de Suministros» | No cuenta (la celda sigue con su media); no se lista; «1 apunte o recurrente anulado» |
 | Vencimiento mayor que el apunte y sugerencia de sustitución | No están en la semilla: el único vencimiento futuro con concepto (ALLIANCE 472,22 €, F02, 11–20/11/2026) sostiene los casos de H7 | Playwright crea un apunte ALLIANCE de 460 € el 15/11/2026: ganan los vencimientos (472,22) y sale «Sustituir apunte por factura AL-26-100577» (±5 %); Confirmar lo anula guardando el vencimiento. También en las pruebas unitarias |
+
+## H7-LAB-2: «Sin regla de conciliación» (PENDIENTE_REGLA_CONCILIACION, antes de la migración 52)
+
+Variante aparte `dto/h7_lab2.json` (juego base + F12); el juego base no cambia (solo aparecen los recuentos
+`PENDIENTE_REGLA_CONCILIACION` y `SIN_REGLA` a 0 en Inicio y en la bandeja).
+
+| Caso | Datos (todo ficticio) | Esperado |
+|---|---|---|
+| Laboratorio sin regla de conciliación | F12 `LAB-26/0042`, LABORATORIO DEMO (FICTICIO), sin CIF, FACTURA (CARGO), 1.234,56 €, `requiere_conciliacion_albaranes = true`; vencimiento V17 el 23/12/2026 | Insignia gris «Sin regla de conciliación» en Facturas y en el detalle; opción del filtro «Conciliación» en Facturas y en Vencimientos (la deja sola); fuera de las pestañas «Pendientes de conciliar», de la bandeja, de sus tramos, de la cobertura por proveedor, de «Necesita tu atención» y del denominador de las coberturas (las cifras de cobertura no cambian); recuento aparte `SIN_REGLA` (no suma a `NO_APLICA`); nota gris de la bandeja «1 factura sin regla de conciliación y no está en la bandeja» con enlace al filtro; «2 facturas sin conciliación, excluidas» (F09 + F12) |
+| Sin regla y además no requiere conciliación | `PENDIENTE_REGLA_CONCILIACION` con `requiere_conciliacion_albaranes = false` (solo en pruebas unitarias) | Manda la regla única de M48: cuenta como «no requiere», nunca dos veces |

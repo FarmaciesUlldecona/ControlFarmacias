@@ -7,7 +7,8 @@
  *
  * Solo sintaxis TypeScript borrable.
  */
-import { noRequiereConciliacion, type Color, type ConciliacionBandejaDTO, type EstadoBanco, type FacturaBandeja, type Importe, type RevisarNoche, type SinFactura } from './contrato.ts';
+// H7-LAB-2: fueraDeConciliacion = no requiere conciliación (M48) o sin regla de conciliación; misma exclusión.
+import { fueraDeConciliacion, type Color, type ConciliacionBandejaDTO, type EstadoBanco, type FacturaBandeja, type Importe, type RevisarNoche, type SinFactura } from './contrato.ts';
 import { DICCIONARIO_CASADO, claveCasado, coincideImporte, etiquetaConciliacion, etiquetaResultadoMotor } from './detalle.ts';
 
 // ---------------------------------------------------------------------------
@@ -50,7 +51,9 @@ export function marcaAlbaranes(fa: FacturaMarca): MarcaAlbaranes {
   else clave = 'OTRO';
   const base = MARCAS_ALBARANES[clave];
   const texto = clave === 'DIFERENCIA' && res === 'NO_EVALUABLE' ? etiquetaResultadoMotor(res).texto.toLowerCase()
-    : clave === 'OTRO' ? fa.estado_conciliacion_cf : base.texto;
+    // H7-LAB-2: un estado conocido fuera de la bandeja (p. ej. «Sin regla de conciliación») con su etiqueta; uno
+    // desconocido, con el literal (etiquetaConciliacion lo devuelve tal cual).
+    : clave === 'OTRO' ? etiquetaConciliacion(fa.estado_conciliacion_cf).texto : base.texto;
   return { clave, ...base, texto, diferencia_motor: res === 'NO_EVALUABLE' ? null : c?.diferencia ?? null };
 }
 
@@ -86,7 +89,7 @@ export function resumenDoble(fs: readonly FacturaBandeja[]): ResumenDoble {
   const t = (): TramoResumen => ({ facturas: 0, importe: null });
   const out: ResumenDoble = { verificado_doble: t(), solo_albaranes: t(), solo_banco: t(), ninguna: t(), sin_importe: 0 };
   for (const fa of fs) {
-    if (noRequiereConciliacion(fa)) continue; // M48-WEB (defensivo): el contrato ya no las manda a la bandeja.
+    if (fueraDeConciliacion(fa)) continue; // M48-WEB y H7-LAB-2 (defensivo): el contrato ya no las manda a la bandeja.
     if (fa.importe_total === null) { out.sin_importe += 1; continue; }
     const alb = marcaAlbaranes(fa).clave === 'CONCILIADA';
     const ban = fa.banco.estado === 'PAGADO_BANCO';
@@ -174,7 +177,7 @@ export interface GrupoBandeja { proveedor_grupo: string; facturas: number; impor
 
 /** Facturas no conciliadas, por proveedor → motivo, del dinero en mayor riesgo al menor. */
 export function bandejaAlbaranes(fs: readonly FacturaBandeja[]): GrupoBandeja[] {
-  const pend = fs.filter((fa) => fa.estado_conciliacion_cf !== 'CONCILIADA' && !noRequiereConciliacion(fa)).sort(compararRiesgo);
+  const pend = fs.filter((fa) => fa.estado_conciliacion_cf !== 'CONCILIADA' && !fueraDeConciliacion(fa)).sort(compararRiesgo);
   const grupos = new Map<string, GrupoBandeja>();
   for (const fa of pend) {
     const g = grupos.get(fa.proveedor_grupo) ?? { proveedor_grupo: fa.proveedor_grupo, facturas: 0, importe: null, sin_importe: 0, motivos: [] };
@@ -209,7 +212,7 @@ function cobertura(fs: readonly FacturaBandeja[]): Cobertura {
   let conciliado: number | null = null;
   let sin = 0;
   for (const fa of fs) {
-    if (noRequiereConciliacion(fa)) continue; // M48-WEB (defensivo): fuera del denominador.
+    if (fueraDeConciliacion(fa)) continue; // M48-WEB y H7-LAB-2 (defensivo): fuera del denominador.
     if (fa.importe_total === null) { sin += 1; continue; }
     facturado = r4((facturado ?? 0) + fa.importe_total);
     if (fa.estado_conciliacion_cf === 'CONCILIADA') conciliado = r4((conciliado ?? 0) + fa.importe_total);
@@ -220,7 +223,7 @@ function cobertura(fs: readonly FacturaBandeja[]): Cobertura {
 
 export interface CabeceraAlbaranes { cobertura: Cobertura; conciliadas: number; pendientes: number; en_revision: number }
 export function cabeceraAlbaranes(d: Pick<ConciliacionBandejaDTO, 'facturas'>): CabeceraAlbaranes {
-  const fs = d.facturas.filter((fa) => !noRequiereConciliacion(fa));
+  const fs = d.facturas.filter((fa) => !fueraDeConciliacion(fa));
   return {
     cobertura: cobertura(fs),
     conciliadas: fs.filter((x) => x.estado_conciliacion_cf === 'CONCILIADA').length,
@@ -255,7 +258,8 @@ const NOMBRE_SIN_IDENTIFICAR = 'Proveedor sin identificar';
  */
 export function coberturaProveedores(todas: readonly FacturaBandeja[], sf: SinFactura): FilaCobertura[] {
   // M48-WEB (defensivo): las que no requieren conciliación no forman fila ni cuentan en la cobertura por proveedor.
-  const fs = todas.filter((fa) => !noRequiereConciliacion(fa));
+  // H7-LAB-2: tampoco las que no tienen regla de conciliación.
+  const fs = todas.filter((fa) => !fueraDeConciliacion(fa));
   const comercialDeGrupo = new Map<string, string>();
   const etiquetaDeGrupo = new Map<string, string>();
   for (const fa of fs) {
@@ -325,6 +329,23 @@ export const ENLACE_NO_REQUIERE_CONCILIACION = '/facturas?estado=conc%3ANO_REQUI
 export function notaBandejaNoRequiere(n: number): string | null {
   if (n <= 0) return null;
   return n === 1 ? '1 factura no requiere conciliación y no está en la bandeja' : `${n} facturas no requieren conciliación y no están en la bandeja`;
+}
+
+/** H7-LAB-2: enlace de la cabecera de la bandeja al filtro de Facturas «Sin regla de conciliación». */
+export const ENLACE_SIN_REGLA_CONCILIACION = '/facturas?estado=conc%3APENDIENTE_REGLA_CONCILIACION';
+
+/**
+ * H7-LAB-2: nota gris en la cabecera de la bandeja: las N facturas sin regla de conciliación no están en ella.
+ * null si no hay ninguna.
+ */
+export function notaBandejaSinRegla(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? '1 factura sin regla de conciliación y no está en la bandeja' : `${n} facturas sin regla de conciliación y no están en la bandeja`;
+}
+
+/** H7-LAB-2: facturas fuera de la conciliación (no requieren + sin regla), para la nota «N facturas sin conciliación, excluidas». */
+export function excluidasConciliacion(r: Record<string, number>): number {
+  return (r.NO_APLICA ?? 0) + (r.SIN_REGLA ?? 0);
 }
 
 /** Recuento de alertas de albaranes por tipo (Inicio: solo recuento con enlace). */

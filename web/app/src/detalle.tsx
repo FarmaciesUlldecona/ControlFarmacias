@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, noRequiereConciliacion, textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
+  MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, noRequiereConciliacion, sinReglaConciliacion, textoIncidencia, type FacturaDetalleDTO, type Fila, type Importe, type Incidencia, type LineaConciliacion, type Vencimiento,
 } from '../server/contrato.ts';
 import {
   ESTADO_LINEA, TEXTO_HEFAME_BASES, agruparLineas, avisosFactura, baseAlbaran, claveEstadoLinea, etiquetaConciliacion, lineasConDiferencia, origenAplicado, etiquetaNormalizacion, etiquetaResultadoMotor, etiquetaRevision,
@@ -484,14 +484,18 @@ function ConciliacionSeccion({ d }: { d: FacturaDetalleDTO }) {
   const res = etiquetaResultadoMotor(c?.resultado ?? null);
   // M48-WEB: regla única (estado NO_REQUIERE_CONCILIACION o requiere_conciliacion_albaranes = false).
   const noRequiere = noRequiereConciliacion(f);
+  // H7-LAB-2: laboratorio sin regla de conciliación todavía (pasará a «Pendiente de conciliar» cuando la haya).
+  const sinRegla = sinReglaConciliacion(f);
   return (
     <Desplegable id="conciliacion" titulo="Conciliación" abierto
       insignia={c ? <Insignia color={res.color}>{res.texto}</Insignia>
         : noRequiere ? <Insignia color="gris" data-no-requiere-conciliacion="si">No requiere conciliación</Insignia>
+        : sinRegla ? <Insignia color="gris" data-sin-regla-conciliacion="si">Sin regla de conciliación</Insignia>
         : <Insignia color="gris">sin conciliar</Insignia>}>
       {c === null ? (
         <p className="tenue vacio" data-texto-conciliacion>{noRequiere
           ? 'Esta factura no necesita conciliarse con albaranes.'
+          : sinRegla ? 'Todavía no hay regla de conciliación para este proveedor; la factura no cuenta como pendiente. Pasará a «Pendiente de conciliar» cuando la haya.'
           : 'La factura todavía no se ha conciliado con Farmatic.'}</p>
       ) : (
         <dl className="kv-rejilla kv-pequena">
