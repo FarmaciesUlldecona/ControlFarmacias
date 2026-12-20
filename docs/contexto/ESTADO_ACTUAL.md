@@ -597,6 +597,16 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   5. afinar `REVISION`: relecturas de la IA y diferencias de Fedefarma y HEFAME.
 - Antes de cualquier código de la 52 y de F1, un plan sin código con lo que hace falta de Pio.
 
+### Lector IA: validadores 2.7.0, orquestador 0.10.0 y prompt v4 (2026-12-20)
+
+- Decisiones de Pio del 2026-12-18 (reglas en REGLAS_CRITICAS, «Desde el 2026-12-20»), en sombra y sin aflojar
+  ningún validador: prompt v4 que pide el total de la factura y la RE de cada tramo; relectura, una vez, de las
+  lecturas de un prompt anterior con alguna factura en REVISION (salvo RITA, APARTAR, PDF retirado o con marca de
+  Pio); importe R14 con el total a pagar cuando no se lee el total de la factura; fechas con espacios (TOTALCARE);
+  contador de N = 5 por CIF normalizado.
+- Medido el 18/12 sobre el staging: de las 16 `CAMPOS:FALLO`, 15 sin total de la factura y 1 por la fecha de
+  TOTALCARE. El resultado de la relectura se mide tras la primera pasada con la 0.10.0.
+
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 
 - Primera revisión con `pruebas/auditoria_noche/revisar_noche.py` (`e4264ba`): `ATENCIÓN: DEFECTOS:1;

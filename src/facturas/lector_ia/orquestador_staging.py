@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
 
-VERSION = "0.9.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.10.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -84,8 +84,15 @@ VERSION = "0.9.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de 
 # 0.9.0 (DECISIONES DE PIO, 2026-12-14; diseno B, paso 2): al final de cada pasada, con el bloqueo, las lecturas y las
 # marcas de Pio se registran en Supabase (``escritor_supabase``, rol cf_lector_ia de la migracion 50), en sombra y sin
 # autoridad. Sin la variable de Pio no conecta (NO_CONFIGURADO). Un fallo queda en el informe y no toca el staging.
-PROMPT_RUTA = Path(__file__).with_name("prompt_v3.txt")
-PROMPT_VERSION = "v3-2026-12-07"
+# 0.10.0 (DECISIONES DE PIO, 2026-12-18), EN SOMBRA: (1) prompt v4: pide de forma explicita el total de la factura y el
+# recargo de equivalencia de cada tramo, sin aflojar ningun validador; (2) relectura ampliada (``requiere_relectura``):
+# una vez, con el prompt v4, las lecturas de un prompt anterior con alguna factura en REVISION tal como sale en el
+# Excel, salvo las de RITA, APARTAR o PDF retirado y las que tienen una marca o un comentario de Pio en alguna de sus
+# facturas (no pasarian a la lectura nueva); (3) el contador de N=5 agrupa por el CIF normalizado (``v.normalizar_nif``: sin
+# espacios ni signos y sin el «ES» delante solo si lo que queda es un NIF o CIF valido, la regla de la 53 y la 54);
+# (4) el importe R14 sin total de la factura es el total a pagar (validadores 2.7.0, ``v.importe_r14``).
+PROMPT_RUTA = Path(__file__).with_name("prompt_v4.txt")
+PROMPT_VERSION = "v4-2026-12-20"
 MAX_CONDICIONES_PAGO = 200
 SALIDA_POR_DEFECTO = Path(r"C:\ControlFarmacias\estrategia_facturas\ia")
 MAX_PDF = 20
@@ -389,19 +396,24 @@ def leer_indice(salida: Path) -> dict:
     return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
 
 
-CAUSA_SOLO_SIN_VENCIMIENTOS = ["VENCIMIENTOS:AUSENTES"]
-
-
 def requiere_relectura(salida: Path, sha: str) -> bool:
     """0.4.0: lectura de un prompt anterior al vigente con alguna factura en REVISION y todas las de REVISION solo por
-    ``VENCIMIENTOS:AUSENTES`` (sin ``condiciones_pago`` no se sabia si imprimian un plazo). Una lectura ya hecha con el
-    prompt vigente no se relee nunca (sin bucles). Si no se puede leer el fichero, no se relee (falla cerrado)."""
+    ``VENCIMIENTOS:AUSENTES``. 0.10.0 (DECISIONES DE PIO, 2026-12-18): lectura de un prompt anterior al vigente con
+    alguna factura en REVISION tal como sale en el Excel (``resultado_en_excel``, con la decision de destinatario de Pio
+    y sin marca), salvo: lecturas de RITA, APARTAR o con el PDF retirado (``fuera_del_excel``), y lecturas con una marca
+    de Pio (SÍ o NO) o un comentario suyo en alguna de sus facturas (la relectura cambia el «Leído» y ni la marca ni el
+    comentario pasarian a la nueva).
+    Una lectura ya hecha con el prompt vigente no se relee nunca (sin bucles). Si no se puede leer la lectura, las
+    marcas o las decisiones, no se relee (falla cerrado)."""
     try:
         d = json.loads((salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))
-        if d.get("prompt") == PROMPT_VERSION:
+        if d.get("prompt") == PROMPT_VERSION or sha in fuera_del_excel(salida):
             return False
-        revision = [f for f in d["facturas"] if f["validacion"]["resultado"] == "REVISION"]
-        return bool(revision) and all(f["validacion"]["causas"] == CAUSA_SOLO_SIN_VENCIMIENTOS for f in revision)
+        de_pio = leer_confirmaciones(salida).keys() | leer_comentarios(salida).keys()
+        if any(clave_lectura(sha, f.get("numero"), d["leido_at"]) in de_pio for f in d["facturas"]):
+            return False
+        decision = (leer_destinatarios(salida).get(sha) or {}).get("decision")
+        return any(resultado_en_excel(f, None, decision)[0] == "REVISION" for f in d["facturas"])
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -759,8 +771,9 @@ def contar_confirmaciones(guardadas: dict, excluidos: set[str] | frozenset[str] 
     de las lecturas de ``excluidos`` (sha256 de RITA, APARTAR o PDF retirado). EN SOMBRA: alcanzar N no da autoridad a nada."""
     eventos: dict[str, list] = {}
     for clave, c in guardadas.items():
-        cif = c.get("emisor_cif")
-        if cif and cif != "PERSONA_FISICA" and clave.split("|", 1)[0] not in excluidos:
+        # 0.10.0: por el CIF normalizado (un proveedor no se parte en dos filas por como imprime su CIF).
+        cif = None if c.get("emisor_cif") == "PERSONA_FISICA" else v.normalizar_nif(c.get("emisor_cif")) or None
+        if cif and clave.split("|", 1)[0] not in excluidos:
             eventos.setdefault(cif, []).append((c["registrado"], clave.rsplit("|", 1)[-1], c, clave))
     cuenta = {}
     for cif, xs in sorted(eventos.items()):
@@ -811,7 +824,7 @@ def vencimientos_excel(factura: dict, validacion: dict) -> list[dict]:
     leidos = [x for x in factura.get("vencimientos") or [] if isinstance(x, dict)]
     if resultado == "OK_R14" and len(leidos) == 1 and v.num(leidos[0].get("importe")) is None:
         return [{"fecha": _fecha_vencimiento(leidos[0].get("fecha")),
-                 "importe": _importe_vencimiento(factura.get("total_factura")), "procedencia": PROCEDENCIA_R14}]
+                 "importe": _importe_vencimiento(v.importe_r14(factura)), "procedencia": PROCEDENCIA_R14}]
     procedencia = PROCEDENCIA_COMUN if resultado == "OK_VENCIMIENTO_COMUN" else PROCEDENCIA_LEIDO
     return [{"fecha": _fecha_vencimiento(x.get("fecha")), "importe": _importe_vencimiento(x.get("importe")),
              "procedencia": procedencia} for x in leidos]

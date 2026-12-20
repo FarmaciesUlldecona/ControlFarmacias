@@ -62,9 +62,15 @@ def _huella(sha, f, r):
     from src.facturas.certificacion.validadores_ia import num
     total = num(f.get("total_factura"))
     v = {k: x for k, x in r["validadores"].items() if k != "TEXTO"}
+    causas = tuple(r["causas"])
     if v.get("VENCIMIENTOS") == "OK_VENCIMIENTO_COMUN":
         v["VENCIMIENTOS"] = "OK_R14"  # nombre de la medicion v2
-    return (sha, f.get("numero"), str(total) if total is not None else None, r["resultado"], tuple(r["causas"]),
+    elif v.get("VENCIMIENTOS") == "OK_R14" and total is None:
+        # 2.7.0: R14 con el total a pagar (sin total de la factura). En la medicion v2 era IMPORTE_ILEGIBLE; la factura
+        # sigue en REVISION por CAMPOS (lo fija test_r14_con_total_a_pagar_solo_cambia_la_causa_de_vencimientos).
+        v["VENCIMIENTOS"] = "IMPORTE_ILEGIBLE"
+        causas = causas + ("VENCIMIENTOS:IMPORTE_ILEGIBLE",)
+    return (sha, f.get("numero"), str(total) if total is not None else None, r["resultado"], causas,
             json.dumps(v, sort_keys=True), tuple(r["derivado_tipo"]))
 
 
@@ -100,12 +106,27 @@ def test_vencimiento_comun_no_es_r14(comparacion):
     from src.facturas.certificacion.validadores_ia import num
     ref, nuestro = comparacion
     comunes = [f for _, f, r in nuestro if r["validadores"]["VENCIMIENTOS"] == "OK_VENCIMIENTO_COMUN"]
-    r14 = [f for _, f, r in nuestro if r["validadores"]["VENCIMIENTOS"] == "OK_R14"]
+    r14 = [f for _, f, r in nuestro if r["validadores"]["VENCIMIENTOS"] == "OK_R14" and num(f.get("total_factura"))
+           is not None]  # 2.7.0: las R14 con el total a pagar no estaban en la medicion (test de abajo)
     assert len(comunes) + len(r14) == sum(f["validadores"]["VENCIMIENTOS"] == "OK_R14" for f in ref)
     assert all(len(f["vencimientos"]) == 1 and num(f["vencimientos"][0]["importe"]) is None for f in r14)
     assert all(all(num(x.get("importe")) is not None for x in f["vencimientos"]) for f in comunes)
     assert all("DERIVADO:R14" not in r["procedencia"] for _, _, r in nuestro
                if r["validadores"]["VENCIMIENTOS"] == "OK_VENCIMIENTO_COMUN")
+
+
+def test_r14_con_total_a_pagar_solo_cambia_la_causa_de_vencimientos(comparacion):
+    """2.7.0 (Pio, 2026-12-18): en el banco, una sola factura cambia (914424262: sin total de la factura, total a pagar
+    legible y un vencimiento sin importe). Pasa de VENCIMIENTOS:IMPORTE_ILEGIBLE a OK_R14 y sigue en REVISION por
+    CAMPOS; ninguna AUTO_OK nueva."""
+    from src.facturas.certificacion.validadores_ia import num
+    _, nuestro = comparacion
+    nuevas = [(f["numero"], r) for _, f, r in nuestro
+              if r["validadores"]["VENCIMIENTOS"] == "OK_R14" and num(f.get("total_factura")) is None]
+    assert [n for n, _ in nuevas] == ["914424262"]
+    [(_, r)] = nuevas
+    assert r["resultado"] == "REVISION" and r["causas"] == ["CAMPOS:FALLO", "SUMA_TRAMOS:NO_EVALUABLE"]
+    assert "DERIVADO:R14" in r["procedencia"]
 
 
 def test_banco_saneado_sin_nif_no_discrepa(comparacion):

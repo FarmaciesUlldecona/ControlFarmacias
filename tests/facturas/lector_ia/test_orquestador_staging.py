@@ -396,8 +396,11 @@ def test_prompt_versionado_y_modulo_sin_produccion():
     for campo in ("dudas_lectura", "notas", "destinatario_nif", "retencion_capital_social", "tramos",
                   "condiciones_pago"):
         assert campo in prompt
-    assert o.PROMPT_RUTA.name == "prompt_v3.txt" and o.PROMPT_VERSION.startswith("v3-")
+    assert o.PROMPT_RUTA.name == "prompt_v4.txt" and o.PROMPT_VERSION.startswith("v4-")
     assert "No calcules ninguna fecha a partir del plazo" in prompt and "IBAN" in prompt
+    # 0.10.0 (Pio, 2026-12-18): pide de forma explicita el total de la factura y la RE de cada tramo, sin calcular.
+    assert "Recargo de equivalencia, tramo a tramo" in prompt and "No repartas ni sumes cuotas" in prompt
+    assert "Búscalo de forma explícita en todo el documento" in prompt
     fuente = Path(o.__file__).read_text(encoding="utf-8")
     for prohibido in ("runtime_supabase", "supabase_client", "src.database", "noche_automatica", "pyodbc"):
         assert prohibido not in fuente
@@ -533,28 +536,34 @@ def primera_pasada_con_prompt_v2(e: Escenario, monkeypatch) -> None:
     monkeypatch.undo()
 
 
-def test_relee_solo_las_que_quedaron_solo_por_sin_vencimientos(tmp_path, monkeypatch):
+def _lecturas_por_nombre(salida: Path) -> dict:
+    return {json.loads(p.read_text(encoding="utf-8"))["ruta"].split("\\")[-1].split("/")[-1]:
+            json.loads(p.read_text(encoding="utf-8")) for p in (salida / "lecturas").glob("*.json")}
+
+
+def test_relee_las_de_revision_de_un_prompt_anterior(tmp_path, monkeypatch):
+    """0.10.0 (Pio, 2026-12-18): toda lectura de un prompt anterior con alguna factura en REVISION se relee una vez con
+    el prompt vigente (antes, 0.4.0, solo las de «sin vencimientos»). Las AUTO_OK no."""
     e = Escenario(tmp_path)
     e.pdf("solo_venc.pdf", respuesta=respuesta_ok(factura(**SIN_VENC)))
     e.pdf("otra_causa.pdf", respuesta=respuesta_ok(factura(destinatario=NIF_OTRA_TITULAR, **SIN_VENC)))
     e.pdf("auto_ok.pdf", respuesta=respuesta_ok(factura()))
     primera_pasada_con_prompt_v2(e, monkeypatch)
-    antes = {json.loads(p.read_text(encoding="utf-8"))["ruta"].split("\\")[-1].split("/")[-1]:
-             json.loads(p.read_text(encoding="utf-8")) for p in (e.salida / "lecturas").glob("*.json")}
+    antes = _lecturas_por_nombre(e.salida)
     assert antes["solo_venc.pdf"]["facturas"][0]["validacion"]["causas"] == ["VENCIMIENTOS:AUSENTES"]
     assert len(antes["otra_causa.pdf"]["facturas"][0]["validacion"]["causas"]) > 1
     sha = antes["solo_venc.pdf"]["sha256"]
     assert o.requiere_relectura(e.salida, sha)
-    assert not o.requiere_relectura(e.salida, antes["otra_causa.pdf"]["sha256"])
+    assert o.requiere_relectura(e.salida, antes["otra_causa.pdf"]["sha256"])
     assert not o.requiere_relectura(e.salida, antes["auto_ok.pdf"]["sha256"])
 
     e.llamadas.clear()
     d = e.dep()
     d.claude = lambda *a: e.llamadas.append(a) or respuesta_ok(factura(condiciones_pago="30 días", **SIN_VENC))
     informe = o.pasada(e.salida, d)
-    assert [(x["ruta"].split("\\")[-1].split("/")[-1], x["estado"], x.get("relectura")) for x in informe["documentos"]] == [
-        ("solo_venc.pdf", "LEIDO", True)]
-    assert len(e.llamadas) == 1
+    assert sorted((x["ruta"].split("\\")[-1].split("/")[-1], x["estado"], x.get("relectura"))
+                  for x in informe["documentos"]) == [("otra_causa.pdf", "LEIDO", True), ("solo_venc.pdf", "LEIDO", True)]
+    assert len(e.llamadas) == 2
     nueva = json.loads((e.salida / "lecturas" / f"{sha}.json").read_text(encoding="utf-8"))
     assert nueva["prompt"] == o.PROMPT_VERSION and nueva["facturas"][0]["validacion"]["resultado"] == "AUTO_OK"
     assert nueva["facturas"][0]["validacion"]["procedencia"] == ["DERIVADO:PLAZO"]
@@ -807,6 +816,33 @@ def test_contador_en_el_orden_de_registro_y_por_proveedor():
         "B12345678": {"seguidos": 0, "pdf": 0, "noes": 1, "alcanza": False}}
 
 
+def test_contador_por_cif_normalizado():
+    """0.10.0 (Pio, 2026-12-18): un proveedor no se parte en dos filas por como imprime su CIF (regla de la 53/54: el
+    «ES» delante solo se quita si lo que queda es un CIF valido)."""
+    formas = ["A50004324", "ES A50004324", "a-50004324", "ESA50004324", "A.50004324"]
+    marcas = {}
+    for i, cif in enumerate(formas):
+        marcas |= {k.replace("|", f"|{i}", 1): v for k, v in _marcas(SI_OK, cif=cif).items()}
+    marcas |= {k.replace("|", "|X", 1): v for k, v in _marcas(SI_OK, cif="ES12345678").items()}  # no es CIF valido
+    marcas = {f"{n:064d}" + k[64:]: v for n, (k, v) in enumerate(marcas.items())}
+    assert o.contar_confirmaciones(marcas) == {
+        "A50004324": {"seguidos": 5, "pdf": 5, "noes": 0, "alcanza": True},
+        "ES12345678": {"seguidos": 1, "pdf": 1, "noes": 0, "alcanza": False}}
+
+
+def test_vencimiento_r14_sin_total_de_la_factura_usa_el_total_a_pagar():
+    """0.10.0 / validadores 2.7.0: importe del vencimiento R14 = total a pagar si el total de la factura no se lee; con
+    los dos, el total de la factura (como antes)."""
+    sin_total = factura(total_factura=None, total_a_pagar="104,50", vencimientos=[{"fecha": "30-12-2026",
+                                                                                   "importe": None}])
+    val = o.v.validar_factura(sin_total)
+    assert val["validadores"]["VENCIMIENTOS"] == "OK_R14" and val["validadores"]["CAMPOS"] == "FALLO"
+    assert o.vencimientos_excel(sin_total, val) == [{"fecha": "2026-12-30", "importe": "104.50",
+                                                     "procedencia": "DERIVADO:R14"}]
+    con_los_dos = {**sin_total, "total_factura": "100,00"}
+    assert o.vencimientos_excel(con_los_dos, o.v.validar_factura(con_los_dos))[0]["importe"] == "100.00"
+
+
 def test_resumen_con_las_confirmaciones_por_proveedor(tmp_path):
     e = _dos_leidas(tmp_path)
     _marcar(e.salida, {"A-1": "SÍ", "B-2": "SÍ"})
@@ -893,18 +929,36 @@ def test_filas_ambiguas_se_ignoran(tmp_path):
     assert not (e.salida / o.CONFIRMACIONES).exists()
 
 
-def test_la_relectura_no_hereda_la_marca(tmp_path, monkeypatch):
-    e, d, sha, _ = _relectura_preparada(tmp_path, monkeypatch)
-    _marcar(e.salida, {"F-1": "NO"})
+@pytest.mark.parametrize("marca", ["NO", "SÍ"])
+def test_una_lectura_con_marca_de_pio_no_se_relee(tmp_path, monkeypatch, marca):
+    """0.10.0: la relectura cambia el «Leído» y la marca no pasaria a la nueva: con una marca de Pio (SÍ o NO) en
+    alguna de sus facturas, la lectura no se relee y la fila conserva la marca."""
+    e, d, sha, antes = _relectura_preparada(tmp_path, monkeypatch)
+    _marcar(e.salida, {"F-1": marca})
     e.hora = e.hora + dt.timedelta(hours=1)
+    e.llamadas.clear()
     informe = o.pasada(e.salida, d)
-    assert informe["confirmaciones"]["nuevas"] == 1 and informe["documentos"][0]["relectura"] is True
-    # La marca se guardo contra la lectura anterior; la fila de la lectura nueva sale sin marca y con su resultado.
+    assert informe["confirmaciones"]["nuevas"] == 1 and informe["documentos"] == []
+    assert (e.salida / "lecturas" / f"{sha}.json").read_bytes() == antes
+    assert not o.requiere_relectura(e.salida, sha)
     [fila] = _hoja(e.salida)[1]
-    assert fila[o.COLUMNA_CONFIRMACION] is None and fila["Resultado"] == "AUTO_OK"
-    [guardada] = json.loads((e.salida / o.CONFIRMACIONES).read_text(encoding="utf-8")).values()
-    assert guardada["valor"] == "NO"
-    assert o.contar_confirmaciones(o.leer_confirmaciones(e.salida))["A50004324"]["noes"] == 1
+    assert fila[o.COLUMNA_CONFIRMACION] == marca
+
+
+def test_no_se_releen_rita_apartar_ni_las_que_pio_paso_a_pio(tmp_path, monkeypatch):
+    """0.10.0: las de RITA o APARTAR no salen en el Excel y no se releen; una REVISION solo por el destinatario que Pio
+    decidio PIO sale AUTO_OK en el Excel y tampoco se relee."""
+    e = Escenario(tmp_path)
+    for n in ("rita", "apartar", "pio"):
+        e.pdf(f"{n}.pdf", respuesta=respuesta_ok(factura(destinatario=NIF_OTRA_TITULAR)))
+    primera_pasada_con_prompt_v2(e, monkeypatch)
+    lecturas = _lecturas_por_nombre(e.salida)
+    decisiones = {lecturas[f"{n}.pdf"]["sha256"]: {"decision": dec, "fecha": "2026-12-11"}
+                  for n, dec in (("rita", "RITA"), ("apartar", "APARTAR"), ("pio", "PIO"))}
+    (e.salida / o.DESTINATARIOS).write_text(json.dumps(decisiones), encoding="utf-8")
+    assert [o.requiere_relectura(e.salida, sha) for sha in decisiones] == [False, False, False]
+    (e.salida / o.DESTINATARIOS).write_text("no es json", encoding="utf-8")  # ilegible: falla cerrado
+    assert not any(o.requiere_relectura(e.salida, sha) for sha in decisiones)
 
 
 # --------------- 0.6.0: vencimientos visibles, comprobacion al escribir, COMENTARIO DE PIO y notas (Pio, 2026-12-10)
@@ -1104,15 +1158,17 @@ def test_texto_libre_en_confirmado_pasa_al_comentario_y_no_es_marca(tmp_path):
     assert filas["B-2"][o.COLUMNA_CONFIRMACION] == "SÍ"
 
 
-def test_la_relectura_no_hereda_el_comentario(tmp_path, monkeypatch):
-    """D2: el comentario queda en el JSON con la clave de la lectura anterior; la fila nueva sale sin comentario."""
-    e, d, sha, _ = _relectura_preparada(tmp_path, monkeypatch)
+def test_una_lectura_con_comentario_de_pio_no_se_relee(tmp_path, monkeypatch):
+    """0.10.0: con un comentario de Pio en alguna de sus facturas, la lectura no se relee (el comentario no pasaria a la
+    lectura nueva, D2) y la fila conserva el comentario."""
+    e, d, sha, antes = _relectura_preparada(tmp_path, monkeypatch)
     _escribir_en(e.salida, o.COLUMNA_COMENTARIO, {"F-1": "de la lectura anterior"})
     e.hora = e.hora + dt.timedelta(hours=1)
     informe = o.pasada(e.salida, d)
-    assert informe["comentarios"]["nuevos"] == 1 and informe["documentos"][0]["relectura"] is True
+    assert informe["comentarios"]["nuevos"] == 1 and informe["documentos"] == []
+    assert (e.salida / "lecturas" / f"{sha}.json").read_bytes() == antes
     [fila] = _hoja(e.salida)[1]
-    assert fila[o.COLUMNA_COMENTARIO] is None
+    assert fila[o.COLUMNA_COMENTARIO] == "de la lectura anterior"
     [(clave, guardado)] = _comentarios(e.salida).items()
     assert clave.startswith(sha) and guardado["texto"] == "de la lectura anterior"
 
@@ -1368,7 +1424,7 @@ def test_pasada_manda_a_revision_una_fecha_fuera_de_rango(tmp_path):
     assert viejo["resultado"] == "REVISION" and viejo["causas"] == ["FECHA:FUERA_DE_RANGO"]
     bueno = lecturas["bueno.pdf"]["facturas"][0]["validacion"]
     assert bueno["resultado"] == "AUTO_OK" and bueno["validadores"]["FECHA"] == "OK"
-    assert lecturas["viejo.pdf"]["validadores"] == "2.6.0" and lecturas["viejo.pdf"]["orquestador"] == o.VERSION
+    assert lecturas["viejo.pdf"]["validadores"] == o.v.VERSION and lecturas["viejo.pdf"]["orquestador"] == o.VERSION
 
 
 # ------------------- 0.9.0: lecturas y marcas a Supabase al final de la pasada (DECISIONES DE PIO, 2026-12-14)

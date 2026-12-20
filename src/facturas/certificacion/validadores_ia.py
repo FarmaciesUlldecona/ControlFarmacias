@@ -71,6 +71,13 @@ plausibilidad de las fechas respecto del dia de la lectura (``referencia``):
 Fuera de rango: ``FECHA:FUERA_DE_RANGO`` (REVISION). Sin fecha de factura legible: ``NO_APLICA`` (ya falla CAMPOS).
 Solo se evalua si se pasa ``referencia`` (el orquestador pasa siempre el dia de ``leido_at``); sin ella (banco de
 regresion) el validador no aparece y el resultado no cambia. Las lecturas ya guardadas no se revalidan.
+
+2.7.0 (DECISIONES DE PIO, 2026-12-18):
+- R14 con el total a pagar: un unico vencimiento con fecha y sin importe legible, sin ``total_factura`` legible y
+  con ``total_a_pagar`` legible, tambien es ``OK_R14`` (importe = total a pagar, ``DERIVADO:R14``). Con
+  ``total_factura`` legible, el importe sigue siendo el total de la factura (como hasta la 2.6.0). No arregla CAMPOS:
+  sin total de la factura la factura sigue en REVISION;
+- ``fecha`` acepta espacios dentro de la fecha alrededor del separador (TOTALCARE imprime ``dd- mm- aaaa``).
 """
 from __future__ import annotations
 
@@ -85,7 +92,7 @@ from typing import Any
 from src.facturas.barrera_farmacia import AUTORIDADES_DOCUMENTALES_FARMACIA
 from src.facturas.certificacion.emisor import cif_valido
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 C = Decimal("0.01")
 IVA_LEGAL = (Decimal("4"), Decimal("10"), Decimal("21"))
 RE_LEGAL = (Decimal("0.5"), Decimal("1.4"), Decimal("5.2"))
@@ -135,13 +142,16 @@ def num(s: Any) -> Decimal | None:
 
 
 def fecha(s: Any) -> str | None:
-    """Fecha impresa (dd-mm-aaaa, dd/mm/aa, «10 de junio de 2026») -> ISO; si no se reconoce, None."""
+    """Fecha impresa (dd-mm-aaaa, dd/mm/aa, «10 de junio de 2026», 2.7.0 también «dd- mm- aaaa») -> ISO; si no se
+    reconoce, None."""
     if not s:
         return None
     m = re.search(r"(\d{1,2})\s*(?:DE\s+)?([A-Z]+)\s*(?:DE\s+)?(\d{4})", str(s).upper())
     if m and m.group(2) in MESES:
         return f"{int(m.group(3)):04d}-{MESES[m.group(2)]:02d}-{int(m.group(1)):02d}"
-    m = re.search(r"(\d{1,2})[./\-\s](\d{1,2})[./\-\s](\d{2,4})", str(s))
+    # 2.7.0: espacios opcionales alrededor de un separador «.», «/» o «-»; sin esos separadores, un solo espacio (como
+    # hasta la 2.6.0).
+    m = re.search(r"(\d{1,2})(?:\s*[./\-]\s*|\s)(\d{1,2})(?:\s*[./\-]\s*|\s)(\d{2,4})", str(s))
     if not m:
         return None
     d, mth, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -474,6 +484,12 @@ def derivar_vencimiento(f: dict) -> tuple[str, dict | None]:
     return "OK_PLAZO", _vencimiento(fecha_v, total, sentido, PROCEDENCIA_PLAZO, f"PLAZO:{dias}_DIAS", fecha_v, fecha_v)
 
 
+def importe_r14(f: dict) -> Decimal | None:
+    """Importe del vencimiento R14: el total de la factura; 2.7.0: sin total de la factura legible, el total a pagar."""
+    total = num(f.get("total_factura"))
+    return total if total is not None else num(f.get("total_a_pagar"))
+
+
 def validar_vencimientos(f: dict, doc_facturas: Sequence[dict] = ()) -> str:
     """Vencimientos = total a pagar o total (0,01), o R14 (OK_R14), o vencimientos comunes del documento
     (OK_VENCIMIENTO_COMUN: la suma de los vencimientos del documento = la suma de sus totales). Sin vencimientos
@@ -481,7 +497,7 @@ def validar_vencimientos(f: dict, doc_facturas: Sequence[dict] = ()) -> str:
     total, pagar = num(f.get("total_factura")), num(f.get("total_a_pagar"))
     vs = f.get("vencimientos") or []
     venc = [num(x.get("importe")) for x in vs]
-    if len(venc) == 1 and venc[0] is None and fecha(vs[0].get("fecha")) and total is not None:
+    if len(venc) == 1 and venc[0] is None and fecha(vs[0].get("fecha")) and importe_r14(f) is not None:
         return "OK_R14"  # R14: un unico vencimiento con fecha y sin importe impreso -> importe = total (DERIVADO:R14)
     if not venc:
         return derivar_vencimiento(f)[0]

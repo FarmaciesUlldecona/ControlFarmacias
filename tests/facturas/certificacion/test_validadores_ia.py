@@ -148,8 +148,39 @@ DNI_FICTICIO = "12345678Z"
 EMISOR_FICTICIO = "B00000000"
 
 
-def test_version_260():
-    assert v.VERSION == "2.6.0"
+def test_version_270():
+    assert v.VERSION == "2.7.0"
+
+
+# ------------------------------------- 2.7.0: R14 con el total a pagar y fechas con espacios (Pio, 2026-12-18)
+
+
+def test_r14_sin_total_de_la_factura_con_el_total_a_pagar():
+    sin_total = lectura(total_factura=None, total_a_pagar="126,20", vencimientos=[{"fecha": "10-07-2026", "importe": None}])
+    r = v.validar_factura(sin_total)
+    assert r["validadores"]["VENCIMIENTOS"] == "OK_R14" and "DERIVADO:R14" in r["procedencia"]
+    assert r["validadores"]["CAMPOS"] == "FALLO" and r["resultado"] == "REVISION"  # sin total sigue en REVISION
+    assert v.importe_r14(sin_total) == Decimal("126.20")
+    assert v.importe_r14(lectura(total_a_pagar="999,99")) == Decimal("126.20")  # con total de la factura, manda el total
+    sin_ninguno = lectura(total_factura=None, total_a_pagar=None, vencimientos=[{"fecha": "10-07-2026", "importe": None}])
+    assert v.validar_vencimientos(sin_ninguno) == "IMPORTE_ILEGIBLE"
+    ilegible = lectura(total_factura=None, total_a_pagar="12x", vencimientos=[{"fecha": "10-07-2026", "importe": "??"}])
+    assert v.validar_vencimientos(ilegible) == "IMPORTE_ILEGIBLE"
+
+
+@pytest.mark.parametrize("impresa, iso", [("10- 06- 2026", "2026-06-10"), ("10 -06 -2026", "2026-06-10"),
+                                          ("10 / 06 / 26", "2026-06-10"), ("1. 2. 2026", "2026-02-01"),
+                                          ("10-06-2026", "2026-06-10"), ("10 06 2026", "2026-06-10")])
+def test_fecha_con_espacios_dentro(impresa, iso):
+    assert v.fecha(impresa) == iso
+
+
+def test_fecha_sin_separador_solo_con_un_espacio():
+    assert v.fecha("10   06   2026") is None  # varios espacios sin separador: no es una fecha (como hasta la 2.6.0)
+
+
+def test_fecha_con_espacios_pasa_campos():
+    assert v.validar_factura(lectura(fecha="10- 06- 2026"))["validadores"]["CAMPOS"] == "OK"
 
 
 def test_prefijo_es_se_quita_solo_si_queda_un_nif_valido():

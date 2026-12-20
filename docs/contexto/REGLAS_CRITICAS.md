@@ -1,6 +1,9 @@
 # Reglas críticas
 
-Actualizado: 2026-12-19 (banco F1 en sombra, `src/banco` 1.0.0: reglas del extracto de PIO, lista cerrada de
+Actualizado: 2026-12-20 (lector IA en sombra: validadores 2.7.0, orquestador 0.10.0 y prompt v4, R14 con el total
+a pagar, fechas con espacios, relectura de REVISION y contador por CIF normalizado; decisiones de Pio del
+2026-12-18); 2026-12-20 (banco F1 1.1.0: salida fuera de cualquier repositorio, vencimientos con `cf_lectura` y
+conexión DPAPI; decisiones de Pio); 2026-12-19 (banco F1 en sombra, `src/banco` 1.0.0: reglas del extracto de PIO, lista cerrada de
 conceptos y emparejamiento; decisiones de Pio); 2026-12-19 (migración 54 APLICADA en producción, 54-D; préstamos de Alliance con el importe del banco;
 contra producción solo scripts commiteados y revisados, decisión de Pio); 2026-12-18 (migración 54 PREPARADA SIN
 DESPLEGAR: CIF normalizado al grabar y CHECK de las tablas de la web; decisión de Pio); 2026-12-18 (migración 51 de la web APLICADA en producción, 51-D); 2026-12-18 (migración 53 APLICADA en producción, 53-D; migración 54 aprobada por Pio); 2026-12-18
@@ -345,7 +348,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         REVISION solo por `VENCIMIENTOS:AUSENTES`; la anterior se guarda en `lecturas_anteriores`, y si la relectura
         falla el documento sigue `LEIDO` con la anterior. **Orquestador 0.4.1 (Pio, 2026-12-08):** primero se escribe
         la lectura nueva entera y después se mueve la anterior; un fallo en cualquiera de los dos pasos deja la anterior
-        en su sitio. Lo demás ya leído no se relee. Usa la herramienta
+        en su sitio. Lo demás ya leído no se relee (ampliada el 2026-12-20, orquestador 0.10.0: abajo). Usa la herramienta
         `Read` y nada más, en modo `dontAsk` y sin reglas de permiso (solo lee dentro de su directorio), sobre un directorio temporal del sistema (fuera de `C:\ControlFarmacias`) con las páginas en
         PNG, que se borra al terminar cada documento. Un fallo al renderizar o al llamar deja el documento
         `PENDIENTE`. El proceso hijo recibe un entorno mínimo, sin las variables del `.env`;
@@ -512,6 +515,24 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         vencimiento impreso con fecha entre la fecha de factura y la fecha de factura + 365 días. Fuera de rango,
         `FECHA:FUERA_DE_RANGO` y `REVISION`. Sin fecha de factura legible, `NO_APLICA` (ya falla `CAMPOS`). El
         orquestador pasa siempre la referencia; sin ella no valida. Las lecturas ya guardadas no se revalidan;
+        **Desde el 2026-12-20 (DECISIONES DE PIO del 2026-12-18; validadores IA 2.7.0, orquestador 0.10.0 y prompt
+        v4, en sombra, sin aflojar ningún validador):**
+        - prompt v4 (`prompt_v4.txt`): pide de forma explícita el total de la factura (buscado en todo el documento;
+          un único total impreso va a `total_factura`) y el recargo de equivalencia de cada tramo, sin repartir ni
+          sumar cuotas (un recargo total sin desglose va a `notas`);
+        - relectura ampliada: una sola vez con el prompt vigente, las lecturas de un prompt anterior con alguna factura
+          en REVISION tal como sale en el Excel, salvo las de RITA, APARTAR o con el PDF retirado y las que tienen una
+          marca de Pio (SÍ o NO) o un comentario suyo en alguna de sus facturas (no pasarían a la lectura nueva). El resto de la
+          relectura no cambia (anterior en `lecturas_anteriores`, 0.4.1). Si después sigue faltando el total de la
+          factura, se propone a Pio la opción (b) (total de la factura = total a pagar, `DERIVADO`, solo sin
+          retención y con la suma de tramos al céntimo); no está aprobada;
+        - R14 con el total a pagar: un único vencimiento con fecha y sin importe legible, sin total de la factura
+          legible y con total a pagar legible, es `OK_R14` con importe = total a pagar (`DERIVADO:R14`). Con total de
+          la factura, el importe sigue siendo ese total. No arregla `CAMPOS`: sin total de la factura sigue en REVISION;
+        - fechas con espacios alrededor del separador `.`, `/` o `-` (`dd- mm- aaaa`, TOTALCARE); sin separador, un
+          solo espacio, como antes;
+        - el contador de N = 5 agrupa por el CIF normalizado (sin espacios ni signos y sin el «ES» delante solo si lo
+          que queda es un NIF o CIF válido, la regla de la 53 y la 54);
       - **K = 12:** con 12 facturas confirmadas, de al menos 3 meses y con todas sus variantes, Claude Code escribe el
         lector del proveedor. El lector se certifica como cualquier otro, sin autoridad hasta que Pio decida;
       - **horario:** de lunes a viernes, a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas por pasada y
