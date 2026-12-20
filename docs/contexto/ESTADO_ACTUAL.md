@@ -618,6 +618,16 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - `pruebas/auditoria_52/medicion_m0.py` 1.0.0, READ_ONLY por la puerta del 2AT y probado en PG17: de las lecturas IA
   confirmadas SI, cuántas pasarían hoy cada comprobación de la 52 y por qué no las demás, con la propuesta de la
   primera tanda de Dermofarm (D52-6). No promueve nada. Se ejecuta tras el commit y antes de las 20:00.
+- M0 en producción (12:11): de 101 confirmadas SI, 73 pasan. No pasan 16 sin fila de cashflow (suministros y
+  servicios), 12 sin tipo determinable y 2 de Fenie por cuenta de RITA; 0 ya existentes. Dermofarm: 11 pasan.
+- **DECISIONES DE PIO (2026-12-20):** primera tanda, las 5 de Dermofarm más antiguas; si sale bien, en la misma
+  ventana, las 5 de vencimiento futuro. Las 12 sin tipo: regla `DERIVADO:SIGNO` (total negativo = ABONO, positivo =
+  FACTURA) a proponer para una relectura o un commit posterior, no en la 52. Las 16 sin fila quedan fuera hasta que
+  Pio les asigne fila.
+- Código de la 52 (PREPARADA, NO APLICADA; ver REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
+  `postcheck_readonly.py`, `desplegar_52.py` y `promover_ia.py` (plan READ_ONLY y aplicar por tandas), con su ensayo
+  en PG17 (`test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`). Ventana el 2026-12-21, cuando
+  la web haya subido H7-LAB-2.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

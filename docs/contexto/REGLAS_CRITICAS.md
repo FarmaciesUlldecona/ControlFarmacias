@@ -366,7 +366,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         PIO»; si el Excel cambia durante la pasada, no se reescribe), desde la 0.6.0 `comentarios_pio.json` (la
         columna «COMENTARIO DE PIO»; ver abajo) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
         persona física como `PERSONA_FISICA` y sin el texto de las dudas ni de las notas;
-      - ninguna lectura tiene autoridad (`autoridad: false`); la promoción sigue sin aprobar;
+      - ninguna lectura tiene autoridad (`autoridad: false`); la promoción a facturas solo con la migración 52
+        (plan aprobado el 2026-12-19; PREPARADA, NO APLICADA; ver abajo), lectura a lectura con el SÍ de Pio;
     - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
       contrato: si el lector reconoce el formato con puntuación única, el CIF sale del maestro (DECISIÓN DE PIO,
       2026-11-29). **IMPLEMENTADO EL 2026-11-30, SIN AUTORIDAD y sin enchufar a ninguna ruta de persistencia**
@@ -659,7 +660,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         leído distinto), no aplica nada. Es idempotente; el rollback solo deshace lo que sigue como lo dejó;
       - se desplegó con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
         flags apagados. Va antes de la ventana de la 51: sin CIF, los vencimientos no encuentran su fila de
-        `cf_cashflow_cif_fila`. La 52 sigue reservada para la persistencia de las confirmaciones de la IA;
+        `cf_cashflow_cif_fila`. La 52 es la promoción de las lecturas de la IA (abajo, PREPARADA, NO APLICADA);
       - **migración 54 (APROBADA por Pio el 2026-12-18; `bc6eb33`, `sql/migrations/54_cf_normalizar_cif.sql`,
         APLICADA en producción el 2026-12-19 con la confirmación explícita de Pio, `POSTCHECK_OK` y `FLAGS_OK`;
         `desplegar_54` no se vuelve a ejecutar):** normaliza el CIF al grabarlo con un trigger sobre
@@ -687,6 +688,40 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           flags apagados, patrón de la 51; ensayo completo en PG17 (`test_integracion_pg17_54.py`). Con los flags
           encendidos, `flags_54_readonly.py` comprueba los flags, las 3 funciones, el trigger activo y los 2 CHECK
           nuevos sin los antiguos;
+      - **migración 52 (PLAN APROBADO POR PIO el 2026-12-19, decisiones D52-1 a D52-6 y respuesta de la web del
+        2026-12-20; `sql/migrations/52_cf_promocion_lecturas_ia.sql`): PREPARADA, NO APLICADA.** Ventana el
+        2026-12-21, cuando la web haya subido H7-LAB-2, con los flags apagados y la confirmación expresa de Pio:
+        `preflight_readonly.py` → `desplegar_52.py <commit> <sha256> <preflight.json> <salida>` (postcheck incluido)
+        → `promover_ia.py plan` (READ_ONLY) → `promover_ia.py aplicar`, todo en `pruebas/auditoria_52`. Reglas:
+        - crea las facturas desde `cf_lecturas_ia` con `cf_ia_promover_documento(pdf_sha256, confirmaciones, actor)`
+          (security definer, solo del propietario): un PDF entero o nada, solo lecturas vigentes confirmadas `SI` por
+          Pio (las confirmaciones exactas del plan), con su documento sin facturas y fuera de la noche. Falla cerrada,
+          sin guardar nada, con el motivo de la medición M0 (`medicion_m0.py`): campos, destinatario, vencimiento
+          común, sin vencimiento completo, CIF de persona física o inválido, sin fila de PIO en
+          `cf_cashflow_cif_fila`, tipo no determinable, cuadre fiscal o factura ya existente. Del destinatario solo
+          admite `OK` (PIO): `OK_DECLARADO_PIO` falla cerrado porque también cubre la luz de RITA de Fenie
+          (`POR_CUENTA_DE_RITA`), que nunca se guarda como PIO;
+        - una rectificativa puede ir en los dos sentidos: un ABONO de total positivo sin «abono», «devolución» ni
+          «crédito» en el literal falla cerrado (`TIPO_NO_DETERMINABLE`), en la RPC y en el plan;
+        - `promover_ia.py`, tanto `plan` como `aplicar`, solo arranca con la puerta git abierta (árbol limpio y HEAD
+          igual al main del remoto, o por delante solo con documentación);
+        - la factura nace `NORMALIZADA`, `estado_revision = VALIDADA_PIO` (nunca `PENDIENTE_REVISION_PIO`) y
+          `estado_conciliacion_cf = PENDIENTE_REGLA_CONCILIACION` (estado nuevo del CHECK; los claims de la noche no
+          lo toman y `cf_solicitar_reintento_conciliacion` lo rechaza); `datos_extraidos.tipo_documento.valor` FACTURA
+          o ABONO (si falta, el cashflow no la suma); importe con signo; `provenance` con `fuente LECTOR_IA`,
+          `regla CONFIRMADO_POR_PIO` y la lectura, su sha y la confirmación; historial `PROMOCION_IA_52`;
+        - se guardan todas, también con vencimientos pasados (D52-3); cada vencimiento con su origen (`LITERAL`,
+          `DERIVADO:PLAZO`, `DECLARADO:PIO`, `DERIVADO:R14`, D52-4); los abonos de laboratorio también (D52-5);
+        - los espejos `cf_ia_*` repiten en SQL los validadores 2.7.0 (`num`, `fecha`, sentido, vencimientos) con
+          paridad comprobada en PG17;
+        - la decisión de destinatario de Pio está solo en el staging (`destinatario_pio.json`): por eso el plan la
+          aplica además de la RPC;
+        - tandas de como mucho 5 facturas (DECISIÓN DE PIO, 2026-12-20): primera, las 5 de Dermofarm más antiguas;
+          si sale bien, en la misma ventana, las 5 de vencimiento futuro. `aplicar` exige un plan `PLAN_OK` de menos
+          de 3 horas y revierte la tanda entera ante cualquier error. Fuera de la 52: las 12 sin tipo claro (regla
+          `DERIVADO:SIGNO` propuesta para después) y las 16 sin fila de cashflow (suministros y servicios);
+        - rollback solo sin facturas promovidas (`ROLLBACK_52_CON_FACTURAS_PROMOVIDAS`). Ensayo en PG17:
+          `test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`;
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):
       - el identificador `certificacion/emisor.py` (1.1.0, orden de Pio del 2026-11-28) lee la página 1 y, si en
         ella no hay ningún CIF, las siguientes; admite separadores (`F-08-173395`, `B-83.608.604`). Solo recoge CIF
