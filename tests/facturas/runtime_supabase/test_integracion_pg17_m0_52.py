@@ -39,10 +39,11 @@ def _factura_ia(numero, cif=DERMOFARM, fecha="15/10/2026", total="121.00", liter
             "validacion": {"validadores": VALIDADORES_OK | validadores, "causas": [], "resultado": "AUTO_OK"}}
 
 
-def _lectura(pg, sha, factura, leido_at="2026-12-20 09:00:00+00"):
+def _lectura(pg, sha, factura, leido_at="2026-12-20 09:00:00+00", resultado="AUTO_OK"):
     pg.sql("insert into public.cf_lecturas_ia (farmacia, pdf_sha256, numero_factura, leido_at, lectura, orquestador, "
            f"prompt, validadores, resultado) values ('PIO', {_lit(sha)}, {_lit(factura['numero'])}, "
-           f"timestamptz {_lit(leido_at)}, {_lit(json.dumps(factura))}::jsonb, '0.10.0', 'v4', '2.7.0', 'AUTO_OK')")
+           f"timestamptz {_lit(leido_at)}, {_lit(json.dumps(factura))}::jsonb, '0.10.0', 'v4', '2.7.0', "
+           f"{_lit(resultado)})")
 
 
 def _marca(pg, sha, numero, valor="SI", leido_at="2026-12-20 09:00:00+00", minuto=0):
@@ -103,10 +104,11 @@ def test_m0_mide_cada_motivo(lectura_pg17, tmp_path):
         "REPETIDA": _factura_ia("REPETIDA"),
         "NORMALIZADO": _factura_ia("NORMALIZADO"),
         "SIN-DOC": _factura_ia("SIN-DOC"),
+        "EN-REVISION": _factura_ia("EN-REVISION"),  # 1.1.0: con el SI de Pio, pero la lectura no es AUTO_OK
     }
     for numero, f in casos.items():
         sha = _sha(numero)
-        _lectura(pg, sha, f)
+        _lectura(pg, sha, f, resultado="REVISION" if numero == "EN-REVISION" else "AUTO_OK")
         _marca(pg, sha, numero)
         if numero == "NORMALIZADO":
             _documento(pg, sha, "NORMALIZADA")
@@ -130,12 +132,12 @@ def test_m0_mide_cada_motivo(lectura_pg17, tmp_path):
                 "DESCUADRE": ["CUADRE_FISCAL"], "SIN-RE": ["CUADRE_FISCAL"], "SIN-TIPO": ["TIPO_NO_DETERMINABLE"],
                 "SIN-VENC": ["SIN_VENCIMIENTO_COMPLETO"], "OTRA": ["DESTINATARIO_OTRA_FARMACIA"],
                 "REPETIDA": ["YA_EXISTE"], "NORMALIZADO": ["DOCUMENTO_EN_NORMALIZADA"], "SIN-DOC": ["SIN_DOCUMENTO"],
-                "COMUN-1": ["VENCIMIENTO_COMUN"], "COMUN-2": ["VENCIMIENTO_COMUN"]}
+                "COMUN-1": ["VENCIMIENTO_COMUN"], "COMUN-2": ["VENCIMIENTO_COMUN"], "EN-REVISION": ["NO_AUTO_OK"]}
     assert {k: p[k]["motivos"] for k in esperado} == esperado
-    assert (m["confirmadas_si"], m["pasan"], m["dermofarm_pasan"]) == (15, 2, 2)
+    assert (m["confirmadas_si"], m["pasan"], m["dermofarm_pasan"]) == (16, 2, 2)
     # Propuesta de Dermofarm: las mas antiguas primero.
     assert [c["numero"] for c in m["dermofarm_propuesta"]] == ["DF-OK-1", "DF-OK-2"]
-    assert md.splitlines()[0] == "M0: 2 de 15 pasan"
+    assert md.splitlines()[0] == "M0: 2 de 16 pasan"
     assert p["PERSONA"]["proveedor"] == "PERSONA_FISICA" and p["PERSONA"]["cif"] is None
 
 

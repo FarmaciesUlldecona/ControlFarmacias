@@ -11,11 +11,13 @@
 --   de las lecturas vigentes guardadas en cf_lecturas_ia (no de lo que mande quien la llama). Promueve el PDF entero o
 --   nada. Comprobaciones (todas fallan cerradas, sin guardar nada): documento de PIO unico con ese archivo_hash, en
 --   PROVEEDOR_NO_SOPORTADO o REVISION, sin claim y sin facturas; confirmacion vigente SI de Pio sobre el hash de cada
---   lectura vigente del PDF y exactamente las confirmaciones recibidas; por factura: CAMPOS, destinatario OK (PIO;
+--   lectura vigente del PDF y exactamente las confirmaciones recibidas; por factura: resultado AUTO_OK (DECISION DE
+--   PIO, 2026-12-20: una lectura en REVISION no se promueve aunque tenga el SI), CAMPOS, destinatario OK (PIO;
 --   OK_DECLARADO_PIO no basta), sin vencimiento comun, vencimientos completos (D52-3: tambien los pasados), cuadre fiscal (TRAMO,
 --   SUMA_TRAMOS, RE_CORRESPONDE y RETENCION_CF si aplica), CIF normalizado con fila vigente de PIO en
 --   cf_cashflow_cif_fila, FACTURA o ABONO determinable y que no exista ya (mismo CIF y numero compactado).
---   Guarda: tipo_documento y datos_extraidos.tipo_documento.valor (FACTURA/ABONO), estado_revision VALIDADA_PIO,
+--   Guarda: tipo_documento y datos_extraidos.tipo_documento.valor (FACTURA/ABONO; origen DERIVADO:SENTIDO_IA, o
+--   DERIVADO:SIGNO si el literal no dice el tipo y el total es negativo), estado_revision VALIDADA_PIO,
 --   estado PENDIENTE_REGLA_CONCILIACION, procedencia DECISION_FUNCIONAL_PIO / CONFIRMADO_POR_PIO, cada vencimiento con
 --   su origen (LITERAL, DERIVADO:R14, DERIVADO:PLAZO, DECLARADO:PIO; D52-4) e historial PROMOCION_IA_52. El documento
 --   pasa a NORMALIZADA (su estado anterior queda en el historial).
@@ -276,6 +278,8 @@ declare
     v_total numeric;
     v_cif text;
     v_tipo text;
+    v_lit text;
+    v_origen_tipo text;
     v_vencimientos jsonb;
     v_v jsonb;
     v_signo integer;
@@ -357,8 +361,19 @@ begin
          where c.lectura_id = v_lectura.id
          order by c.registrado_at desc, c.confirmado_at desc, c.id desc
          limit 1;
+        -- DECISION DE PIO (2026-12-20): solo las lecturas AUTO_OK con su SI. Una en REVISION no se promueve aunque
+        -- tenga el SI (si hace falta alguna, la aprueba Pio una a una, fuera de la 52).
+        if v_lectura.resultado is distinct from 'AUTO_OK' then
+            raise exception 'NO_AUTO_OK:%', v_lectura.numero_factura;
+        end if;
         v_f := v_lectura.lectura;
         v_res := coalesce(v_f #> '{validacion,validadores}', '{}'::jsonb);
+        -- Literal del tipo normalizado como en cf_ia_sentido.
+        v_lit := lower(btrim(regexp_replace(regexp_replace(
+            translate(coalesce(v_f->>'tipo_documento_literal', ''),
+                      'ÀÁÂÃÄÅàáâãäåÈÉÊËèéêëÌÍÎÏìíîïÒÓÔÕÖòóôõöÙÚÛÜùúûüÇçÑñ',
+                      'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNn'),
+            '[^\x01-\x7f]', '', 'g'), '\s+', ' ', 'g')));
         v_numero := nullif(btrim(coalesce(v_f->>'numero', '')), '');
         v_fecha := public.cf_ia_fecha(v_f->>'fecha');
         v_total := public.cf_ia_num(v_f->>'total_factura');
@@ -407,16 +422,15 @@ begin
         -- Una rectificativa puede ir en los dos sentidos (REGLAS: literal que no deja claro el sentido -> REVISION).
         -- El espejo la cuenta como abono; aqui, un ABONO de total positivo sin abono, devolucion o credito explicitos
         -- en el literal no se guarda.
-        if v_tipo = 'ABONO' and public.cf_ia_num(v_f->>'total_factura') > 0
-           and lower(translate(coalesce(v_f->>'tipo_documento_literal', ''),
-                               'ÀÁÂÃÄÅàáâãäåÈÉÊËèéêëÌÍÎÏìíîïÒÓÔÕÖòóôõöÙÚÛÜùúûüÇçÑñ',
-                               'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNn'))
-               !~ '(abon|devoluci|credit)' then
+        if v_tipo = 'ABONO' and v_total > 0 and v_lit !~ '(abon|devoluci|credit)' then
             v_tipo := null;
         end if;
         if v_tipo is null then
             raise exception 'TIPO_NO_DETERMINABLE:%', v_numero;
         end if;
+        -- DECISION DE PIO (2026-12-20): sin literal que diga el tipo, el total negativo es ABONO, marcado DERIVADO:SIGNO.
+        v_origen_tipo := case when v_lit ~ '(abon|devoluci|credit|rectific|factura|carrec|cargo)'
+                              then 'DERIVADO:SENTIDO_IA' else 'DERIVADO:SIGNO' end;
         if exists (select 1 from public.facturas f
                     where f.farmacia = 'PIO' and public.cf_normalizar_cif(f.proveedor_cif) = v_cif
                       and regexp_replace(upper(coalesce(f.numero_factura, '')), '[^0-9A-Z]', '', 'g')
@@ -442,7 +456,7 @@ begin
                                'pdf_sha256', p_pdf_sha256, 'orquestador', v_lectura.orquestador,
                                'prompt', v_lectura.prompt, 'validadores', v_lectura.validadores),
             v_f || jsonb_build_object('tipo_documento', jsonb_build_object('valor', v_tipo,
-                                                                            'origen', 'DERIVADO:SENTIDO_IA')),
+                                                                            'origen', v_origen_tipo)),
             now(), now()
         ) returning id into v_factura_id;
 

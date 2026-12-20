@@ -701,6 +701,13 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           `cf_cashflow_cif_fila`, tipo no determinable, cuadre fiscal o factura ya existente. Del destinatario solo
           admite `OK` (PIO): `OK_DECLARADO_PIO` falla cerrado porque también cubre la luz de RITA de Fenie
           (`POR_CUENTA_DE_RITA`), que nunca se guarda como PIO;
+        - **solo lecturas `AUTO_OK` con el SÍ de Pio (DECISIÓN DE PIO, 2026-12-20):** una lectura cuyo resultado
+          guardado (`cf_lecturas_ia.resultado`) es `REVISION` no se promueve aunque tenga el SÍ (`NO_AUTO_OK`, en la
+          RPC, en el plan y en el M0 1.1.0); si hace falta alguna, Pio la aprueba una a una, fuera de la 52;
+        - el origen del tipo va en `datos_extraidos.tipo_documento.origen`: `DERIVADO:SENTIDO_IA` si lo dice el
+          literal; sin literal, el total negativo es ABONO marcado `DERIVADO:SIGNO` (DECISIÓN DE PIO, 2026-12-20);
+          sin literal y con total positivo, o con un literal que no dice el tipo, no se determina;
+        - todas las promovidas entran como `MERCANCIA` con conciliación de albaranes (DECISIÓN DE PIO, 2026-12-20);
         - una rectificativa puede ir en los dos sentidos: un ABONO de total positivo sin «abono», «devolución» ni
           «crédito» en el literal falla cerrado (`TIPO_NO_DETERMINABLE`), en la RPC y en el plan;
         - `promover_ia.py`, tanto `plan` como `aplicar`, solo arranca con la puerta git abierta (árbol limpio y HEAD
@@ -718,8 +725,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           aplica además de la RPC;
         - tandas de como mucho 5 facturas (DECISIÓN DE PIO, 2026-12-20): primera, las 5 de Dermofarm más antiguas;
           si sale bien, en la misma ventana, las 5 de vencimiento futuro. `aplicar` exige un plan `PLAN_OK` de menos
-          de 3 horas y revierte la tanda entera ante cualquier error. Fuera de la 52: las 12 sin tipo claro (regla
-          `DERIVADO:SIGNO` propuesta para después) y las 16 sin fila de cashflow (suministros y servicios);
+          de 3 horas y revierte la tanda entera ante cualquier error. Fuera de la 52: las 12 sin tipo claro (la regla
+          `DERIVADO:SIGNO` de la 52 solo cubre el literal vacío con total negativo, que ya salía ABONO; estas 12, en
+          una relectura o un commit posterior) y las 16 sin fila de cashflow (suministros y servicios);
         - rollback solo sin facturas promovidas (`ROLLBACK_52_CON_FACTURAS_PROMOVIDAS`). Ensayo en PG17:
           `test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`;
     - **aviso `PROVEEDOR_SIN_LECTOR`** (`cf_configuracion.aviso_proveedor_sin_lector`, que nace `false`):

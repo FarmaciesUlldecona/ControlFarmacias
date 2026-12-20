@@ -374,6 +374,13 @@ def test_promover_plan_no_ok(ensayo, tmp_path):
     assert promover.plan("RECT-1", staging, tmp_path / "rect.json") == 3
     assert _json(tmp_path / "rect.json")["fallos"] == ["TIPO_NO_DETERMINABLE:RECT-1:RECTIFICATIVA_POSITIVA"]
     assert promover.plan("RECT-2", staging, tmp_path / "rect2.json") == 0
+    # DECISION DE PIO (2026-12-20): con el SI pero en REVISION, no entra en la tanda.
+    sha_rev = _sha("en-revision")
+    _lectura(pg, sha_rev, _factura_ia("REV-1"), resultado="REVISION")
+    _marca(pg, sha_rev, "REV-1")
+    _documento(pg, sha_rev)
+    assert promover.plan("REV-1", staging, tmp_path / "rev.json") == 3
+    assert _json(tmp_path / "rev.json")["fallos"] == ["NO_PASA:REV-1:NO_AUTO_OK"]
 
 
 @pytest.mark.parametrize("args", [

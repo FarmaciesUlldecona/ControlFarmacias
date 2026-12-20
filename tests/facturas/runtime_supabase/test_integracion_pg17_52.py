@@ -203,6 +203,38 @@ def test_promueve_un_abono_con_signo_y_un_r14(pg52):
                     "where f.numero_factura = 'R14-2'") == "121.00|DERIVADO:R14"
 
 
+def test_origen_del_tipo_sentido_ia_o_signo(pg52):
+    """DECISION DE PIO (2026-12-20): sin literal que diga el tipo, el total negativo es ABONO, marcado DERIVADO:SIGNO;
+    con literal, DERIVADO:SENTIDO_IA. Sin literal y con total positivo, no se determina."""
+    casos = {"LIT-AB": ("Abono", "-10,00"), "SIN-LIT": ("", "-10,00"), "LIT-FA": ("Factura", "10,00")}
+    for numero, (literal, total) in casos.items():
+        f = _factura_ia(numero, literal=literal, total=total, vencimientos=(("15/11/2026", total),))
+        _promover(pg52, _pdf(pg52, numero, [f]))
+    assert _q(pg52, "select string_agg(numero_factura || ':' || tipo_documento || ':' || "
+                    "(datos_extraidos #>> '{tipo_documento,origen}'), ',' order by numero_factura) "
+                    "from public.facturas " + IA52) == \
+        "LIT-AB:ABONO:DERIVADO:SENTIDO_IA,LIT-FA:FACTURA:DERIVADO:SENTIDO_IA,SIN-LIT:ABONO:DERIVADO:SIGNO"
+    # Sin literal y total positivo, o con un literal que no dice el tipo: no se determina (como el validador).
+    for numero, literal, total in (("SIN-LIT-POS", "", "121.00"), ("OTRO-LIT", "Albaran", "-10,00")):
+        f = _factura_ia(numero, literal=literal, total=total, vencimientos=(("15/11/2026", total),))
+        with pytest.raises(RuntimeError, match=f"TIPO_NO_DETERMINABLE:{numero}"):
+            _promover(pg52, _pdf(pg52, numero, [f]))
+
+
+def test_solo_auto_ok_aunque_tenga_el_si(pg52):
+    """DECISION DE PIO (2026-12-20): una lectura en REVISION con el SI de Pio no se promueve; el PDF entero falla."""
+    sha = _sha("revision")
+    _lectura(pg52, sha, _factura_ia("REV-1"))
+    _lectura(pg52, sha, _factura_ia("REV-2"), resultado="REVISION")
+    for n in ("REV-1", "REV-2"):
+        _marca(pg52, sha, n)
+    _documento(pg52, sha)
+    antes = _recuentos(pg52)
+    with pytest.raises(RuntimeError, match="NO_AUTO_OK:REV-2"):
+        _promover(pg52, sha)
+    assert _recuentos(pg52) == antes
+
+
 def test_un_pdf_con_dos_facturas_se_promueve_entero(pg52):
     sha = _pdf(pg52, "dos", [_factura_ia("DOS-1"), _factura_ia("DOS-2")])
     r = _promover(pg52, sha)

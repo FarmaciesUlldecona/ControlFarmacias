@@ -627,7 +627,11 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - Código de la 52 (PREPARADA, NO APLICADA; ver REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
   `postcheck_readonly.py`, `desplegar_52.py` y `promover_ia.py` (plan READ_ONLY y aplicar por tandas), con su ensayo
   en PG17 (`test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`). Ventana el 2026-12-21, cuando
-  la web haya subido H7-LAB-2.
+  la web haya subido H7-LAB-2. Commit `a0a0a85`, subido.
+- **DECISIONES DE PIO (2026-12-20, tras `a0a0a85`):** todas las promovidas como `MERCANCIA`; solo las lecturas
+  `AUTO_OK` con su SÍ (las de REVISION, aunque tengan el SÍ, no; si hace falta alguna, Pio la aprueba una a una);
+  sin literal, el total negativo es ABONO marcado `DERIVADO:SIGNO`. Aplicado en la RPC, en `promover_ia.py` y en el
+  M0 1.1.0 (motivo `NO_AUTO_OK`), antes de la ventana.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

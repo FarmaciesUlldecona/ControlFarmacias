@@ -10,6 +10,8 @@ Confirmacion vigente de una lectura: la ultima registrada. Un ``SI`` sobre una l
 aparte (RECONFIRMAR: la 52 exige el SI sobre el hash de la lectura vigente).
 
 Motivos por los que una lectura vigente con SI no pasaria (todos los que tenga):
+- NO_AUTO_OK: el resultado guardado de la lectura (``cf_lecturas_ia.resultado``) no es AUTO_OK (1.1.0, DECISION DE
+  PIO 2026-12-20: solo AUTO_OK con su SI; las de REVISION las aprueba Pio una a una, fuera de la 52);
 - PDF_A_MEDIAS: otra factura del mismo PDF no tiene el SI vigente;
 - SIN_DOCUMENTO / DOCUMENTO_EN_<estado>: el sha del PDF no es el ``archivo_hash`` de un documento de PIO en
   PROVEEDOR_NO_SOPORTADO o REVISION;
@@ -47,7 +49,7 @@ import auditoria_readonly as ar  # noqa: E402
 from src.facturas.certificacion import validadores_ia as v  # noqa: E402
 from src.facturas.lector_ia import orquestador_staging as o  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ESTADOS_DOCUMENTO = ("PROVEEDOR_NO_SOPORTADO", "REVISION")
 VALIDADORES_FISCALES = ("TRAMO", "SUMA_TRAMOS", "RE_CORRESPONDE", "RETENCION_CF")
 DESTINATARIO_OK = ("OK", "OK_DECLARADO_PIO")
@@ -93,10 +95,12 @@ def _vigentes(lecturas: list[list]) -> tuple[dict, set]:
 
 
 def motivos(f: dict, *, pdf_completo: bool, estado_doc: str | None, decision: str | None, filas: dict,
-            existentes: set) -> list[str]:
+            existentes: set, resultado: str | None = None) -> list[str]:
     m: list[str] = []
     val = f.get("validacion") or {}
     res = val.get("validadores") or {}
+    if resultado != "AUTO_OK":
+        m.append("NO_AUTO_OK")
     if not pdf_completo:
         m.append("PDF_A_MEDIAS")
     if estado_doc is None:
@@ -155,7 +159,7 @@ def medir(d: dict, destinatarios: dict) -> dict:
             f = r[4] if isinstance(r[4], dict) else json.loads(r[4])
             decision = (destinatarios.get(sha) or {}).get("decision")
             m = motivos(f, pdf_completo=completo, estado_doc=docs.get(sha), decision=decision, filas=filas,
-                        existentes=existentes)
+                        existentes=existentes, resultado=r[6])
             cif = cif_normal(f.get("emisor_cif"))
             sentido = v.sentido_por_documento(f)
             vencimientos = [e for e in o.vencimientos_excel(f, f.get("validacion") or {}) if o._completo(e)]
