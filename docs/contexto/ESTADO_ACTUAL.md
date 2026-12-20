@@ -601,11 +601,23 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 
 - Decisiones de Pio del 2026-12-18 (reglas en REGLAS_CRITICAS, «Desde el 2026-12-20»), en sombra y sin aflojar
   ningún validador: prompt v4 que pide el total de la factura y la RE de cada tramo; relectura, una vez, de las
-  lecturas de un prompt anterior con alguna factura en REVISION (salvo RITA, APARTAR, PDF retirado o con marca de
-  Pio); importe R14 con el total a pagar cuando no se lee el total de la factura; fechas con espacios (TOTALCARE);
-  contador de N = 5 por CIF normalizado.
+  lecturas de un prompt anterior con alguna factura en REVISION (salvo RITA, APARTAR, PDF retirado o con marca o
+  comentario de Pio); importe R14 con el total a pagar cuando no se lee el total de la factura; fechas con espacios
+  (TOTALCARE); contador de N = 5 por CIF normalizado.
 - Medido el 18/12 sobre el staging: de las 16 `CAMPOS:FALLO`, 15 sin total de la factura y 1 por la fecha de
-  TOTALCARE. El resultado de la relectura se mide tras la primera pasada con la 0.10.0.
+  TOTALCARE.
+- Resultado (pasadas de Pio del 20/12 a las 09:07 y 09:16, con la tarea programada): releídas las 28, 10 pasan a
+  `AUTO_OK` y 18 siguen en REVISION (sobre todo `SUMA_TRAMOS:DESCUADRE` y `FORMA_DE_PAGO_SIN_FECHA`); el escritor
+  registró las lecturas nuevas en la base con estado OK.
+
+### Revisión de la mañana con el banco y medición M0 de la 52 (2026-12-20)
+
+- `revisar_noche.py` 1.1.0 (DECISIÓN DE PIO 2026-12-20): la tarea «ControlFarmacias - Banco F1 en sombra» (07:00,
+  creada por Pio) sale en la revisión de cada mañana. Su 0 es BANCO OK y su 1 es ATENCIÓN del banco (se informa, no
+  es causa de la noche); otro código, sin ejecutar el día siguiente, en ejecución o no encontrada sí lo son.
+- `pruebas/auditoria_52/medicion_m0.py` 1.0.0, READ_ONLY por la puerta del 2AT y probado en PG17: de las lecturas IA
+  confirmadas SI, cuántas pasarían hoy cada comprobación de la 52 y por qué no las demás, con la propuesta de la
+  primera tanda de Dermofarm (D52-6). No promueve nada. Se ejecuta tras el commit y antes de las 20:00.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

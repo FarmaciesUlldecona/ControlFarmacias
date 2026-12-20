@@ -14,7 +14,9 @@ Causas de ATENCIÓN (cualquiera):
   la 54, con la expresion SQL de ``sql_54``: vale antes y despues de la 54);
 - flags distintos de t|t|f|{PIO}; operacion no limpia (claims, locks, NORMALIZANDO, workers, tolerancia);
 - importacion de Cashflow en la ventana en ERROR sin una OK posterior;
-- tareas con ultimo resultado distinto de 0, en ejecucion o no encontradas.
+- tareas con ultimo resultado distinto de 0, en ejecucion o no encontradas;
+- (1.1.0) la tarea del banco F1 en sombra: no encontrada, en ejecucion, sin ejecutar el dia siguiente o con un codigo
+  distinto de 0 (BANCO OK) y 1 (ATENCION del banco, que se informa pero no es causa de la noche).
 
 Uso: revisar_noche.py <AAAA-MM-DD> <carpeta_salida>   (escribe noche_<fecha>.json y noche_<fecha>.md fuera del repo)
 """
@@ -32,9 +34,15 @@ sys.path.insert(0, str(ROOT / "pruebas/auditoria_54"))
 import auditoria_readonly as ar  # noqa: E402
 import sql_54 as S  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 FLAGS_NOCHE = [True, True, False, "{PIO}"]
 TAREAS_NOCHE = ar.TAREAS_ESPERADAS + (ar.TAREA_CASHFLOW,)
+# 1.1.0 (DECISION DE PIO 2026-12-20): la tarea del banco F1 en sombra (07:00) sale en la revision de cada manana. Sus
+# codigos son los de ejecutar_banco_f1.ps1: 0 BANCO OK y 1 ATENCION DEL BANCO (vencidos sin cargo, cargos sin
+# vencimiento: es su informe, no un fallo de la noche); cualquier otro (2 salida o uso, 3 conexion ilegible, 4 Python
+# no arranco) es TAREA_CON_ERROR. Sin ejecucion el dia siguiente a la noche: BANCO_SIN_EJECUTAR.
+TAREA_BANCO = "ControlFarmacias - Banco F1 en sombra"
+RESULTADOS_BANCO = {0: "BANCO OK", 1: "ATENCIÓN DEL BANCO (ver su informe)"}
 
 
 def ventana(fecha: date) -> tuple[str, str]:
@@ -157,7 +165,32 @@ def causas(d: dict, tareas: dict) -> list[str]:
                 c.append(f"TAREA_EN_EJECUCION:{nombre}")
             elif t.get("resultado") not in (0, None):
                 c.append(f"TAREA_CON_ERROR:{nombre}:{t['resultado']}")
+        c += causas_banco(por_nombre.get(unicodedata.normalize("NFC", TAREA_BANCO)), d.get("fecha_noche"))
     return c
+
+
+def causas_banco(t: dict | None, fecha_noche: str | None) -> list[str]:
+    """La tarea del banco: no encontrada, en ejecucion, sin ejecutar el dia siguiente a la noche (UTC: las 07:00 de
+    Madrid son las 05:00 o 06:00 UTC del mismo dia) o con un codigo que no es ni 0 ni 1."""
+    if t is None:
+        return [f"TAREA_NO_ENCONTRADA:{TAREA_BANCO}"]
+    if t["estado"] == "Running":
+        return [f"TAREA_EN_EJECUCION:{TAREA_BANCO}"]
+    if fecha_noche and (t.get("ultima") or "")[:10] < (date.fromisoformat(fecha_noche) + timedelta(days=1)).isoformat():
+        return ["BANCO_SIN_EJECUTAR"]
+    if t.get("resultado") not in RESULTADOS_BANCO:
+        return [f"TAREA_CON_ERROR:{TAREA_BANCO}:{t.get('resultado')}"]
+    return []
+
+
+def linea_banco(d: dict) -> str:
+    por_nombre = {unicodedata.normalize("NFC", t["nombre"]): t for t in d["tareas"].get("tareas", [])}
+    t = por_nombre.get(unicodedata.normalize("NFC", TAREA_BANCO))
+    if t is None:
+        return "- Banco F1 en sombra: tarea no encontrada."
+    resultado = t.get("resultado")
+    texto = RESULTADOS_BANCO.get(resultado, f"código {resultado}")
+    return f"- Banco F1 en sombra: {texto}, última ejecución {t.get('ultima') or '-'} (UTC)."
 
 
 def informe(fecha: date, d: dict, c: list[str]) -> str:
@@ -189,7 +222,8 @@ def informe(fecha: date, d: dict, c: list[str]) -> str:
                f"vigente desde {d['cashflow_vigente'][1]}.",
                f"- Albaranes de PIO: {d['albaranes'][0]} (último {d['albaranes'][1]}); cambios en la ventana: "
                f"{d['cambios_albaranes'] or 'ninguno'}.",
-               f"- Tareas: {[(t['nombre'], t['estado'], t.get('resultado')) for t in d['tareas'].get('tareas', [])]}."]
+               f"- Tareas: {[(t['nombre'], t['estado'], t.get('resultado')) for t in d['tareas'].get('tareas', [])]}.",
+               linea_banco(d)]
     return "\n".join(lineas) + "\n"
 
 
@@ -198,6 +232,7 @@ def revisar(fecha: date, carpeta: Path) -> int:
     carpeta.mkdir(parents=True, exist_ok=True)
     _, d = ar._ejecutar_lectura(leer(fecha))
     d["tareas"] = ar._tareas()
+    d["fecha_noche"] = fecha.isoformat()
     c = causas(d, d["tareas"])
     d.update({"version": VERSION, "fecha_noche": fecha.isoformat(), "causas": c,
               "veredicto": "NOCHE OK" if not c else "ATENCIÓN"})

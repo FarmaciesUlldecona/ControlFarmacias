@@ -43,9 +43,17 @@ def _cargar(nombre: str, ruta):
     return modulo
 
 
-def _tareas(resultado=0, estado="Ready"):
-    return {"tareas": [{"nombre": t, "estado": estado, "proxima": None, "ultima": None, "resultado": resultado}
-                       for t in ar.TAREAS_ESPERADAS + (ar.TAREA_CASHFLOW,)]}
+BANCO = "ControlFarmacias - Banco F1 en sombra"
+
+
+def _tareas(resultado=0, estado="Ready", banco=(0, "2026-06-11T06:00:05.0000000Z", "Ready")):
+    """Las tareas de la noche y la del banco F1 (``banco`` = (resultado, ultima, estado); None: no existe)."""
+    tareas = [{"nombre": t, "estado": estado, "proxima": None, "ultima": None, "resultado": resultado}
+              for t in ar.TAREAS_ESPERADAS + (ar.TAREA_CASHFLOW,)]
+    if banco is not None:
+        tareas.append({"nombre": BANCO, "estado": banco[2], "proxima": None, "ultima": banco[1],
+                       "resultado": banco[0]})
+    return {"tareas": tareas}
 
 
 @pytest.fixture
@@ -165,6 +173,28 @@ def test_cada_causa_de_atencion(lectura_pg17, tmp_path, monkeypatch):
     assert "CIF_SIN_NORMALIZAR:1" in c and "FACTURAS_SIN_CIF:1" in c and "CASHFLOW_ERROR" in c
     assert sum(1 for x in c if x.startswith("TAREA_CON_ERROR:")) == len(ar.TAREAS_ESPERADAS) + 1
     assert md.splitlines()[0] == "ATENCIÓN: " + "; ".join(c)
+
+
+@pytest.mark.parametrize(("banco", "causa", "texto"), [
+    ((0, "2026-06-11T06:00:05Z", "Ready"), None, "Banco F1 en sombra: BANCO OK"),
+    ((1, "2026-06-11T06:00:05Z", "Ready"), None, "Banco F1 en sombra: ATENCIÓN DEL BANCO"),
+    ((3, "2026-06-11T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:3", "código 3"),
+    ((4, "2026-06-12T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:4", "código 4"),
+    ((0, "2026-06-10T06:00:05Z", "Ready"), "BANCO_SIN_EJECUTAR", "BANCO OK"),
+    ((0, None, "Ready"), "BANCO_SIN_EJECUTAR", "última ejecución -"),
+    ((267009, "2026-06-11T06:00:05Z", "Running"), f"TAREA_EN_EJECUCION:{BANCO}", "código 267009"),
+    (None, f"TAREA_NO_ENCONTRADA:{BANCO}", "tarea no encontrada"),
+])
+def test_la_tarea_del_banco_sale_en_la_revision(lectura_pg17, tmp_path, monkeypatch, banco, causa, texto):
+    """DECISION DE PIO 2026-12-20: 0 y 1 son resultados del banco (1 se informa, no es causa de la noche)."""
+    pg = lectura_pg17("54")
+    pg.sql(FLAGS_ON)
+    _noche(pg, FECHA)
+    monkeypatch.setattr(ar, "_tareas", lambda: _tareas(banco=banco))
+    codigo, md, datos = _revisar(tmp_path)
+    assert datos["causas"] == ([causa] if causa else [])
+    assert codigo == (3 if causa else 0)
+    assert texto in md
 
 
 def test_noche_en_curso_y_cashflow_error_corregido(lectura_pg17, tmp_path):
