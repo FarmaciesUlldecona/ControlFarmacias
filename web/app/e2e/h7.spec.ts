@@ -11,6 +11,11 @@ async function sinDesbordar(page: Page, ancho: number) {
 }
 const celda = (page: Page, clave: string) => page.locator(`[data-cf-celda="${clave}"]`);
 const saldo = (page: Page, columna: string) => page.locator(`[data-cf-saldo="${columna}"] .cf-num`);
+/** H7-NAV-1: primera columna a la vista dentro del marco de la tabla (a la derecha de la columna fija), por su clave. */
+const primeraVisible = (page: Page) => page.locator('.cf-tabla-marco').evaluate((el) => {
+  const izq = el.getBoundingClientRect().left + (el.querySelector('thead .cf-esquina')?.getBoundingClientRect().width ?? 0);
+  return [...el.querySelectorAll('thead th[data-cf-columna]')].find((th) => th.getBoundingClientRect().left >= izq - 2)?.getAttribute('data-cf-columna') ?? null;
+});
 
 test.describe('PC 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -26,8 +31,10 @@ test.describe('PC 1440', () => {
     await expect(page.locator('[data-cf-escala="decenas"]')).toHaveAttribute('aria-pressed', 'true');
     const cols = page.locator('[data-cf-columna]');
     // H7-REAL-11: todo el horizonte (12 meses tras la última decena real, 01–10/11/2026).
-    await expect(cols).toHaveCount(39);
-    await expect(cols.first()).toHaveAttribute('data-cf-columna', '2026-10-11');
+    // H7-NAV-1: y antes, hasta 12 meses atrás (desde 01–10/11/2025: 34 decenas más); al abrir, la de siempre a la vista.
+    await expect(cols).toHaveCount(39 + 34);
+    await expect(cols.first()).toHaveAttribute('data-cf-columna', '2025-11-01');
+    await expect.poll(() => primeraVisible(page)).toBe('2026-10-11');
     await expect(cols.last()).toHaveAttribute('data-cf-columna', '2027-11-01');
     await expect(page.locator('[data-cf-columna="2026-11-01"]')).toHaveAttribute('data-cf-tipo', 'real');
     await expect(page.locator('[data-cf-columna="2026-11-11"]')).toHaveAttribute('data-cf-tipo', 'previsto');
@@ -85,8 +92,10 @@ test.describe('PC 1440', () => {
     await expect(page).toHaveURL(/escala=mes/);
     await expect(page).toHaveURL(/cuenta=RITA/);
     const cols = page.locator('[data-cf-columna]');
-    await expect(cols).toHaveCount(16); // H7-REAL-11: de 08/2026 al mes del final del horizonte (11/2027)
-    await expect(cols.first()).toHaveAttribute('data-cf-columna', '2026-08');
+    // H7-REAL-11: de 08/2026 al mes del final del horizonte (11/2027); H7-NAV-1: y antes, desde 11/2025 (9 meses más).
+    await expect(cols).toHaveCount(16 + 9);
+    await expect(cols.first()).toHaveAttribute('data-cf-columna', '2025-11');
+    await expect.poll(() => primeraVisible(page)).toBe('2026-08');
     await expect(page.locator('[data-cf-columna="2026-11"]')).toHaveAttribute('data-cf-tipo', 'mixto');
     await expect(page.locator('[data-cf-columna="2026-12"]')).toHaveAttribute('data-cf-tipo', 'previsto');
     // RITA nunca tiene vencimientos del sistema.
@@ -254,8 +263,11 @@ test.describe('PC 1440', () => {
     await expect(rep.locator('[data-cf-marca-anio]')).toHaveAttribute('title', /^Año anterior: 21–31 mar 2026, −6\.000,00\s€$/);
     await expect(rep.locator('[data-cf-marca-media]')).toHaveCount(0);
     await expect(celda(page, 'RS Gastos generales|Reparación cámara frigorífica|2027-02')).toHaveAttribute('data-cf-tipo', 'vacia');
-    // Terminado: sin cifra a futuro (H7-REAL-11: sin ninguna cifra a la vista, la fila no se muestra); en su bloque.
-    await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Mantenimiento antiguo"]')).toHaveCount(0);
+    // Terminado: sin cifra a futuro; en su bloque. H7-NAV-1 (Pío, 19/12/2026: visibilidad por todas las columnas): su real
+    // de los meses pasados está en la tabla, así que la fila se muestra, con el futuro vacío.
+    await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Mantenimiento antiguo"]')).toHaveCount(1);
+    await expect(celda(page, 'RS Gastos generales|Mantenimiento antiguo|2026-07')).toHaveAttribute('data-cf-tipo', 'real');
+    await expect(celda(page, 'RS Gastos generales|Mantenimiento antiguo|2026-12')).toHaveAttribute('data-cf-tipo', 'vacia');
     await expect(page.locator('[data-cf-terminado="PIO|Mantenimiento antiguo"]')).toContainText('último movimiento 20/07/2026');
     await rep.locator('button').evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await rep.locator('button').click();
@@ -367,7 +379,9 @@ test.describe('Cabecera y primera columna fijas (1440 × 900)', () => {
       await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
       await page.locator(`[data-cf-escala="${escala}"]`).click();
       await expect(page.locator(`[data-cf-escala="${escala}"]`)).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('[data-cf-columna]').first()).toHaveAttribute('data-cf-columna', escala === 'mes' ? '2026-08' : '2026-10-11');
+      // H7-NAV-1: la primera a la vista al abrir (antes hay 12 meses pasados).
+      const primera = escala === 'mes' ? '2026-08' : '2026-10-11';
+      await expect.poll(() => primeraVisible(page)).toBe(primera);
       for (const vista of ['PIO', 'RITA', 'CONSOLIDADO'] as const) {
         await page.locator(`[data-cf-cuenta="${vista}"]`).click();
         const marco = page.locator('.cf-tabla-marco');
@@ -383,7 +397,7 @@ test.describe('Cabecera y primera columna fijas (1440 × 900)', () => {
         // Vertical.
         await marco.evaluate((el) => { el.scrollTop = 600; });
         expect(await marco.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-        const cab = (await page.locator('[data-cf-columna]').first().boundingBox())!;
+        const cab = (await page.locator(`[data-cf-columna="${primera}"]`).boundingBox())!;
         expect(cab.y).toBeGreaterThanOrEqual(m.y - 1);
         expect(cab.y + cab.height).toBeLessThanOrEqual(m.y + m.height);
         expect(cab.y - m.y).toBeLessThan(4); // pegada arriba del marco

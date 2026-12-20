@@ -33,10 +33,10 @@ async function pulsar(page: Page, clave: string) {
   await b.click();
   await expect(page.locator('[data-cf-desglose]')).toBeVisible();
 }
-/** Índice de la primera columna visible a la derecha de la primera columna fija. */
+/** Primera columna visible a la derecha de la primera columna fija (H7-NAV-1: por su clave; antes hay 12 meses pasados). */
 const primeraVisible = (page: Page) => page.locator('.cf-tabla-marco').evaluate((el) => {
   const izq = el.getBoundingClientRect().left + (el.querySelector('thead .cf-esquina')?.getBoundingClientRect().width ?? 0);
-  return [...el.querySelectorAll('thead th[data-cf-columna]')].findIndex((th) => th.getBoundingClientRect().left >= izq - 2);
+  return [...el.querySelectorAll('thead th[data-cf-columna]')].find((th) => th.getBoundingClientRect().left >= izq - 2)?.getAttribute('data-cf-columna') ?? null;
 });
 /** Anular un apunte suelto de la sección por su nota (deja el almacén como estaba). */
 async function anularSuelto(page: Page, nota: string) {
@@ -59,15 +59,15 @@ test.describe('PC 1440', () => {
     await abrir(page, 'PIO');
     const cols = page.locator('[data-cf-columna]');
     await expect(cols.last()).toHaveAttribute('data-cf-columna', '2027-11-01');
-    expect(await primeraVisible(page)).toBe(0); // 11–20/10, 21–31/10, 1–10/11 y hoy (11–20/11)
+    expect(await primeraVisible(page)).toBe('2026-10-11'); // 11–20/10, 21–31/10, 1–10/11 y hoy (11–20/11)
     await page.locator('[data-cf-navegar="siguiente"]').click();
-    expect(await primeraVisible(page)).toBe(3);
+    expect(await primeraVisible(page)).toBe('2026-11-11');
     await page.locator('[data-cf-navegar="siguiente"]').click();
-    expect(await primeraVisible(page)).toBe(6);
+    expect(await primeraVisible(page)).toBe('2026-12-11');
     await page.locator('[data-cf-navegar="anterior"]').click();
-    expect(await primeraVisible(page)).toBe(3);
+    expect(await primeraVisible(page)).toBe('2026-11-11');
     await page.locator('[data-cf-navegar="hoy"]').click();
-    expect(await primeraVisible(page)).toBe(0);
+    expect(await primeraVisible(page)).toBe('2026-10-11');
     // Hasta el final: la última decena del horizonte se puede ver.
     for (let i = 0; i < 14; i++) await page.locator('[data-cf-navegar="siguiente"]').click();
     await expect(cols.last()).toBeInViewport();
@@ -174,8 +174,16 @@ test.describe('PC 1440', () => {
   test('filas: sin cifras a la vista, ocultas; en el consolidado, cada concepto con su cuenta (dos filas si está en las dos)', async ({ page }) => {
     await abrir(page, 'PIO');
     await desplegar(page, 'RS Gastos generales');
-    await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Mantenimiento antiguo"]')).toHaveCount(0);
+    // H7-NAV-1 (Pío, 19/12/2026): la visibilidad mira todas las columnas, también los 12 meses pasados: «Mantenimiento
+    // antiguo» (real hasta 07/2026) se muestra.
+    await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Mantenimiento antiguo"]')).toHaveCount(1);
     await expect(page.locator('[data-cf-tabla="PIO"] [data-cf-concepto="Reparación cámara frigorífica"]')).toBeVisible(); // marzo de 2027
+    // Sin ninguna cifra en las columnas (RITA «Cobros app mòbil»: un cobro de 10/2025, antes de los 12 meses): oculta. Su
+    // previsión reconstruida de 10/2026 (año anterior) no cuenta para mostrarla.
+    await page.locator('[data-cf-cuenta="RITA"]').click();
+    await expect(page.locator('[data-cf-tabla="RITA"]')).toBeVisible({ timeout: 15000 });
+    await desplegar(page, 'RE Bizum (cobro)');
+    await expect(page.locator('[data-cf-tabla="RITA"] [data-cf-concepto="Cobros app mòbil"]')).toHaveCount(0);
     await page.locator('[data-cf-cuenta="CONSOLIDADO"]').click();
     const t = page.locator('[data-cf-tabla="CONSOLIDADO"]');
     await desplegar(page, 'RS Gastos generales');

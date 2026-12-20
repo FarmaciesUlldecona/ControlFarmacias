@@ -263,6 +263,16 @@
 .cf-marca-parcial.estatico { margin: 0 2px 0 4px; }
 .cf-parcial p { margin: 0 0 6px; }
 .cf-indicador-titulo[data-cf-operativo-titulo] { margin-left: 6px; }
+/* H7-NAV-1: columna pasada: debajo de lo real, la previsión reconstruida (gris, con su marca) y la diferencia. */
+.cf-prev { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; max-width: 100%; margin-top: 2px; padding-top: 3px; border-top: 1px dashed var(--borde-suave); font-size: var(--cf-tam-min); line-height: 1.3; color: var(--tenue); white-space: nowrap; }
+.cf-prev-cifra { display: inline-flex; align-items: center; gap: 2px; }
+.cf-prev .cf-num { font-weight: 600; }
+.cf-prev-dif { color: var(--gris-texto); }
+.cf-prev-dif.distinta { color: var(--naranja-texto); font-weight: 700; }
+.cf-marca-venc { display: inline-block; min-width: 13px; padding: 0 3px; border-radius: 4px; font-size: var(--cf-tam-min); line-height: 16px; font-weight: 800; text-align: center; color: #fff; background: var(--primario); }
+.cf-prev .estatico { margin: 0 3px 0 0; }
+.cf-desglose-prevision { border-top: 2px dashed var(--borde-suave); padding-top: 12px; }
+.cf-desglose-prevision h3 .insignia { margin-left: 8px; vertical-align: 2px; }
 /* H7-REAL-4: indicador de control de la previsión, junto al gráfico. */
 .cf-indicador { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--gris-fondo); font-size: var(--cf-tam-indicador); }
 .cf-indicador-titulo { font-weight: 700; }

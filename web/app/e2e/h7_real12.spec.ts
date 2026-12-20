@@ -86,29 +86,32 @@ test.describe('PC 1440', () => {
     const bon = fila(page, 'LIQUIDACIÓ COLEGI PIO');
     await expect(bon).toHaveAttribute('data-cf-siempre-visible', 'excel');
     await expect(bon.locator('[data-cf-hueco-etiqueta]')).toHaveCount(0);
-    await expect(bon.locator('td:not(.vacia)')).toHaveCount(0);
+    // H7-NAV-1: sin ninguna cifra real; en las columnas pasadas puede llevar solo su previsión reconstruida («—»).
+    await expect(bon.locator('td:not(.vacia):not(.con-prev)')).toHaveCount(0);
   });
 
   test('«Mostrar conceptos vacíos»: desmarcada por defecto; muestra los conceptos sin cifras; recordada al recargar', async ({ page }) => {
-    await abrir(page, 'PIO');
+    await abrir(page, 'RITA');
     const casilla = page.locator('[data-cf-mostrar-vacios]');
     await expect(casilla).not.toBeChecked();
     await expect(casilla.locator('xpath=..')).toHaveText('Mostrar conceptos vacíos');
-    await desplegar(page, 'RS Gastos generales');
-    // «Mantenimiento antiguo» (real hasta 07/2026, terminado) no tiene cifras en las columnas: oculto.
-    await expect(fila(page, 'Mantenimiento antiguo')).toHaveCount(0);
+    await desplegar(page, 'RE Bizum (cobro)');
+    // «Cobros app mòbil» (un cobro de 10/2025, antes de los 12 meses de la tabla, H7-NAV-1) no tiene cifras en las
+    // columnas: oculto. Su previsión reconstruida de las columnas pasadas no cuenta (Pío, 19/12/2026).
+    await expect(fila(page, 'Cobros app mòbil')).toHaveCount(0);
     await casilla.check();
-    await expect(fila(page, 'Mantenimiento antiguo')).toHaveCount(1);
-    await expect(fila(page, 'Mantenimiento antiguo').locator('td:not(.vacia)')).toHaveCount(0);
+    await expect(fila(page, 'Cobros app mòbil')).toHaveCount(1);
+    await expect(fila(page, 'Cobros app mòbil').locator('td:not(.vacia):not(.con-prev)')).toHaveCount(0);
     await page.locator('.cf-controles').evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await capturar(page, 'pc1440_real12_conceptos_vacios.png');
     await page.reload();
     await expect(page.locator('[data-contrato-ok="cashflow"]')).toBeVisible();
     await expect(page.locator('[data-cf-mostrar-vacios]')).toBeChecked();
-    await desplegar(page, 'RS Gastos generales');
-    await expect(fila(page, 'Mantenimiento antiguo')).toHaveCount(1);
+    await expect(page.locator('[data-cf-tabla="RITA"]')).toBeVisible({ timeout: 15000 });
+    await desplegar(page, 'RE Bizum (cobro)');
+    await expect(fila(page, 'Cobros app mòbil')).toHaveCount(1);
     await page.locator('[data-cf-mostrar-vacios]').uncheck();
-    await expect(fila(page, 'Mantenimiento antiguo')).toHaveCount(0);
+    await expect(fila(page, 'Cobros app mòbil')).toHaveCount(0);
     await page.reload();
     await expect(page.locator('[data-cf-mostrar-vacios]')).not.toBeChecked();
   });
@@ -156,11 +159,12 @@ test.describe('PC 1440', () => {
     await capturar(page, 'pc1440_real12_baja_sueldo_titular.png');
     await page.keyboard.press('Escape');
     // DERMOFARMACIA de PIO (un solo nombre, con DERMOPHARMACIE fusionado): marzo de 2027 sin el año anterior (antes −200).
-    // Sin ninguna cifra en las columnas ya no sale (H7-REAL-11); con «Mostrar conceptos vacíos», con su «(baja)».
+    // H7-NAV-1 (Pío, 19/12/2026): con su real de los meses pasados en la tabla, la fila sale sin «Mostrar conceptos
+    // vacíos», con su «(baja)».
     await page.locator('[data-cf-escala="mes"]').click();
     await desplegar(page, 'RS Proveedores');
     const dermo = fila(page, 'DERMOFARMACIA PERFUMERIA SL');
-    await expect(dermo).toHaveCount(0);
+    await expect(dermo).toHaveCount(1);
     await page.locator('[data-cf-mostrar-vacios]').check();
     await expect(dermo.locator('[data-cf-baja-etiqueta]')).toHaveText(' (baja)');
     await expect(celda(page, 'RS Proveedores|DERMOFARMACIA PERFUMERIA SL|2027-03')).toHaveAttribute('data-cf-tipo', 'vacia');

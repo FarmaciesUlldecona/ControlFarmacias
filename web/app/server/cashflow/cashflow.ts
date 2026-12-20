@@ -2353,11 +2353,11 @@ export interface CeldaColumna {
 function tipoDe(reales: boolean[]): TipoColumna {
   return reales.every((x) => x) ? 'real' : reales.some((x) => x) ? 'mixto' : 'previsto';
 }
-export function tipoColumna(v: ResultadoVista, col: Columna): TipoColumna {
+export function tipoColumna(v: Pick<ResultadoVista, 'decenas'>, col: Columna): TipoColumna {
   return tipoDe(col.decenas.map((d) => v.decenas[d]?.real ?? false));
 }
 /** Celda de una línea en una columna (null = sin movimientos). */
-export function celdaColumna(l: Linea, col: Columna, v: ResultadoVista): CeldaColumna | null {
+export function celdaColumna(l: Linea, col: Columna, v: Pick<ResultadoVista, 'decenas'>): CeldaColumna | null {
   const cs = col.decenas.map((d) => l.celdas[d]).filter((c): c is Celda => c !== undefined);
   if (cs.length === 0) return null;
   const usadas = cs.filter((c) => c.en_saldo);
@@ -2369,7 +2369,7 @@ export function celdaColumna(l: Linea, col: Columna, v: ResultadoVista): CeldaCo
   };
 }
 /** Total de una categoría en una columna. */
-export function totalCategoria(ls: readonly Linea[], col: Columna, v: ResultadoVista): CeldaColumna | null {
+export function totalCategoria(ls: readonly Linea[], col: Columna, v: Pick<ResultadoVista, 'decenas'>): CeldaColumna | null {
   const cs = ls.map((l) => celdaColumna(l, col, v)).filter((c): c is CeldaColumna => c !== null);
   if (cs.length === 0) return null;
   return {

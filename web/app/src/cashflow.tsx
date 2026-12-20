@@ -26,6 +26,11 @@ import { useApiRecargable } from './api.ts';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
 import { Cabecera, MOVIL, useMedia } from './ui.tsx';
 import { guardarPlegado, leerPlegado, resumenAvisosSaldo, type TipoAvisoSaldo } from './avisos_saldo.ts';
+import {
+  TEXTO_EXCEL_NO_DISPONIBLE, TEXTO_PREVISION_RECONSTRUIDA, columnaPasada, columnasConPasado, cortesPasados, previsionCorte,
+  type Entrada, type PrevisionCorte,
+} from '../server/cashflow/pasado.ts';
+import type { PeticionPasado, RespuestaPasado } from './pasado.worker.ts';
 import { Dialogo, FormularioApunte, SeccionApuntes, Sugerencia, contextoDe, type CeldaFija } from './cashflow_apuntes.tsx';
 
 // ---------------------------------------------------------------------------
@@ -490,6 +495,8 @@ function IndicadorVariacion({ r }: { r: ResultadoCashflow }) {
 
 interface Abrir {
   titulo: string; col: Columna; celda: CeldaColumna | null; externo?: boolean; incluye?: string[];
+  /** H7-NAV-1: columna pasada: previsión reconstruida (undefined = no aplica; null = no había previsión). */
+  prevision?: CeldaColumna | null;
   /** H7-AP1: celda de un concepto en la vista de una cuenta: desde ella se anota un apunte manual. */
   linea?: {
     cuenta: VistaCuenta; categoria: string; concepto: string; incluye: string[]; baja?: Linea['baja'];
@@ -528,9 +535,55 @@ function textoAnio(cs: readonly Celda[]): string {
     .map((b) => `${textoDecenaLargo(b.clave)}, ${eurosExactos(b.importe)}`).join('; ');
 }
 
-function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }: {
+/** H7-NAV-1: marca de la fuente de la previsión reconstruida (la que manda: apunte, vencimientos, año anterior o media). */
+export function marcaPrevision(p: CeldaColumna): { texto: string; clase: string; titulo: string } | null {
+  const cs = p.celdas.flatMap((x) => (x.partes.length ? x.partes : [x])).filter((x) => x.en_saldo);
+  if (cs.some((x) => x.fuente === 'MANUAL')) return { texto: 'a', clase: 'cf-marca-apunte', titulo: TEXTO_FUENTE.MANUAL };
+  if (cs.some((x) => x.fuente === 'VENCIMIENTOS')) return { texto: 'v', clase: 'cf-marca-venc', titulo: TEXTO_FUENTE.VENCIMIENTOS };
+  const estim = cs.filter((x) => x.fuente === 'MEDIA' || x.suma_media !== null);
+  if (estim.some((x) => x.media?.regla === 'ANIO_ANTERIOR')) return { texto: 'año', clase: 'cf-marca-anio', titulo: 'Año anterior' };
+  if (estim.length > 0) return { texto: 'm', clase: 'cf-marca-media', titulo: 'Media calculada' };
+  return null;
+}
+/** H7-NAV-1: real − previsto (con signo); null si falta alguno de los dos. */
+export function diferenciaPrevision(real: Importe, previsto: Importe): Importe {
+  return real === null || previsto === null ? null : Math.round((real - previsto) * 100) / 100;
+}
+
+/** H7-NAV-1: debajo de lo real de una columna pasada: la previsión reconstruida, su marca y la diferencia. */
+function LineaPrevision({ real, p }: { real: Importe | undefined; p: CeldaColumna }) {
+  const m = marcaPrevision(p);
+  const dif = real === undefined ? null : diferenciaPrevision(real, p.importe);
+  return (
+    <span className="cf-prev" data-cf-prevision={p.importe ?? 'pendiente'} title={`Previsión reconstruida: ${eurosExactos(p.importe)}${m ? ` (${m.titulo})` : ''}`}>
+      {/* En 96 px no cabe «prev.»: la marca de la fuente delante de la cifra; la línea discontinua la separa de lo real. */}
+      <span className="cf-prev-cifra" aria-label={`previsto ${eurosExactos(p.importe)}`}>
+        {m && <span className={`${m.clase} estatico`} title={m.titulo} data-cf-prevision-marca={m.texto}>{m.texto}</span>}
+        <span className="cf-num">{p.importe === null ? 'pend.' : cifra(p.importe)}</span></span>
+      {real !== undefined && (
+        <span className={`cf-prev-dif${dif !== null && Math.round(dif) !== 0 ? ' distinta' : ''}`} data-cf-prevision-dif={dif ?? ''}>dif. {dif === null ? '—' : cifra(dif)}</span>
+      )}
+    </span>
+  );
+}
+
+function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false, prev }: {
   c: CeldaColumna | null; col: Columna; titulo: string; onAbrir: (a: Abrir) => void; clave: string; linea?: Abrir['linea']; previsto?: boolean;
+  /** H7-NAV-1: previsión reconstruida de una columna pasada (undefined = no aplica; null = no había previsión). */
+  prev?: CeldaColumna | null;
 }) {
+  if (c === null && prev) {
+    // H7-NAV-1: sin real en la columna pasada, pero con previsión: se ve (y se abre, solo lectura).
+    return (
+      <td className={`cf-c real con-prev${col.actual ? ' actual' : ''}`} data-cf-celda={clave} data-cf-tipo="real" data-cf-fuente="real">
+        <button type="button" className="cf-cbtn" onClick={() => onAbrir({ titulo, col, celda: null, linea, prevision: prev })}
+          title={`${titulo} · ${textoColumnaLargo(col)}: sin movimientos reales; previsto ${eurosExactos(prev.importe)} (ver de dónde sale)`}>
+          <span className="cf-linea1"><span className="cf-num">—</span></span>
+          <LineaPrevision real={undefined} p={prev} />
+        </button>
+      </td>
+    );
+  }
   if (c === null) {
     // H7-AP1: una celda vacía de un concepto, en una columna con decenas futuras, también se abre para anotar un apunte.
     if (!linea || linea.cuenta === 'CONSOLIDADO' || !previsto) return <td className={`cf-c vacia ${col.actual ? 'actual' : ''}`} />;
@@ -562,7 +615,7 @@ function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }:
   const parcial = parciales.length > 0 ? parciales.join('\n') : null;
   return (
     <td className={`cf-c ${c.tipo} f-${fuente}${col.actual ? ' actual' : ''}`} data-cf-celda={clave} data-cf-tipo={c.tipo} data-cf-fuente={fuente}>
-      <button type="button" className="cf-cbtn" onClick={() => onAbrir({ titulo, col, celda: c, linea })}
+      <button type="button" className="cf-cbtn" onClick={() => onAbrir({ titulo, col, celda: c, linea, prevision: prev })}
         title={`${titulo} · ${textoColumnaLargo(col)}: ${eurosExactos(c.importe)}${conMedia ? ' (incluye media calculada)' : ''}${conAnio ? ` (incluye año anterior: ${textoAnio(estimadas)})` : ''}${apuntes.length ? `\n${textoApuntes(c.celdas)}` : ''}${dif ? `\n${dif}` : ''}${parcial ? `\n${parcial}` : ''}${provisional ? `\n${TEXTO_PROVISIONAL}` : ''} (ver de dónde sale)`}>
         <span className="cf-linea1">
           <span className="cf-num">{c.importe === null && c.desconocidos > 0 ? 'pend.' : cifra(c.importe)}</span>
@@ -578,6 +631,7 @@ function CeldaTabla({ c, col, titulo, onAbrir, clave, linea, previsto = false }:
           </span>
         )}
         {c.desconocidos > 0 && <span className="cf-sub aviso">+{c.desconocidos} sin importe</span>}
+        {prev && <LineaPrevision real={c.importe} p={prev} />}
       </button>
     </td>
   );
@@ -602,12 +656,31 @@ function FilaTotal({ etiqueta, v, cols, valor, clase = '', datos }: { etiqueta: 
   );
 }
 
-function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
+function Tabla({ r, v, cols, extra = 0, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios, prevision = () => null }: {
   r: ResultadoCashflow; v: ResultadoVista; cols: Columna[]; onAbrir: (a: Abrir) => void; onAbrirSaldo: (c: Columna) => void;
   marcoRef: RefObject<HTMLDivElement | null>; mostrarVacios: boolean;
+  /** H7-NAV-1: columnas pasadas añadidas a la izquierda (no cuentan para los traspasos no compensados). */
+  extra?: number;
+  /** H7-NAV-1: previsión reconstruida de una columna pasada (null = no es pasada; undefined = aún calculándose). */
+  prevision?: (c: Columna) => PrevisionCorte | null | undefined;
 }) {
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const grupos = porCategoria(v.lineas);
+  // H7-NAV-1: celda prevista de una línea o de una categoría en una columna pasada: undefined = no es pasada (o aún se
+  // está calculando); null = pasada sin ninguna previsión.
+  const vistaPrev = (c: Columna) => prevision(c)?.vistas[v.vista];
+  const prevLinea = (l: Linea, c: Columna): CeldaColumna | null | undefined => {
+    const pv = vistaPrev(c);
+    if (!pv) return undefined;
+    const pl = pv.lineas.find((x) => x.clave === l.clave && x.cuenta === l.cuenta);
+    return pl ? celdaColumna(pl, c, pv) : null;
+  };
+  const prevCategoria = (g: (typeof grupos)[number], c: Columna): CeldaColumna | null | undefined => {
+    const pv = vistaPrev(c);
+    if (!pv) return undefined;
+    const pg = porCategoria(pv.lineas).find((x) => x.categoria === g.categoria && x.clase === g.clase);
+    return pg ? totalCategoria(pg.lineas, c, pv) : null;
+  };
   const alternar = (c: string) => setAbiertas((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
   const consolidado = v.vista === 'CONSOLIDADO';
 
@@ -636,7 +709,7 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
             </button>
           </span>
         </th>
-        {cols.map((c) => <CeldaTabla key={c.clave} c={totalCategoria(g.lineas, c, v)} col={c} titulo={g.categoria} onAbrir={abrir} clave={`${k}|*|${c.clave}`} />)}
+        {cols.map((c) => <CeldaTabla key={c.clave} c={totalCategoria(g.lineas, c, v)} col={c} titulo={g.categoria} onAbrir={abrir} clave={`${k}|*|${c.clave}`} prev={prevCategoria(g, c)} />)}
       </tr>,
       ...(abierta ? g.lineas.map((l) => (
         <tr key={l.clave} className={`cf-concepto${l.media ? ' media' : ''}${l.siempre_visible?.hueco ? ' hueco' : ''}`} data-cf-concepto={l.concepto} data-cf-cuenta-linea={l.cuenta}
@@ -650,7 +723,7 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
             </span>
           </th>
           {cols.map((c) => <CeldaTabla key={c.clave} c={celdaColumna(l, c, v)} col={c} titulo={`${nombre(l)} (${g.categoria})`} onAbrir={(a) => abrir({ ...a, incluye: l.incluye })} clave={`${k}|${nombre(l)}|${c.clave}`}
-            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja, sin_prevision: l.sin_prevision, reclasificada: l.reclasificada, siempre_visible: l.siempre_visible }} previsto={tipoColumna(v, c) !== 'real'} />)}
+            linea={{ cuenta: v.vista, categoria: l.categoria, concepto: l.concepto, incluye: l.incluye, baja: l.baja, sin_prevision: l.sin_prevision, reclasificada: l.reclasificada, siempre_visible: l.siempre_visible }} previsto={tipoColumna(v, c) !== 'real'} prev={prevLinea(l, c)} />)}
         </tr>
       )) : []),
     ];
@@ -664,7 +737,8 @@ function Tabla({ r, v, cols, onAbrir, onAbrirSaldo, marcoRef, mostrarVacios }: {
   const noRel = grupos.filter((g) => g.clase === 'NO_RELACIONADA');
   const trasp = grupos.filter((g) => g.clase === 'TRASPASO');
   const traspExt = grupos.filter((g) => g.clase === 'TRASPASO_EXTERNO');
-  const sinCompensar = consolidado ? traspasosNoCompensados(v, cols) : [];
+  // H7-NAV-1: de las columnas de siempre (no de las pasadas añadidas).
+  const sinCompensar = consolidado ? traspasosNoCompensados(v, cols.slice(extra)) : [];
   const total = (campo: Parameters<typeof resumenColumna>[2]) => (c: Columna) => <span className="cf-num">{cifra(resumenColumna(v, c, campo))}</span>;
 
   return (
@@ -977,6 +1051,89 @@ function PanelApunte({ abrir, d, onCambio }: { abrir: Abrir; d: CashflowDTO; onC
   );
 }
 
+/** H7-NAV-1: previsión reconstruida de una columna pasada en el desglose: total, diferencia con lo real y de dónde sale. */
+/** H7-NAV-1: previsiones pasadas de una lectura (por corte) y quién las calcula. */
+interface EstadoPasado {
+  entrada: Entrada;
+  mapa: Map<string, PrevisionCorte>;
+  pedir(cortes: readonly string[]): void;
+  cerrar(): void;
+}
+function crearEstadoPasado(entrada: Entrada, alLlegar: () => void): EstadoPasado {
+  const mapa = new Map<string, PrevisionCorte>();
+  const pedidos = new Set<string>();
+  let cerrado = false;
+  let hilo: Worker | null = null;
+  // Respaldo: en este hilo, un corte por turno (los pedidos aún sin respuesta).
+  const cola: string[] = [];
+  let turno = 0;
+  const enEste = () => {
+    turno = 0;
+    const c = cola.shift();
+    if (cerrado || c === undefined) return;
+    if (!mapa.has(c)) { mapa.set(c, previsionCorte(entrada, c)); alLlegar(); }
+    turno = window.setTimeout(enEste, 0);
+  };
+  const aEste = (cs: readonly string[]) => {
+    cola.push(...cs.filter((c) => !mapa.has(c)));
+    if (turno === 0) turno = window.setTimeout(enEste, 0);
+  };
+  const sinHilo = () => {
+    hilo?.terminate();
+    hilo = null;
+    aEste([...pedidos].sort().reverse());
+  };
+  try {
+    hilo = new Worker(new URL('./pasado.worker.ts', import.meta.url), { type: 'module' });
+    hilo.onmessage = (ev: MessageEvent<RespuestaPasado>) => {
+      if (cerrado) return;
+      const m = ev.data;
+      if ('prevision' in m) { mapa.set(m.corte, m.prevision); alLlegar(); } else aEste([m.corte]); // error: aquí, igual que antes
+    };
+    hilo.onerror = (ev) => { ev.preventDefault(); if (!cerrado) sinHilo(); };
+    hilo.postMessage({ entrada } satisfies PeticionPasado);
+  } catch {
+    hilo?.terminate();
+    hilo = null;
+  }
+  return {
+    entrada, mapa,
+    pedir(cortes) {
+      const nuevos = cortes.filter((c) => !pedidos.has(c));
+      if (cerrado || nuevos.length === 0) return;
+      for (const c of nuevos) pedidos.add(c);
+      if (hilo !== null) hilo.postMessage({ cortes: nuevos } satisfies PeticionPasado);
+      else aEste(nuevos);
+    },
+    cerrar() { cerrado = true; hilo?.terminate(); hilo = null; window.clearTimeout(turno); },
+  };
+}
+
+function DesglosePrevision({ abrir, d }: { abrir: Abrir; d: CashflowDTO }) {
+  const p = abrir.prevision ?? null;
+  const real = abrir.celda?.importe ?? null;
+  const dif = p === null || abrir.celda === null ? null : diferenciaPrevision(real, p.importe);
+  const celdas = (p?.celdas ?? []).flatMap((c) => (c.partes.length ? c.partes : [c]));
+  return (
+    <section className="cf-desglose-celda cf-desglose-prevision" data-cf-desglose-prevision={p === null ? 'ninguna' : 'si'}>
+      <h3>
+        Previsión reconstruida <span className="insignia n">Solo lectura</span>
+        <span className="cf-num cf-desglose-cifra">{p === null ? 'sin previsión' : eurosExactos(p.importe)}</span>
+      </h3>
+      <p className="tenue">{TEXTO_PREVISION_RECONSTRUIDA}.</p>
+      <p className="tenue" data-cf-excel-no-disponible>{TEXTO_EXCEL_NO_DISPONIBLE}.</p>
+      {p !== null && (
+        <p className="cf-nota" data-cf-desglose-prevision-dif={dif ?? ''}>
+          Real {abrir.celda === null ? 'sin movimientos' : <strong className="cf-num">{eurosExactos(real)}</strong>} · previsto <strong className="cf-num">{eurosExactos(p.importe)}</strong>
+          {abrir.celda !== null && <> · diferencia (real − previsto) <strong className="cf-num">{dif === null ? '—' : eurosExactos(dif)}</strong></>}.
+        </p>
+      )}
+      {p === null && <p className="cf-nota" data-cf-sin-prevision-pasada>Para esta columna no había ninguna previsión (ni apunte, ni vencimientos, ni media o año anterior).</p>}
+      {celdas.map((c, i) => <DesgloseCelda key={i} c={c} d={d} mostrarMes={c.mes === null || celdas.findIndex((x) => x.mes === c.mes) === i} />)}
+    </section>
+  );
+}
+
 function Desglose({ abrir, d, onCerrar, onCambio }: { abrir: Abrir; d: CashflowDTO; onCerrar: () => void; onCambio: (texto: string) => void }) {
   const celdas = (abrir.celda?.celdas ?? []).flatMap((c) => (c.partes.length ? c.partes : [c]));
   // H7-AP1: facturas que pueden sustituir a un apunte de esta celda.
@@ -1030,6 +1187,8 @@ function Desglose({ abrir, d, onCerrar, onCambio }: { abrir: Abrir; d: CashflowD
         <DesgloseCelda key={i} c={c} d={d}
           mostrarMes={c.mes === null || celdas.findIndex((x) => x.mes === c.mes) === i} />
       ))}
+      {/* H7-NAV-1: columna pasada: previsión reconstruida, solo lectura (decisión de Pío, 18/12/2026). */}
+      {abrir.prevision !== undefined && <DesglosePrevision abrir={abrir} d={d} />}
       {sugerencias.length > 0 && (
         <section className="cf-desglose-celda" data-ap-sugerencias-celda={sugerencias.length}>
           <h3>Factura que coincide con el apunte</h3>
@@ -1213,13 +1372,41 @@ export function PaginaCashflow() {
   const d = carga.estado === 'ok' ? carga.datos : null;
   // H7-AP1: los apuntes manuales (sueltos y ocurrencias) entran en el motor: mandan sobre el Excel y la media.
   // H7-REAL-12: con los conceptos nuevos (un concepto siempre visible creado desde su hueco sigue visible sin cifras).
-  const r = useMemo(() => (d ? calcularCashflow({ ...d, apuntes_manuales: apuntesMotor(d.previsiones), conceptos_nuevos: d.previsiones.conceptos }) : null), [d]);
+  const entrada = useMemo(() => (d ? { ...d, apuntes_manuales: apuntesMotor(d.previsiones), conceptos_nuevos: d.previsiones.conceptos } : null), [d]);
+  const r = useMemo(() => (entrada ? calcularCashflow(entrada) : null), [entrada]);
+  // H7-NAV-1: previsión reconstruida de las columnas pasadas (otro cálculo por columna; el principal no cambia), en un hilo
+  // aparte (src/pasado.worker.ts) para no bloquear la pantalla; se rehace con cada lectura (importación o apunte nuevo).
+  const pasado = useRef<EstadoPasado | null>(null);
+  const [listasPasado, setListasPasado] = useState(0);
   // H7-REAL-12: «Mostrar conceptos vacíos» (desmarcada por defecto; recordada en este navegador).
   const [mostrarVacios, setMostrarVacios] = useState<boolean>(() => leerBooleano(CLAVE_VACIOS));
   const cambiarVacios = (v: boolean) => { setMostrarVacios(v); guardarBooleano(CLAVE_VACIOS, v); };
   // H7-REAL-11: todo el horizonte de previsión (12 meses tras la última decena real), en Decenas y en Mes.
   const ultimaReal = r?.vistas.CONSOLIDADO?.ultima_real ?? null;
   const cols = useMemo(() => (d ? columnasVista(d.hoy, escala, d.config, ultimaReal) : []), [d, escala, ultimaReal]);
+  // H7-NAV-1: la tabla llega hasta 12 meses atrás (el gráfico, como siempre); al abrir, la misma posición que antes.
+  const primeraConDatos = r ? Object.keys(r.vistas.CONSOLIDADO?.decenas ?? {}).sort()[0] ?? null : null;
+  const colsTabla = useMemo(() => (d ? columnasConPasado(cols, d.hoy, primeraConDatos) : []), [d, cols, primeraConDatos]);
+  const extraPasado = colsTabla.length - cols.length;
+  // H7-NAV-1: un hilo por lectura; los cortes se piden de la columna más reciente a la más antigua y cada respuesta vuelve
+  // a pintar la tabla. Sin hilo (o si falla), el mismo cálculo en este, un corte por turno.
+  useEffect(() => {
+    if (!entrada) return undefined;
+    // Repintado agrupado: como mucho uno cada 150 ms mientras llegan cortes.
+    let t = 0;
+    const repintar = () => { if (t === 0) t = window.setTimeout(() => { t = 0; setListasPasado((n) => n + 1); }, 150); };
+    const st = crearEstadoPasado(entrada, repintar);
+    pasado.current = st;
+    setListasPasado((n) => n + 1);
+    return () => { st.cerrar(); window.clearTimeout(t); if (pasado.current === st) pasado.current = null; };
+  }, [entrada]);
+  const cortes = useMemo(() => (r ? cortesPasados(r, colsTabla) : []), [r, colsTabla]);
+  useEffect(() => {
+    const st = pasado.current;
+    if (st && st.entrada === entrada) st.pedir(cortes);
+  }, [cortes, entrada, listasPasado]);
+  const previsionDe = (x: VistaCuenta, c: Columna): PrevisionCorte | null | undefined =>
+    (r === null || !columnaPasada(r, x, c) ? null : pasado.current?.mapa.get(c.decenas[0]));
   // H7-REAL-11: navegación de la tabla: al abrir, la columna de hoy tras las 3 anteriores; ◀ / ▶ de 3 en 3 columnas.
   const marco = useRef<HTMLDivElement | null>(null);
   const [recurrente, setRecurrente] = useState<RecurrenteSugerido | null>(null);
@@ -1243,9 +1430,33 @@ export function PaginaCashflow() {
     const i = m.ths.findIndex((th) => th.getBoundingClientRect().left >= m.izq - 2);
     return i < 0 ? m.ths.length - 1 : i;
   };
-  const indiceHoy = Math.max(0, cols.findIndex((c) => c.actual) - 3);
+  const indiceHoy = Math.max(0, colsTabla.findIndex((c) => c.actual) - 3);
   const listo = d !== null && r !== null;
   useLayoutEffect(() => { if (listo) irA(indiceHoy); }, [listo, escala, vista, indiceHoy, irA]);
+  // H7-NAV-1: ancla = la primera columna a la vista. Cada tanda de previsión pasada puede ensanchar columnas anteriores;
+  // tras pintarla, la tabla vuelve al ancla (la vista no salta mientras se calcula).
+  const ancla = useRef<string | null>(null);
+  useEffect(() => {
+    const el = marco.current;
+    if (!listo || !el) return undefined;
+    const alDesplazar = () => {
+      const m = columnasMarco();
+      if (m && m.ths.length > 0) ancla.current = m.ths[primeraVisible()].dataset.cfColumna ?? null;
+    };
+    alDesplazar();
+    el.addEventListener('scroll', alDesplazar, { passive: true });
+    return () => el.removeEventListener('scroll', alDesplazar);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listo, escala, vista]);
+  useLayoutEffect(() => {
+    const m = columnasMarco();
+    if (!m || ancla.current === null) return;
+    const th = m.ths.find((x) => x.dataset.cfColumna === ancla.current);
+    if (!th) return;
+    const delta = th.getBoundingClientRect().left - m.izq;
+    if (Math.abs(delta) > 1) m.el.scrollLeft = Math.max(0, m.el.scrollLeft + delta);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listasPasado]);
   const cambiar = (k: string, valor: string | null) => {
     // H7-VENC-3: la dirección actual, no la del último pintado: dos cambios seguidos (escala y cuenta) antes de repintar
     // perdían el primero (la causa de los fallos intermitentes de Playwright).
@@ -1334,7 +1545,8 @@ export function PaginaCashflow() {
 
           <ListaAvisos avisos={r.avisos} facturas={r.facturas} escritura={d.escritura_cashflow.habilitada} onRecurrente={setRecurrente} />
 
-          <section className="tarjeta cf-bloque" aria-labelledby="t-cf-tabla">
+          <section className="tarjeta cf-bloque" aria-labelledby="t-cf-tabla" data-cf-pasado-tandas={listasPasado}
+            data-cf-pasado-listo={colsTabla.every((c) => previsionDe(vista, c) !== undefined) ? 'si' : 'no'}>
             <div className="cf-tabla-cabeza">
               <h2 id="t-cf-tabla">{NOMBRE_VISTA[vista]}: real frente a previsto</h2>
               <div className="cf-navegar" role="group" aria-label="Desplazar la tabla">
@@ -1343,8 +1555,12 @@ export function PaginaCashflow() {
                 <button type="button" className="boton-secundario" data-cf-navegar="siguiente" onClick={() => irA(primeraVisible() + 3)}>Siguiente ▶</button>
               </div>
             </div>
-            <p className="tenue cf-ayuda">Pulsa una cifra para ver de dónde sale. Cada categoría se despliega por concepto; en PIO o RITA, la celda futura de un concepto permite anotar un apunte manual.</p>
-            <Tabla v={v} cols={cols} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} marcoRef={marco} mostrarVacios={mostrarVacios} />
+            <p className="tenue cf-ayuda">Pulsa una cifra para ver de dónde sale. Cada categoría se despliega por concepto; en PIO o RITA, la celda futura de un concepto permite anotar un apunte manual.
+              {' '}Con «◀ Anterior», hasta 12 meses atrás (solo lectura): lo real y, debajo de la línea discontinua, la previsión reconstruida con su marca
+              {' '}(<span className="cf-marca-apunte estatico">a</span> apunte, <span className="cf-marca-venc">v</span> vencimientos, <span className="cf-marca-media estatico">m</span> media, <span className="cf-marca-anio estatico">año</span> año anterior)
+              {' '}y la diferencia real − previsto.</p>
+            <Tabla v={v} cols={colsTabla} extra={extraPasado} onAbrir={setAbrir} onAbrirSaldo={setAbrirSaldo} r={r} marcoRef={marco} mostrarVacios={mostrarVacios}
+              prevision={(c) => previsionDe(vista, c)} />
           </section>
 
           <SeccionApuntes d={d} aviso={aviso} onCambio={cambio} />
