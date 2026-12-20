@@ -4,7 +4,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CONFIG_CASHFLOW, VISTAS_CUENTA, calcularCashflow, celdaColumna, columnasVista, porCategoria, totalCategoria, type Columna, type Linea, type ResultadoCashflow,
+  CONFIG_CASHFLOW, VISTAS_CUENTA, calcularCashflow, celdaColumna, columnasVista, finDecena, moverDecena, porCategoria, sumarMeses, totalCategoria,
+  type Columna, type Linea, type ResultadoCashflow,
 } from '../cashflow/cashflow.ts';
 import {
   MESES_ATRAS_NAVEGACION, columnaPasada, columnasConPasado, cortesPasados, crearPrevisionPasada, datosCorte, previsionCorte, primeraDecenaNavegable, recortar,
@@ -131,5 +132,41 @@ describe('H7-NAV-1: previsión reconstruida', () => {
     assert.equal(JSON.stringify(r), antes);
     assert.equal(JSON.stringify(calcularCashflow(entrada())), antes);
     console.log(`H7-NAV-1: ${n} columnas pasadas reconstruidas en ${Math.round(ms)} ms`);
+  });
+});
+
+describe('H7-NAV-1 (rendimiento, 20/12): mismas cifras, menos tiempo', () => {
+  // El cálculo anterior (un Date por llamada), como referencia.
+  const sumarMesesAntes = (ym: string, n: number) => { const [a, m] = ym.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7); };
+  const finDeMesAntes = (ym: string) => { const [a, m] = ym.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); };
+
+  test('sumarMeses y fin de mes (finDecena de la 3.ª decena): idénticos al cálculo con Date, 1990–2100 y ±40 meses', () => {
+    let n = 0;
+    for (let a = 1990; a <= 2100; a++) {
+      for (let m = 1; m <= 12; m++) {
+        const ym = `${a}-${String(m).padStart(2, '0')}`;
+        assert.equal(finDecena(`${ym}-21`), finDeMesAntes(ym), ym);
+        for (let k = -40; k <= 40; k++) { assert.equal(sumarMeses(ym, k), sumarMesesAntes(ym, k), `${ym} ${k}`); n += 1; }
+      }
+    }
+    assert.ok(n > 100000);
+    for (const [ym, k] of [['1000-01', -1], ['9999-12', 1], ['2026-13', 0], ['2026-00', 1], ['0050-06', 2]] as const) assert.equal(sumarMeses(ym, k), sumarMesesAntes(ym, k), `${ym} ${k}`);
+    assert.equal(moverDecena('2024-02-21', 1), '2024-03-01');
+    assert.equal(finDecena('2024-02-21'), '2024-02-29');
+    assert.equal(finDecena('2100-02-21'), '2100-02-28');
+  });
+
+  test('tamaño REAL (FIXTURES × 4 conceptos): previsión de un corte y cálculo principal (tiempos en la consola)', () => {
+    const s = entrada();
+    const importes = Array.from({ length: 4 }, (_, i) => s.importes.map((f) => ({ ...f, id: `${f.id}-${i}`, concepto: i === 0 ? f.concepto : `${f.concepto ?? 'x'} ${i}` }))).flat();
+    const e = { ...s, importes };
+    const r = calcularCashflow(e);
+    const t0 = performance.now();
+    calcularCashflow(e);
+    const t1 = performance.now();
+    const cortes = cortesPasados(r, columnasConPasado(columnasVista(e.hoy, 'decenas', CONFIG_CASHFLOW, r.vistas.CONSOLIDADO.ultima_real), e.hoy, primeraConDatos(r)));
+    for (const c of cortes.slice(0, 3)) assert.ok(previsionCorte(e, c).vistas.PIO);
+    const t2 = performance.now();
+    console.log(`H7-NAV-1 tamaño REAL (${importes.length} filas): principal ${Math.round(t1 - t0)} ms; un paso (3 cortes) ${Math.round(t2 - t1)} ms`);
   });
 });

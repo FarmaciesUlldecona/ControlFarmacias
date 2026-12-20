@@ -15,13 +15,13 @@
  */
 import { CATEGORIAS_TIPO_DOCUMENTAL, categoriaTipoDocumental, type Fila, type ValorDiagnostico } from '../contrato.ts';
 import {
-  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, ESTADO_NO_REQUIERE_CONCILIACION, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, fechaMadrid, finDecena,
+  CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, ESTADO_NO_REQUIERE_CONCILIACION, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, esModeloTrimestral, fechaMadrid, finDecena,
   moverDecena, variacionMensual, variacionOperativa,
   type Celda, type CuentaCashflow, type ResultadoCashflow, type VencimientoCashflow,
   type CuentaCashflowFila, type DatosCashflow, type ImportacionCashflow, type ImporteCashflow, type OtraCuentaCashflow, type SaldoCashflow,
 } from './cashflow.ts';
 import {
-  FRECUENCIAS, esCuentaCashflow, ventanaOcurrencias,
+  FRECUENCIAS, entradaMotor, esCuentaCashflow, ventanaOcurrencias,
   type ApunteCashflow, type ConceptoCashflow, type Frecuencia, type OcurrenciaCashflow, type PrevisionesCashflow, type RecurrenteCashflow,
 } from './apuntes.ts';
 import { SQL_LECTURA_APUNTES } from './sql_apuntes.ts';
@@ -293,7 +293,10 @@ const PARECE_EFECTIVO = /EFECTIU|EFECTIVO|METAL·?LIC|METALICO/;
  * `efectivo_<cuenta>_reales|_futuros` (categoría «RE Cobro efectivo») y `efectivo_<cuenta>_en_otra_categoria` (filas
  * cuyo concepto o categoría parecen efectivo, p. ej. «COBRO EFECTIU», pero con otra categoría).
  */
-export function diagnosticoCashflow(d: DatosCashflow & { cif_fila?: AsignacionCifFila }, hoy: string, vencimientos: readonly VencimientoCashflow[] = []): Record<string, ValorDiagnostico> {
+export function diagnosticoCashflow(d0: DatosCashflow & { cif_fila?: AsignacionCifFila; previsiones?: PrevisionesCashflow }, hoy: string, vencimientos: readonly VencimientoCashflow[] = []): Record<string, ValorDiagnostico> {
+  // Con las previsiones de la web (REAL: siempre, adaptador_real.leerCashflow), la misma entrada que la pantalla
+  // (entradaMotor: apuntes vigentes y conceptos nuevos) en TODAS las llamadas al motor de este diagnóstico.
+  const d = d0.previsiones === undefined ? d0 : entradaMotor({ ...d0, previsiones: d0.previsiones });
   const r = calcularCashflow({ ...d, hoy, vencimientos: [...vencimientos] });
   const vigente = r.importacion.vigente;
   const out: Record<string, ValorDiagnostico> = { vigente: vigente !== null };
@@ -382,6 +385,7 @@ export function diagnosticoCashflow(d: DatosCashflow & { cif_fila?: AsignacionCi
   }
   Object.assign(out, diagnosticoPrevision(r, vencimientos));
   Object.assign(out, diagnosticoReglasPrevision(r));
+  Object.assign(out, diagnosticoImpuestos(r));
   Object.assign(out, diagnosticoVencimientosCashflow(r, vencimientos));
   Object.assign(out, diagnosticoCifFila(d, r));
   // H7-REAL-8: media de 3 meses (la anterior) frente a la de 12 (decisión de Pío, 25/11/2026): indicador consolidado y
@@ -653,6 +657,77 @@ export function diagnosticoReglasPrevision(r: ResultadoCashflow): Record<string,
   }
   return out;
 }
+/**
+ * Diagnóstico de impuestos (Pío, 20/12/2026), calculado con los apuntes (entradaMotor). Categorías «RS Modelo …»
+ * (esModeloTrimestral: 100, 111, 115, 130, 303…), decenas previstas de los 12 meses tras la última real de cada cuenta:
+ *   impuestos_<cuenta>_<aaaa_mm>_categorias | _fuentes | _eur: solo los meses con alguna cifra; por categoría, Σ de lo que
+ *     entra en el saldo (euros enteros sin signo) y su fuente dominante (manual = apunte, anio_anterior, media, excel,
+ *     vencimientos). Tres listas paralelas, como top_*: la barrera de check:real no admite «categoria:fuente:eur».
+ *   impuestos_duplicado: meses (por cuenta) con un apunte en una categoría «RS Modelo …» y, a la vez, una cifra del año
+ *     anterior en OTRA categoría «RS Modelo …» (p. ej., la renta apuntada en el 130 y la del año anterior en el 100). Debe ser 0.
+ *   renta_prevista_12m_eur | renta_real_12m_eur: Modelo 100 + Modelo 130 de junio y noviembre, PIO + RITA; prevista (12
+ *     meses tras la última real) frente a la real (12 meses hasta la última real). Euros enteros sin signo.
+ */
+export function diagnosticoImpuestos(r: ResultadoCashflow): Record<string, ValorDiagnostico> {
+  const out: Record<string, ValorDiagnostico> = {};
+  const n = (c: string) => normalDiag(c);
+  const esRenta = (categoria: string, d: string) => /^RS MODELO 100\b/.test(n(categoria))
+    || (/^RS MODELO 130\b/.test(n(categoria)) && (d.slice(5, 7) === '06' || d.slice(5, 7) === '11'));
+  const esAnio = (x: Celda) => x.media?.regla === 'ANIO_ANTERIOR' && (x.fuente === 'MEDIA' || x.suma_media !== null);
+  let duplicado = 0;
+  let rentaPrev = 0;
+  let rentaReal = 0;
+  for (const cuenta of CUENTAS_CASHFLOW) {
+    const k = cuenta.toLowerCase();
+    const v = r.vistas[cuenta];
+    const L = v?.ultima_real ?? null;
+    if (!v || L === null) continue;
+    const hasta = moverDecena(L, 3 * MESES_INDICADOR);
+    const desdeReal = moverDecena(L, -3 * MESES_INDICADOR);
+    const lineas = v.lineas.filter((l) => esModeloTrimestral(l.categoria));
+    for (const l of lineas) {
+      for (const x of Object.values(l.celdas)) {
+        if (x.importe === null || !x.real || x.decena <= desdeReal || x.decena > L || !esRenta(l.categoria, x.decena)) continue;
+        rentaReal += Math.round(x.importe * 100);
+      }
+    }
+    const previstas = r.decenas.filter((d) => d > L && d <= hasta);
+    for (const ym of [...new Set(previstas.map((d) => d.slice(0, 7)))]) {
+      const ds = previstas.filter((d) => d.slice(0, 7) === ym);
+      const porCat = new Map<string, { c: number; fuentes: Map<string, number> }>();
+      const conApunte = new Set<string>();
+      const conAnio = new Set<string>();
+      for (const l of lineas) {
+        const cat = claveCategoria(l.categoria);
+        for (const d of ds) {
+          const x = l.celdas[d];
+          if (!x || !x.en_saldo || x.importe === null) continue;
+          const ct = Math.round(x.importe * 100);
+          if (esRenta(l.categoria, d)) rentaPrev += ct;
+          if (x.fuente === 'MANUAL') conApunte.add(cat);
+          if (esAnio(x)) conAnio.add(cat);
+          const p = porCat.get(cat) ?? { c: 0, fuentes: new Map<string, number>() };
+          p.c += ct;
+          const f = fuenteDiagnostico(x);
+          p.fuentes.set(f, (p.fuentes.get(f) ?? 0) + Math.abs(ct));
+          porCat.set(cat, p);
+        }
+      }
+      if ([...conApunte].some((a) => [...conAnio].some((b) => b !== a))) duplicado += 1;
+      const cifras = [...porCat].filter(([, p]) => p.c !== 0).sort(([a], [b]) => a.localeCompare(b));
+      if (cifras.length === 0) continue;
+      const pre = `impuestos_${k}_${ym.replace('-', '_')}`;
+      out[`${pre}_categorias`] = cifras.map(([c]) => c);
+      out[`${pre}_fuentes`] = cifras.map(([, p]) => [...p.fuentes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+      out[`${pre}_eur`] = cifras.map(([, p]) => Math.round(Math.abs(p.c) / 100));
+    }
+  }
+  out.impuestos_duplicado = duplicado;
+  out.renta_prevista_12m_eur = Math.round(Math.abs(rentaPrev) / 100);
+  out.renta_real_12m_eur = Math.round(Math.abs(rentaReal) / 100);
+  return out;
+}
+
 /** Importe mensual en euros enteros sin signo + sí/no «negativa» (la barrera de check:real solo admite enteros ≥ 0). */
 function eurMes(out: Record<string, ValorDiagnostico>, k: string, centimosMes: number | null): void {
   out[`${k}_disponible`] = centimosMes !== null;

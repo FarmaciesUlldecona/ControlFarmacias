@@ -526,6 +526,15 @@ export function apuntesMotor(p: PrevisionesCashflow): ApunteManualCashflow[] {
   return [...sueltos, ...ocs];
 }
 
+/**
+ * Entrada del motor con lo de la web: apuntes vigentes (sueltos y ocurrencias, mandan sobre el Excel, la media y el año
+ * anterior de su concepto y decena) y conceptos nuevos. La misma para la pantalla (src/cashflow.tsx) y para check:real
+ * (diagnosticoCashflow): las cifras del diagnóstico son las de la pantalla.
+ */
+export function entradaMotor<T extends { previsiones: PrevisionesCashflow }>(d: T): T & { apuntes_manuales: ApunteManualCashflow[]; conceptos_nuevos: ConceptoCashflow[] } {
+  return { ...d, apuntes_manuales: apuntesMotor(d.previsiones), conceptos_nuevos: d.previsiones.conceptos };
+}
+
 export interface ListaApuntes {
   sueltos: ApunteCashflow[];
   recurrentes: { recurrente: RecurrenteCashflow; proximas: string[]; anuladas: ApunteCashflow[] }[];

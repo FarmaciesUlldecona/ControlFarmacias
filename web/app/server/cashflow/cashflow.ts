@@ -640,8 +640,16 @@ export function reglaEstimacion(categoria: string): ReglaEstimacion | null {
 // ---------------------------------------------------------------------------
 
 const DIA_INICIO = ['01', '11', '21'];
+// H7-NAV-1 (rendimiento): finDeMes y sumarMeses con aritmética entera (antes, un Date por llamada: ≈ 40 % del motor en
+// la previsión reconstruida). Mismo resultado: fuera de 1000–9999 o con un mes fuera de 1–12, el cálculo anterior.
+const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const bisiesto = (a: number) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
+const dos = (n: number) => (n < 10 ? `0${n}` : String(n));
 function finDeMes(ym: string): string {
   const [a, m] = ym.split('-').map(Number);
+  if (Number.isInteger(a) && Number.isInteger(m) && a >= 1000 && a <= 9999 && m >= 1 && m <= 12) {
+    return `${a}-${dos(m)}-${m === 2 && bisiesto(a) ? 29 : DIAS_MES[m - 1]}`;
+  }
   return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
 }
 export function esFecha(v: unknown): v is string {
@@ -661,6 +669,15 @@ export function finDecena(inicio: string): string {
   return dd === '01' ? `${inicio.slice(0, 8)}10` : dd === '11' ? `${inicio.slice(0, 8)}20` : finDeMes(inicio.slice(0, 7));
 }
 export function sumarMeses(ym: string, n: number): string {
+  if (ym.length === 7 && ym[4] === '-' && Number.isInteger(n)) {
+    const a0 = Number(ym.slice(0, 4));
+    const m0 = Number(ym.slice(5));
+    if (Number.isInteger(a0) && Number.isInteger(m0) && a0 >= 1000 && m0 >= 1 && m0 <= 12) {
+      const t = a0 * 12 + (m0 - 1) + n;
+      const y = Math.floor(t / 12);
+      if (y >= 1000 && y <= 9999) return `${y}-${dos(t - y * 12 + 1)}`;
+    }
+  }
   const [a, m] = ym.split('-').map(Number);
   const d = new Date(Date.UTC(a, m - 1 + n, 1));
   return d.toISOString().slice(0, 7);
@@ -1760,10 +1777,23 @@ export function calcularCashflow(
       const desdeTerminado = moverDecena(ultimaReal, -3 * MESES_TERMINADO);
       const absC = (x: number) => Math.abs(cent(x));
       let evitadoC = 0;
+      // H7-NAV-1 (rendimiento): filas por categoría y concepto (mismo orden), una vez por cuenta y no una por línea.
+      const filasDe = new Map<string, Valida[]>();
+      for (const f of filas) {
+        const k = claveLinea(f.categoria, f.concepto);
+        const xs = filasDe.get(k);
+        if (xs) xs.push(f); else filasDe.set(k, [f]);
+      }
+      // Decenas futuras de cada mes (las mismas para todas las líneas de la cuenta).
+      const futurasDe = new Map<string, string[]>();
+      for (const d of futuras) {
+        const xs = futurasDe.get(d.slice(0, 7));
+        if (xs) xs.push(d); else futurasDe.set(d.slice(0, 7), [d]);
+      }
       for (const l of [...lineas.values()]) {
         if (l.clase === 'TRASPASO') continue;
         const porDecena = new Map<string, { c: number; sin_importe: number }>();
-        for (const f of filas) {
+        for (const f of filasDe.get(claveLinea(l.categoria, l.concepto)) ?? []) {
           if (f.categoria !== l.categoria || f.concepto !== l.concepto || !esReal(f.decena_inicio)) continue;
           const x = porDecena.get(f.decena_inicio) ?? { c: 0, sin_importe: 0 };
           if (f.importe === null) x.sin_importe += 1; else x.c += cent(signo(f) * f.importe);
@@ -1967,8 +1997,7 @@ export function calcularCashflow(
           if (antes !== undefined) porDecenaAntes.set(d, antes);
         }
         if (mediaDe.size === 0) continue;
-        for (const ym of [...new Set(futuras.map((d) => d.slice(0, 7)))]) {
-          const ds = futuras.filter((d) => d.slice(0, 7) === ym);
+        for (const [ym, ds] of futurasDe) {
           const conMedia = ds.filter((d) => mediaDe.has(d));
           if (conMedia.length === 0) continue;
           const conocidas = ds.filter((d) => l.celdas[d] !== undefined);

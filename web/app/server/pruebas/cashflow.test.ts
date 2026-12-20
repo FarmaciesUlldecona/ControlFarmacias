@@ -1085,7 +1085,8 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     // H7-REAL-12: el de reclasificaciones y conceptos siempre visibles (reclasificaciones_*, siempre_visibles_*), también.
     // H7-VENC-1: el de vencimientos futuros por destino y tipo (vencimientos_futuros*, vencimientos_excluidos_*,
     // vencimientos_sin_fecha), también (cashflow_venc1.test.ts). H7-REAL-13: sin_prevision_*, también (h7_real13.test.ts).
-    const nuevas = /^(prev_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|sin_prevision_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_servicio_|vencimientos_sin_fecha|vencimientos_decena_real_sin_pagar|facturas_|venc_enlace_|venc_regla_|paralelo_|venc_factura_|venc_antes_|venc_cambia_|cif_fila_|venc_sin_fila|venc_abonos_pendientes_aplicar|venc_ambiguos_)/;
+    // Impuestos (20/12/2026: impuestos_*, renta_*): cashflow_apunte_check_real.test.ts.
+    const nuevas = /^(prev_|impuestos_|renta_|equivalencias_|kenvue_|indicador_media|excel_gana_media_|media_gana_excel_|operativo_|conceptos_|doble_computo_|top_|reclasificaciones_|siempre_visibles_|sin_prevision_|vencimientos_futuros|vencimientos_excluidos_|vencimientos_servicio_|vencimientos_sin_fecha|vencimientos_decena_real_sin_pagar|facturas_|venc_enlace_|venc_regla_|paralelo_|venc_factura_|venc_antes_|venc_cambia_|cif_fila_|venc_sin_fila|venc_abonos_pendientes_aplicar|venc_ambiguos_)/;
     assert.deepEqual(Object.fromEntries(Object.entries(diag).filter(([k]) => !nuevas.test(k))), {
       vigente: true, dias_desde_vigente: 6, ultima_error: true,
       importes_pio: 4, saldos_pio: 2, importes_rita: 1, saldos_rita: 2, importes_sl: 1, saldos_sl: 0, importes_otras: 0, saldos_otras: 0,
@@ -1112,7 +1113,7 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
     // Ningún valor es un concepto ni un texto (H7-REAL-7: las listas, solo etiquetas de categoría o de fuente; H7-REAL-10:
     // las cifras mayores de cada mes, top_*_eur, en euros enteros sin signo).
     assert.ok(Object.entries(diag).every(([k, v]) => typeof v === 'boolean' || Number.isSafeInteger(v)
-      || (Array.isArray(v) && v.every((x) => (typeof x === 'string' && /^[a-z_][a-z0-9_]*$/.test(x)) || (/^top_.*_eur$/.test(k) && Number.isSafeInteger(x) && (x as number) >= 0)))));
+      || (Array.isArray(v) && v.every((x) => (typeof x === 'string' && /^[a-z_][a-z0-9_]*$/.test(x)) || (/^(top|impuestos)_.*_eur$/.test(k) && Number.isSafeInteger(x) && (x as number) >= 0)))));
     assert.deepEqual([diag.prev_pio_disponible, diag.equivalencias_filas_pio, diag.kenvue_venc_con_comercial, diag.kenvue_venc_sin_comercial], [true, 0, 0, 0]);
   });
 

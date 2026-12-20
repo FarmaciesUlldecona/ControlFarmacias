@@ -21,7 +21,7 @@ import {
   MOTIVO_AMBIGUO, MOTIVO_SIN_FILA, NOTA_ABONOS_PENDIENTES, NOTA_AMBIGUOS, NOTA_SIN_FILA, TEXTO_ABONOS_PENDIENTES, TEXTO_AMBIGUOS,
   TEXTO_SIN_FILA, textoAvisoExclusion, totalVencimientos,
 } from '../server/cashflow/cif_fila.ts';
-import { apuntesMotor, candidatosSustitucion, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
+import { candidatosSustitucion, entradaMotor, conceptoEnPlantilla, limiteFuturo, plantillaCuenta, primerDiaFuturo } from '../server/cashflow/apuntes.ts';
 import { useApiRecargable } from './api.ts';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
 import { Cabecera, MOVIL, useMedia } from './ui.tsx';
@@ -1057,6 +1057,8 @@ interface EstadoPasado {
   entrada: Entrada;
   mapa: Map<string, PrevisionCorte>;
   pedir(cortes: readonly string[]): void;
+  /** H7-NAV-1 (20/12): los de las columnas a la vista y las de al lado, antes que los demás. */
+  priorizar(cortes: readonly string[]): void;
   cerrar(): void;
 }
 function crearEstadoPasado(entrada: Entrada, alLlegar: () => void): EstadoPasado {
@@ -1104,6 +1106,14 @@ function crearEstadoPasado(entrada: Entrada, alLlegar: () => void): EstadoPasado
       for (const c of nuevos) pedidos.add(c);
       if (hilo !== null) hilo.postMessage({ cortes: nuevos } satisfies PeticionPasado);
       else aEste(nuevos);
+    },
+    priorizar(cortes) {
+      const p = cortes.filter((c) => pedidos.has(c) && !mapa.has(c));
+      if (cerrado || p.length === 0) return;
+      if (hilo !== null) { hilo.postMessage({ prioridad: p } satisfies PeticionPasado); return; }
+      const resto = cola.filter((c) => !p.includes(c));
+      cola.length = 0;
+      cola.push(...p, ...resto);
     },
     cerrar() { cerrado = true; hilo?.terminate(); hilo = null; window.clearTimeout(turno); },
   };
@@ -1372,7 +1382,8 @@ export function PaginaCashflow() {
   const d = carga.estado === 'ok' ? carga.datos : null;
   // H7-AP1: los apuntes manuales (sueltos y ocurrencias) entran en el motor: mandan sobre el Excel y la media.
   // H7-REAL-12: con los conceptos nuevos (un concepto siempre visible creado desde su hueco sigue visible sin cifras).
-  const entrada = useMemo(() => (d ? { ...d, apuntes_manuales: apuntesMotor(d.previsiones), conceptos_nuevos: d.previsiones.conceptos } : null), [d]);
+  // La misma entrada que check:real (entradaMotor).
+  const entrada = useMemo(() => (d ? entradaMotor(d) : null), [d]);
   const r = useMemo(() => (entrada ? calcularCashflow(entrada) : null), [entrada]);
   // H7-NAV-1: previsión reconstruida de las columnas pasadas (otro cálculo por columna; el principal no cambia), en un hilo
   // aparte (src/pasado.worker.ts) para no bloquear la pantalla; se rehace con cada lectura (importación o apunte nuevo).
@@ -1436,12 +1447,23 @@ export function PaginaCashflow() {
   // H7-NAV-1: ancla = la primera columna a la vista. Cada tanda de previsión pasada puede ensanchar columnas anteriores;
   // tras pintarla, la tabla vuelve al ancla (la vista no salta mientras se calcula).
   const ancla = useRef<string | null>(null);
+  const colsRef = useRef(colsTabla);
+  colsRef.current = colsTabla;
   useEffect(() => {
     const el = marco.current;
     if (!listo || !el) return undefined;
     const alDesplazar = () => {
       const m = columnasMarco();
-      if (m && m.ths.length > 0) ancla.current = m.ths[primeraVisible()].dataset.cfColumna ?? null;
+      if (!m || m.ths.length === 0) return;
+      const i0 = primeraVisible();
+      ancla.current = m.ths[i0].dataset.cfColumna ?? null;
+      // H7-NAV-1 (20/12): primero la previsión de las columnas a la vista y de las 3 de la izquierda (el paso siguiente).
+      const der = m.el.getBoundingClientRect().right;
+      let i1 = i0;
+      while (i1 + 1 < m.ths.length && m.ths[i1 + 1].getBoundingClientRect().left < der) i1 += 1;
+      const claves = [...m.ths.slice(i0, i1 + 1), ...m.ths.slice(Math.max(0, i0 - 3), i0).reverse()].map((th) => th.dataset.cfColumna);
+      const porClave = new Map(colsRef.current.map((c) => [c.clave, c.decenas[0]]));
+      pasado.current?.priorizar(claves.flatMap((k) => (k !== undefined && porClave.has(k) ? [porClave.get(k) as string] : [])));
     };
     alDesplazar();
     el.addEventListener('scroll', alDesplazar, { passive: true });
