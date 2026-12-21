@@ -29,11 +29,13 @@ import {
 /** Del peor al mejor. Pagado (a mano o por banco) es el mejor. */
 export const ORDEN_PEOR: readonly EstadoPagoVencimiento[] = [
   'VENCIDO_SIN_PAGAR', 'A_REVISAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'PENDIENTE', 'PAGADO_MANUAL', 'PAGADO_BANCO',
+  // H7-S4: «No pasa por banco» nunca empeora un periodo (neutro).
+  'FUERA_DEL_BANCO',
 ];
 export type ColorDia = 'rojo' | 'naranja' | 'domiciliado' | 'azul' | 'neutro' | 'verde';
 export const COLOR_DIA: Readonly<Record<EstadoPagoVencimiento, ColorDia>> = {
   VENCIDO_SIN_PAGAR: 'rojo', A_REVISAR: 'naranja', DOMICILIADO_PREVISTO: 'domiciliado', ABONO_PENDIENTE_COMPENSAR: 'azul',
-  PENDIENTE: 'neutro', PAGADO_MANUAL: 'verde', PAGADO_BANCO: 'verde',
+  PENDIENTE: 'neutro', PAGADO_MANUAL: 'verde', PAGADO_BANCO: 'verde', FUERA_DEL_BANCO: 'neutro',
 };
 /** Leyenda del calendario, en el orden de prioridad. */
 export const LEYENDA_COLOR: readonly { color: ColorDia; texto: string }[] = [
@@ -146,6 +148,8 @@ export interface ResumenCalendario {
   sin_importe: number;
   sentido_no_documentado: number;
   cargo_negativo: number;
+  /** H7-S4: «No pasa por banco»: ni suman ni restan. */
+  fuera_del_banco: number;
   peor: EstadoPagoVencimiento | null;
   color: ColorDia | null;
 }
@@ -214,11 +218,13 @@ export function resumenAnio(filas: readonly FilaCalendario[], anio: string): Mes
  * Texto de un periodo con pagos pero sin nada que sume (total null): lo que lo impide, nunca «—» ni 0. Prioridad:
  * importe pendiente > cargo con importe negativo > sentido no documentado. null si algo suma o no hay pagos.
  */
-export function textoSinTotal(r: Pick<ResumenCalendario, 'total' | 'sin_importe' | 'cargo_negativo' | 'sentido_no_documentado'>): { largo: string; corto: string } | null {
+export function textoSinTotal(r: Pick<ResumenCalendario, 'total' | 'sin_importe' | 'cargo_negativo' | 'sentido_no_documentado'> & { fuera_del_banco?: number }): { largo: string; corto: string } | null {
   if (r.total.neto !== null) return null;
   if (r.sin_importe > 0) return { largo: 'importe pendiente', corto: 'pend.' };
   if (r.cargo_negativo > 0) return { largo: 'importe negativo', corto: 'neg.' };
   if (r.sentido_no_documentado > 0) return { largo: 'sentido no documentado', corto: 'no doc.' };
+  // H7-S4: solo intereses de capital de Fedefarma (no pasan por el banco).
+  if ((r.fuera_del_banco ?? 0) > 0) return { largo: 'no pasa por banco', corto: 'no banco' };
   return null;
 }
 
@@ -228,9 +234,12 @@ export function textoSinTotal(r: Pick<ResumenCalendario, 'total' | 'sin_importe'
  * vencido, sin marca); Falta por pagar = PENDIENTE (no vencido, cualquier forma, también domiciliación) +
  * VENCIDO_SIN_PAGAR; Abonos pendientes de compensar = ABONO_PENDIENTE_COMPENSAR (aparte). Un vencimiento, un grupo.
  */
-export type GrupoResumen = 'pagado' | 'domiciliado' | 'falta' | 'abonos' | 'revisar';
-/** H6-REAL: «A revisar» (marca que ya no coincide con el vencimiento), su propio grupo: nunca como pagado. */
-export const GRUPOS_RESUMEN: readonly GrupoResumen[] = ['pagado', 'domiciliado', 'falta', 'abonos', 'revisar'];
+export type GrupoResumen = 'pagado' | 'domiciliado' | 'falta' | 'abonos' | 'revisar' | 'fuera_banco';
+/**
+ * H6-REAL: «A revisar» (marca que ya no coincide con el vencimiento), su propio grupo: nunca como pagado. H7-S4:
+ * «No pasa por banco», grupo propio con neto null (nunca suma: el cuadre no cambia).
+ */
+export const GRUPOS_RESUMEN: readonly GrupoResumen[] = ['pagado', 'domiciliado', 'falta', 'abonos', 'revisar', 'fuera_banco'];
 export function grupoResumen(f: Pick<FilaCalendario, 'estado_pago'>): GrupoResumen {
   const b = bloqueDe(f);
   return b === 'por_pagar' ? 'falta' : b;
@@ -249,6 +258,8 @@ export interface ResumenPeriodo {
   sin_importe: number;
   sentido_no_documentado: number;
   cargo_negativo: number;
+  /** H7-S4: «No pasa por banco»: ni suman ni restan. */
+  fuera_del_banco: number;
   /** Pagado + Domiciliado + Falta por pagar + Abonos = Total (al céntimo). */
   cuadra: boolean;
 }

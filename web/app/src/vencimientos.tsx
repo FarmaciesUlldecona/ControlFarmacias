@@ -74,7 +74,9 @@ function textoError(e: unknown, defecto: string): string {
 
 function EstadoInsignia({ f }: { f: FilaVencimientoPago }) {
   const d = DICCIONARIO_ESTADOS[f.estado_pago];
-  return <span className={`insignia ${CLASE_ESTADO[d.color]}`} data-estado-pago={f.estado_pago}>{textoEstadoPago(f.estado_pago, f.sentido)}</span>;
+  // H7-S4: «No pasa por banco» lleva su explicación en el título (gris, informativo).
+  return <span className={`insignia ${CLASE_ESTADO[d.color]}`} data-estado-pago={f.estado_pago}
+    title={f.estado_pago === 'FUERA_DEL_BANCO' ? d.descripcion : undefined}>{textoEstadoPago(f.estado_pago, f.sentido)}</span>;
 }
 
 function Importe({ f }: { f: FilaVencimientoPago }) {
@@ -202,6 +204,8 @@ function NotasTotal({ t }: { t: Omit<TotalPeriodo, 'clave' | 'desde' | 'hasta'> 
     t.sin_importe ? plural(t.sin_importe, 'importe pendiente', 'importes pendientes') : null,
     t.sentido_no_documentado ? `${t.sentido_no_documentado} de sentido no documentado` : null,
     t.cargo_negativo ? plural(t.cargo_negativo, 'cargo con importe negativo', 'cargos con importe negativo') : null,
+    // H7-S4: ni suman ni restan (se quedan en el capital social de Fedefarma).
+    t.fuera_del_banco ? `${plural(t.fuera_del_banco, 'no pasa por banco', 'no pasan por banco')} (no suman)` : null,
   ].filter(Boolean);
   return notas.length ? <span className="ve-total-notas" data-notas-total>{notas.join(' · ')}</span> : null;
 }
@@ -597,7 +601,8 @@ export function PaginaVencimientos() {
               const activo = filtros.estado === e;
               // H6-REAL: las marcas huérfanas (sin fila) también cuentan como «a revisar».
               const n = sinEstado.filter((f) => f.estado_pago === e).length + (e === 'A_REVISAR' ? d.marcas_huerfanas.length : 0);
-              if (e === 'A_REVISAR' && n === 0 && !activo) return null;
+              // H7-S4: «No pasa por banco», como «a revisar»: solo si hay alguno (o está elegido).
+              if ((e === 'A_REVISAR' || e === 'FUERA_DEL_BANCO') && n === 0 && !activo) return null;
               return (
                 <button key={e} type="button" className={`ve-estado-boton c-${def.color}${activo ? ' activo' : ''}`} aria-pressed={activo}
                   title={def.descripcion} onClick={() => cambiar({ estado: activo ? null : e })} data-filtro-estado={e}>

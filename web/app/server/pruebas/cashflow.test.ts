@@ -1093,6 +1093,8 @@ describe('H7-REAL: lectura de las tablas cf_cashflow_* (base simulada)', () => {
       decenas_diferencia_banco_formulas: 1, decenas_no_cuadran: 1,
       // M48-WEB: vencimientos futuros de facturas que no requieren conciliación (la base simulada no trae ninguno).
       vencimientos_no_requiere_conciliacion: 0,
+      // H7-S4: vencimientos que no pasan por el banco (la base simulada no trae ninguno; h7_s4.test.ts).
+      vencimientos_fuera_del_banco: 0,
       // H7-REAL-2: por cuenta y categoría (reales = decena con saldo de banco; futuros = anotados) y efectivo.
       efectivo_pio_reales: 0, efectivo_pio_futuros: 0, efectivo_pio_en_otra_categoria: 0,
       efectivo_rita_reales: 0, efectivo_rita_futuros: 0, efectivo_rita_en_otra_categoria: 0,

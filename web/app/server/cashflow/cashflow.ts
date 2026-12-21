@@ -839,6 +839,8 @@ export interface VencimientoCashflow {
    * Ausente o null = no viene (REAL: la lectura aún no lo trae; PENDIENTE de la columna del circuito).
    */
   marca_vencimiento?: MarcaVencimiento | null;
+  /** H7-S4: no pasa por el banco (esFueraDelBanco): fuera de todo el cálculo (fuera.venc_fuera_del_banco). Ausente = false. */
+  fuera_del_banco?: boolean;
 }
 /** H7-LAB-1: marcas de origen del vencimiento (solo se muestran; no cambian ningún cálculo). */
 export const MARCAS_VENCIMIENTO = ['DERIVADO:R14', 'DERIVADO:PLAZO', 'DECLARADO:PIO'] as const;
@@ -1142,6 +1144,11 @@ export interface FueraDeCashflow {
   venc_sin_fila: VencimientoCashflow[];
   /** H7-LAB-1: abonos de una fila GANA_MAYOR (laboratorios), decenas futuras: no suman ni restan. */
   venc_abonos_pendientes: VencimientoCashflow[];
+  /**
+   * H7-S4 (CITA_FUERA_DEL_BANCO): no pasan por el banco (esFueraDelBanco): fuera de todo el cálculo (previsión, decenas
+   * reales sin pagar, plazos, comparación con el Excel, avisos), con cualquier fecha, sentido o importe.
+   */
+  venc_fuera_del_banco: VencimientoCashflow[];
 }
 export interface EstadoImportacion {
   vigente: ImportacionCashflow | null;
@@ -1385,7 +1392,7 @@ function ordenarLineas(ls: Linea[]): Linea[] {
 
 /** Calcula las vistas, los avisos y lo que queda fuera. `decenas`: horizonte (por defecto, el de los datos y las vistas). */
 export function calcularCashflow(
-  dto: Pick<CashflowDTO, 'hoy' | 'importaciones' | 'cuentas' | 'importes' | 'saldos' | 'vencimientos'> & Partial<Pick<CashflowDTO, 'otras_cuentas' | 'cif_fila'>>
+  entrada: Pick<CashflowDTO, 'hoy' | 'importaciones' | 'cuentas' | 'importes' | 'saldos' | 'vencimientos'> & Partial<Pick<CashflowDTO, 'otras_cuentas' | 'cif_fila'>>
     & {
       config?: ConfigCashflow; apuntes_manuales?: readonly ApunteManualCashflow[];
       /** H7-REAL-12: conceptos nuevos de la web (migración 40) para CONCEPTOS_SIEMPRE_VISIBLES (los anulados no cuentan). */
@@ -1401,6 +1408,9 @@ export function calcularCashflow(
       /** H7-VENC-2: por defecto FACTURA_MANDA; MAYOR = la regla anterior (H7-REAL-5), solo para compararla en check:real. */
       regla_vencimientos?: ReglaVencimientos;
     }): ResultadoCashflow {
+  // H7-S4: los que no pasan por el banco se apartan antes de cualquier regla (ninguna los ve).
+  const vencFueraDelBanco = entrada.vencimientos.filter((v) => v.fuera_del_banco === true);
+  const dto = vencFueraDelBanco.length === 0 ? entrada : { ...entrada, vencimientos: entrada.vencimientos.filter((v) => v.fuera_del_banco !== true) };
   const config = dto.config ?? CONFIG_CASHFLOW;
   const reglaVenc: ReglaVencimientos = dto.regla_vencimientos ?? 'FACTURA_MANDA';
   const tablaCif = dto.tablas?.conceptos_cif ?? CONCEPTOS_CON_CIF;
@@ -1444,7 +1454,7 @@ export function calcularCashflow(
     filas_otras_cuentas: otras.reduce((a, o) => a + o.importes + o.saldos, 0), filas_otra_importacion: 0,
     categorias_no_reconocidas: [], filas_no_reconocidas: 0, filas_decena_no_valida: 0,
     venc_sin_concepto: [], venc_no_suman: [], venc_solo_abono: [], venc_ambiguos: [], venc_sin_fecha: 0, venc_en_decenas_reales: [],
-    venc_sin_fila: [], venc_abonos_pendientes: [],
+    venc_sin_fila: [], venc_abonos_pendientes: [], venc_fuera_del_banco: vencFueraDelBanco,
   };
   const imp = estadoImportacion(dto.importaciones, hoy, config);
   // Solo la importación vigente (sin vigente, ninguna fila): nunca se mezclan importaciones.

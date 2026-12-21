@@ -76,6 +76,8 @@ function notasFuera(r: ResumenCalendario): string[] {
     r.sin_importe ? plural(r.sin_importe, 'importe pendiente', 'importes pendientes') : null,
     r.sentido_no_documentado ? `${r.sentido_no_documentado} de sentido no documentado` : null,
     r.cargo_negativo ? plural(r.cargo_negativo, 'cargo con importe negativo', 'cargos con importe negativo') : null,
+    // H7-S4: intereses de capital de Fedefarma: ni suman ni restan.
+    r.fuera_del_banco ? plural(r.fuera_del_banco, 'no pasa por banco', 'no pasan por banco') : null,
   ].filter((x): x is string => x !== null);
 }
 /** Etiqueta accesible de un periodo: pagos, total exacto, lo que queda fuera y el peor estado. */
@@ -216,7 +218,7 @@ function Dia({ fecha, r, filas, hoy, fuera, elegido, enfocable, lado, variante, 
         </span>
         <span className="vc-dia-cuerpo">
           {r && <ImporteCelda r={r} />}
-          {r && r.total.neto !== null && notasFuera(r).length > 0 && <span className="vc-dia-fuera" aria-hidden="true">{r.sin_importe + r.sentido_no_documentado + r.cargo_negativo} fuera</span>}
+          {r && r.total.neto !== null && notasFuera(r).length > 0 && <span className="vc-dia-fuera" aria-hidden="true">{r.sin_importe + r.sentido_no_documentado + r.cargo_negativo + r.fuera_del_banco} fuera</span>}
         </span>
       </button>
       {abierto && r && (
@@ -448,6 +450,7 @@ function ResumenDelPeriodo({ r, titulo, vecinos, onIr }: {
     r.sin_importe ? `${r.sin_importe} sin importe` : null,
     r.cargo_negativo ? plural(r.cargo_negativo, 'cargo negativo', 'cargos negativos') : null,
     r.sentido_no_documentado ? `${r.sentido_no_documentado} de sentido no documentado` : null,
+    r.fuera_del_banco ? plural(r.fuera_del_banco, 'no pasa por banco', 'no pasan por banco') : null,
   ].filter((x): x is string => x !== null);
   return (
     <div className="vc-resumen" data-resumen-periodo data-resumen-pagos={r.pagos} data-resumen-cuadra={String(r.cuadra)}>

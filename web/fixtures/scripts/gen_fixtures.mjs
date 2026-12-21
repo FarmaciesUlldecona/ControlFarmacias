@@ -453,6 +453,52 @@ export function generarH7Lab2() {
 }
 
 // ---------------------------------------------------------------------------
+// H7-S4: variante aparte (dto/h7_s4.json), sin tocar el juego base. Todo ficticio (ni números ni importes reales).
+//  - F13 «FEDEFARMA (FICTICIO)», CIF F08173395, marca de servicio S4 (servicio_s4 = la columna de SQL_SERVICIO_S4):
+//    liquidación de intereses de capital social, ABONO de −98,76 € con vencimiento ya pasado (05/07/2026). No pasa por
+//    el banco: «No pasa por banco» (gris), fuera de los totales, de los avisos y del cashflow.
+//  - F14 «OTRO PROVEEDOR S4 (FICTICIO)»: la misma marca S4 con otro CIF: factura normal (CARGO 50,00 €, 04/12/2026).
+// ---------------------------------------------------------------------------
+export const F13_S4 = 'f0000000-0000-4000-8000-000000000013';
+export const F14_S4_OTRO_CIF = 'f0000000-0000-4000-8000-000000000014';
+export const H7_S4 = {
+  s4: { factura_id: F13_S4, numero_factura: 'CF26-S4-0001', importe: -98.76, fecha_factura: '2026-06-30', proveedor: 'FEDEFARMA (FICTICIO)',
+    cif: 'F08173395', vencimiento_id: '90000000-0000-4000-8000-000000000018', fecha_vencimiento: '2026-07-05', documento_id: D(19), tipo: 'ABONO' },
+  otro: { factura_id: F14_S4_OTRO_CIF, numero_factura: 'OT-S4-0002', importe: 50, fecha_factura: '2026-11-04', proveedor: 'OTRO PROVEEDOR S4 (FICTICIO)',
+    cif: 'B00000013', vencimiento_id: '90000000-0000-4000-8000-000000000019', fecha_vencimiento: '2026-12-04', documento_id: D(20), tipo: 'FACTURA' },
+};
+const facturaH7S4 = (x) => ({
+  ...facturaDe.get('f0000000-0000-4000-8000-000000000006'), factura_id: x.factura_id, documento_id: x.documento_id,
+  numero_factura: x.numero_factura, fecha_factura: x.fecha_factura,
+  archivo_nombre: `H7S4_${x.numero_factura}.pdf`, archivo_ruta: `PIO/2026-11/H7S4_${x.numero_factura}.pdf`,
+  proveedor_id: null, proveedor_codigo: null, proveedor: x.proveedor, proveedor_literal: x.proveedor,
+  proveedor_cif: x.cif, proveedor_nif_documental: x.cif, id_proveedor_albaranes: null,
+  importe_total: x.importe, base_imponible_total: null, iva_total: null, recargo_equivalencia_total: null, cuadre_fiscal_correcto: null,
+  diferencia_cuadre: null, tipo_documento: x.tipo, tipo_documento_documental: x.tipo,
+  estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', estado_revision: 'NO_REQUERIDA',
+  requiere_conciliacion_albaranes: false, conciliacion_id: null, factura_provenance: { ficticio: true, fuente: 'FIXTURE_H7_S4' },
+});
+const vencimientoH7S4 = (x) => ({
+  vencimiento_id: x.vencimiento_id, factura_id: x.factura_id, numero_factura: x.numero_factura, proveedor: x.proveedor,
+  orden: 1, fecha_vencimiento: x.fecha_vencimiento, importe: x.importe, literal: `Vto: ${x.fecha_vencimiento}  ${x.importe}`,
+  importe_factura: x.importe, vencimientos_factura: 1, estado_normalizacion: 'NORMALIZADA',
+  estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', estado_revision: 'NO_REQUERIDA', tipo_documento: x.tipo,
+  tipo_documento_documental: x.tipo, proveedor_cif: x.cif, proveedor_nif_documental: x.cif, proveedor_literal: x.proveedor,
+  fecha_factura: x.fecha_factura,
+  // La columna servicio_s4 de la consulta (SQL_SERVICIO_S4): las dos llevan la marca S4.
+  servicio_s4: true,
+});
+const H7S4 = [H7_S4.s4, H7_S4.otro];
+/** Variante H7-S4: juego base + F13 (S4 de Fedefarma) y F14 (S4 con otro CIF): Facturas y Vencimientos. Solo pruebas y e2e. */
+export function generarH7S4() {
+  const c = { ...comunes, facturas: [...comunes.facturas, ...H7S4.map((x) => filaFactura(facturaH7S4(x)))], vencimientos: [...comunes.vencimientos, ...H7S4.map(vencimientoH7S4)] };
+  return {
+    facturas: construir.facturas(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(c, GENERADO_AT),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Casos H5: tipos de casado del detalle (todo ficticio; mismos importes que H3a, la conciliación no cambia)
 // ---------------------------------------------------------------------------
 
@@ -921,4 +967,7 @@ if (import.meta.main) {
   // H7-LAB-2: variante aparte (no cambia el juego base).
   writeFileSync(join(DTO, 'h7_lab2.json'), JSON.stringify(generarH7Lab2(), null, 2) + '\n', 'utf8');
   console.log('escrito dto/h7_lab2.json');
+  // H7-S4: variante aparte (no cambia el juego base).
+  writeFileSync(join(DTO, 'h7_s4.json'), JSON.stringify(generarH7S4(), null, 2) + '\n', 'utf8');
+  console.log('escrito dto/h7_s4.json');
 }

@@ -77,6 +77,8 @@ export function vencimientoCashflow(f: FilaVencimientoPago): VencimientoCashflow
     fecha_factura: f.fecha_factura ?? null,
     // H6-REAL: una marca «a revisar» (ya no coincide con el vencimiento) no cuenta como pagada.
     fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago : null, cargo_negativo: f.cargo_negativo,
+    // H7-S4: no pasa por el banco: fuera de todo el cálculo de Cashflow.
+    ...(f.fuera_del_banco === true ? { fuera_del_banco: true } : {}),
   };
 }
 

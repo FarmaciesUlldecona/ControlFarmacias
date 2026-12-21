@@ -835,3 +835,15 @@ Variante aparte `dto/h7_lab2.json` (juego base + F12); el juego base no cambia (
 |---|---|---|
 | Laboratorio sin regla de conciliación | F12 `LAB-26/0042`, LABORATORIO DEMO (FICTICIO), sin CIF, FACTURA (CARGO), 1.234,56 €, `requiere_conciliacion_albaranes = true`; vencimiento V17 el 23/12/2026 | Insignia gris «Sin regla de conciliación» en Facturas y en el detalle; opción del filtro «Conciliación» en Facturas y en Vencimientos (la deja sola); fuera de las pestañas «Pendientes de conciliar», de la bandeja, de sus tramos, de la cobertura por proveedor, de «Necesita tu atención» y del denominador de las coberturas (las cifras de cobertura no cambian); recuento aparte `SIN_REGLA` (no suma a `NO_APLICA`); nota gris de la bandeja «1 factura sin regla de conciliación y no está en la bandeja» con enlace al filtro; «2 facturas sin conciliación, excluidas» (F09 + F12) |
 | Sin regla y además no requiere conciliación | `PENDIENTE_REGLA_CONCILIACION` con `requiere_conciliacion_albaranes = false` (solo en pruebas unitarias) | Manda la regla única de M48: cuenta como «no requiere», nunca dos veces |
+
+## H7-S4: «No pasa por banco» (intereses de capital de Fedefarma, servicio S4)
+
+Variante aparte `dto/h7_s4.json` (juego base + F13 y F14); el juego base no cambia (ningún vencimiento lleva
+`fuera_del_banco`). Criterio: marca S4 (`datos_extraidos #> '{servicio,conceptos}'` es una lista con
+`S4_INTERESES_CAPITAL_SOCIAL`, columna `servicio_s4` de la consulta) **y** CIF F08173395 en `facturas.proveedor_cif`.
+
+| Caso | Datos (todo ficticio) | Esperado |
+|---|---|---|
+| S4 de Fedefarma (abono) | F13 `CF26-S4-0001`, FEDEFARMA (FICTICIO), CIF F08173395, marca S4, ABONO −98,76 €; vencimiento V18 el 05/07/2026 (ya vencido) | Estado gris «No pasa por banco» (`FUERA_DEL_BANCO`); ni suma ni resta en los totales ni en el calendario (abonos por compensar siguen en −20,00 €), nota «1 no pasa por banco (no suman)»; fuera de «Vencido sin pagar», del aviso de importe negativo y del marcado («no pasa por el banco: no se marca»); en Cashflow, fuera de la previsión y de las decenas reales sin pagar (`fuera.venc_fuera_del_banco`); check:real `vencimientos_fuera_del_banco` |
+| Marca S4 con otro CIF | F14 `OT-S4-0002`, OTRO PROVEEDOR S4 (FICTICIO), CIF B00000013, marca S4, FACTURA 50,00 €; vencimiento V19 el 04/12/2026 | Factura normal: «Pendiente», suma en «Falta por pagar» (774,01 + 50 = 824,01 €) y en Cashflow como cualquier factura |
+| S4 con importe positivo, cargo negativo, sin importe, con marca de pago (solo en pruebas unitarias) | — | Siempre «No pasa por banco»; ninguno suma ni resta ni cuenta en «importe pendiente» o «importe negativo» |

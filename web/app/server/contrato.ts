@@ -26,6 +26,7 @@
  *
  * Solo sintaxis TypeScript borrable (Node la ejecuta sin compilar).
  */
+import { normalizarCifComparable } from './cashflow/cif_fila.ts';
 import { canonicalizarProveedor, nombreComercial, nombreComercialFarmatic, nombreComercialGrupo, razonSocialSecundaria } from './proveedor_comercial.ts';
 
 export const FARMACIA = 'PIO';
@@ -262,6 +263,8 @@ export interface Vencimiento {
   estado_conciliacion_cf: string;
   estado_revision: string;
   pago: EstadoPago;
+  /** H7-S4: no pasa por el banco (esFueraDelBanco). Ausente = false (DTO anteriores). */
+  fuera_del_banco?: boolean;
 }
 
 export type TipoAlerta = 'ALBARAN_FACTURADO_NO_EN_FARMATIC' | 'POSIBLE_DUPLICADO_FARMATIC' | 'CORRECCION_APROBADA';
@@ -1195,6 +1198,28 @@ order by c.factura_id, cd.orden`;
 const OBJ_LINEAS = ['conciliacion_detalles', 'conciliaciones', 'facturas', 'facturas_albaranes_extraidos',
   'facturas_movimientos', 'albaranes', 'cf_configuracion'];
 
+/**
+ * H7-S4 (VERDE, 21/12/2026; criterio igual que el F1 de Programa): marca de servicio S4 (liquidación de intereses de
+ * capital social de Fedefarma) en facturas.datos_extraidos, clave servicio (validada por la migración 48): su campo
+ * conceptos es una lista JSON con el literal exacto S4_INTERESES_CAPITAL_SOCIAL. Nunca #>> ni número, serie o importe.
+ * Solo la marca: el CIF lo exige esFueraDelBanco (las dos cosas o ninguna).
+ */
+export const CONCEPTO_SERVICIO_S4 = 'S4_INTERESES_CAPITAL_SOCIAL';
+export const SQL_SERVICIO_S4 = `coalesce(jsonb_typeof(f.datos_extraidos #> '{servicio,conceptos}') = 'array'
+      and (f.datos_extraidos #> '{servicio,conceptos}') ? '${CONCEPTO_SERVICIO_S4}', false)`;
+/** H7-S4: CIF de Fedefarma (facturas.proveedor_cif, normalizado desde la migración 54). */
+export const CIF_FEDEFARMA_S4 = 'F08173395';
+export const CITA_FUERA_DEL_BANCO = 'Pío 21/12: las liquidaciones de intereses de capital de Fedefarma se quedan en el capital social: no son caja';
+export const TEXTO_FUERA_DEL_BANCO = 'No pasa por banco';
+/**
+ * H7-S4: vencimientos que no pasan por el banco: factura con la marca S4 (servicio_s4 === true, de SQL_SERVICIO_S4) Y
+ * CIF F08173395 en facturas.proveedor_cif (normalizado). Si falta una de las dos, es una factura normal. A nivel de
+ * factura: todos sus vencimientos. Cualquier sentido e importe (también negativo).
+ */
+export function esFueraDelBanco(f: { servicio_s4: unknown; proveedor_cif: string | null }): boolean {
+  return f.servicio_s4 === true && normalizarCifComparable(f.proveedor_cif) === CIF_FEDEFARMA_S4;
+}
+
 function sqlVencimientos(porFactura: boolean): string {
   return `with ${HAB}
 select
@@ -1205,7 +1230,8 @@ select
     f.importe_total as importe_factura,
     count(*) over (partition by v.factura_id) as vencimientos_factura,
     f.estado_normalizacion, f.estado_conciliacion_cf, f.estado_revision,
-    f.proveedor_cif, f.datos_extraidos ${SQL_NIF_DOCUMENTAL} as proveedor_nif_documental, f.proveedor_literal
+    f.proveedor_cif, f.datos_extraidos ${SQL_NIF_DOCUMENTAL} as proveedor_nif_documental, f.proveedor_literal,
+    ${SQL_SERVICIO_S4} as servicio_s4
 from public.facturas_vencimientos v
 join public.facturas f on f.id = v.factura_id
 cross join hab
@@ -2383,6 +2409,9 @@ export function aVencimiento(r: Fila): Vencimiento {
     estado_conciliacion_cf: textoReq(r.estado_conciliacion_cf, 'estado_conciliacion_cf'),
     estado_revision: textoReq(r.estado_revision, 'estado_revision'),
     pago: PAGO_SIN_DATOS,
+    // H7-S4: marca S4 (columna servicio_s4 de la consulta) y CIF de Fedefarma en la columna de la factura. Solo si se
+    // cumple (ausente = false: los DTO de siempre no cambian).
+    ...(esFueraDelBanco({ servicio_s4: r.servicio_s4, proveedor_cif: texto(r.proveedor_cif) }) ? { fuera_del_banco: true } : {}),
   };
 }
 

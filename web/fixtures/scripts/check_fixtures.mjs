@@ -47,7 +47,7 @@ import { EXCEPCIONES_PRESENTACION, MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion,
 import { CITA_SIN_PREVISION, CONCEPTOS_SIN_PREVISION, resolverSinPrevision } from '../../app/server/cashflow/cashflow.ts';
 import { noRequiereConciliacion } from '../../app/server/contrato.ts';
 import { fueraDeConciliacion, sinReglaConciliacion } from '../../app/server/contrato.ts';
-import { F12_SIN_REGLA, H7_LAB2, generarH7Lab2 } from './gen_fixtures.mjs';
+import { F12_SIN_REGLA, H7_LAB2, generarH7Lab2, F13_S4, F14_S4_OTRO_CIF, H7_S4, generarH7S4 } from './gen_fixtures.mjs';
 import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
 import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
 import {
@@ -1485,7 +1485,8 @@ comprobar('H6/H6-REAL: semilla de pagos coherente (hoy 16/11/2026; marcas por (f
 });
 comprobar('H6/H6-3/H6-REAL: los fixtures cubren los estados (4 pendientes + F09 de M48, 3 rojos, 4 domiciliados previstos, 1 abono pendiente de compensar, 1 pagado a mano; ninguno a revisar); PAGADO_BANCO solo reservado', () => {
   const n = Object.fromEntries(ESTADOS_IMPLEMENTADOS.map((e) => [e, pantallaH6.filas.filter((f) => f.estado_pago === e).length]));
-  return si(isDeepStrictEqual(n, { PENDIENTE: 5, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1 })
+  // H7-S4: FUERA_DEL_BANCO solo en la variante dto/h7_s4.json (el juego base, 0).
+  return si(isDeepStrictEqual(n, { PENDIENTE: 5, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1, FUERA_DEL_BANCO: 0 })
     && pantallaH6.a_revisar === 0 && pantallaH6.marcas_huerfanas.length === 0
     && !pantallaH6.filas.some((f) => f.estado_pago === 'PAGADO_BANCO') && DICCIONARIO_ESTADOS.PAGADO_BANCO.implementado === false
     && DICCIONARIO_ESTADOS.DOMICILIADO_PREVISTO.color !== 'rojo', JSON.stringify(n));
@@ -2246,6 +2247,22 @@ comprobar('H7-LAB-2: F12 «Sin regla de conciliación» (gris) fuera de la bande
     && H7L2.detalles[id].factura.estado_conciliacion_cf === 'PENDIENTE_REGLA_CONCILIACION'
     && v.length === 1 && v[0].sentido === 'CARGO' && v[0].importe === H7_LAB2.importe;
   return si(ok, JSON.stringify({ f: f && [f.estado_conciliacion_cf, f.requiere_conciliacion_albaranes], ini: H7L2.inicio.conciliacion, cob: H7L2.inicio.cobertura }));
+});
+
+// H7-S4: intereses de capital de Fedefarma (marca S4 + CIF F08173395) «No pasa por banco». Variante dto/h7_s4.json
+// (juego base + F13 S4 de Fedefarma, ABONO −98,76 vencido, y F14 S4 con otro CIF, factura normal).
+const H7S4J = JSON.parse(readFileSync(join(DTO, 'h7_s4.json'), 'utf8'));
+comprobar('H7-S4: variante dto/h7_s4.json al día (juego base + F13 y F14); el juego base no tiene ninguno fuera del banco', () =>
+  si(isDeepStrictEqual(H7S4J, generarH7S4()) && !vencimientos.vencimientos.some((v) => 'fuera_del_banco' in v)
+    && H7S4J.facturas.facturas.length === facturas.facturas.length + 2 && H7S4J.vencimientos.vencimientos.length === vencimientos.vencimientos.length + 2,
+  'desactualizada (npm run fixtures:gen)'));
+comprobar('H7-S4: F13 (S4 + CIF de Fedefarma, −98,76) fuera del banco; F14 (S4, otro CIF) factura normal', () => {
+  const v13 = H7S4J.vencimientos.vencimientos.find((x) => x.factura_id === F13_S4);
+  const v14 = H7S4J.vencimientos.vencimientos.find((x) => x.factura_id === F14_S4_OTRO_CIF);
+  const ok = v13?.fuera_del_banco === true && v13.importe === H7_S4.s4.importe && v13.sentido === 'ABONO' && v13.proveedor_cif_comparable === 'F08173395'
+    && v14 !== undefined && !('fuera_del_banco' in v14) && v14.sentido === 'CARGO'
+    && H7S4J.vencimientos.vencimientos.filter((x) => x.fuera_del_banco === true).length === 1;
+  return si(ok, JSON.stringify({ v13: v13 && [v13.fuera_del_banco, v13.importe, v13.sentido], v14: v14 && [v14.fuera_del_banco, v14.sentido] }));
 });
 
 // --- Informe ----------------------------------------------------------------------

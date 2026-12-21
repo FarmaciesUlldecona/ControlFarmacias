@@ -37,6 +37,8 @@ export const MENSAJES_PAGOS = {
   VENCIMIENTO_NO_ENCONTRADO: { http: 404, mensaje: `Algún vencimiento ya no existe o no es de PIO. Pulsa Actualizar. ${NINGUNO}` },
   VENCIMIENTO_SIN_FECHA: { http: 409, mensaje: `Algún vencimiento no tiene fecha de vencimiento: no se puede marcar hasta que la tenga. ${NINGUNO}` },
   VENCIMIENTO_SIN_IMPORTE: { http: 409, mensaje: `Algún vencimiento no tiene importe (importe pendiente): no se puede marcar hasta que se complete. ${NINGUNO}` },
+  // H7-S4: liquidación de intereses de capital de Fedefarma: no pasa por el banco, no se marca.
+  NO_PASA_POR_BANCO: { http: 409, mensaje: `Algún vencimiento no pasa por el banco (intereses de capital de Fedefarma): no se marca. ${NINGUNO}` },
   YA_PAGADO: { http: 409, mensaje: `Algún vencimiento ya tiene una marca de pago (también las «a revisar»: anúlala antes). ${NINGUNO}` },
   NO_DOMICILIADO_PREVISTO: { http: 409, mensaje: 'Solo se confirman domiciliados ya vencidos y sin marca; la fecha de pago es la de vencimiento. No se ha confirmado ninguno.' },
   FORMA_SIN_CIF: { http: 400, mensaje: 'Alguna factura no tiene CIF: elige la forma de pago.' },

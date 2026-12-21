@@ -754,6 +754,7 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  * sentido sigue saliendo de datos_extraidos (regla H4c-2). Vencimientos del sistema (PIO) con fecha en una decena
  * futura de Cashflow (posterior a la última real de PIO), por destino en el cálculo:
  *   vencimientos_futuros (total), vencimientos_futuros_disponible (hay decena real), vencimientos_sin_fecha;
+ *   H7-S4: vencimientos_fuera_del_banco (recuento, cualquier fecha; fuera de todas las demás claves);
  *   H7-LAB-1b: vencimientos_decena_real_sin_pagar (+ _eur, _negativa, _eur_disponible, _sin_importe);
  *   M48-WEB: vencimientos_no_requiere_conciliacion (futuros de facturas NO_REQUIERE_CONCILIACION; solo recuento);
  *   vencimientos_futuros_incluidos: entran en la previsión de su concepto y decena (comparados con la previsión base:
@@ -770,8 +771,12 @@ const etiquetaTipo = (t: string | null | undefined): string => (t === undefined 
  * Etiquetas de tipo: CATEGORIAS_TIPO_DOCUMENTAL (nunca el valor libre) y «no_leido». Nunca un proveedor fuera de
  * MAYORISTAS, una factura ni un concepto.
  */
-export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, vencimientos: readonly VencimientoCashflow[]): Record<string, ValorDiagnostico> {
+export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, todos: readonly VencimientoCashflow[]): Record<string, ValorDiagnostico> {
   const out: Record<string, ValorDiagnostico> = {};
+  // H7-S4: los que no pasan por el banco (esFueraDelBanco: marca S4 + CIF de Fedefarma), con cualquier fecha: solo su
+  // recuento. No entran en ninguna otra clave (ni futuros ni decenas reales sin pagar; no_localizados sigue en 0).
+  out.vencimientos_fuera_del_banco = r.fuera.venc_fuera_del_banco.length;
+  const vencimientos = todos.filter((v) => v.fuera_del_banco !== true);
   const L = r.vistas[CUENTA_VENCIMIENTOS]?.ultima_real ?? null;
   const finReal = L === null ? null : finDecena(L);
   out.vencimientos_futuros_disponible = L !== null;
