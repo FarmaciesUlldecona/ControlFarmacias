@@ -624,7 +624,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   ventana, las 5 de vencimiento futuro. Las 12 sin tipo: regla `DERIVADO:SIGNO` (total negativo = ABONO, positivo =
   FACTURA) a proponer para una relectura o un commit posterior, no en la 52. Las 16 sin fila quedan fuera hasta que
   Pio les asigne fila.
-- Código de la 52 (PREPARADA, NO APLICADA; ver REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
+- Código de la 52 (APLICADA el 2026-12-21; ver abajo y REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
   `postcheck_readonly.py`, `desplegar_52.py` y `promover_ia.py` (plan READ_ONLY y aplicar por tandas), con su ensayo
   en PG17 (`test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`). Ventana el 2026-12-21, cuando
   la web haya subido H7-LAB-2. Commit `a0a0a85`, subido.
@@ -632,6 +632,26 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `AUTO_OK` con su SÍ (las de REVISION, aunque tengan el SÍ, no; si hace falta alguna, Pio la aprueba una a una);
   sin literal, el total negativo es ABONO marcado `DERIVADO:SIGNO`. Aplicado en la RPC, en `promover_ia.py` y en el
   M0 1.1.0 (motivo `NO_AUTO_OK`), antes de la ventana.
+
+### Migración 52 APLICADA y dos tandas de Dermofarm (2026-12-21)
+
+- Noche 20→21: `NOCHE OK` (0 documentos y 0 facturas: el CIF guardado por el trigger de la 54 aún no se ha visto en
+  una factura nueva). Banco F1 de las 07:00: ATENCIÓN (código 1), la misma que el 20/12 con el extracto sin cambios.
+- H7-LAB-2 de la web subido (`bc896bc`, `web/fase1`). M0 1.1.0 antes de la ventana: de 111 confirmadas SI, 74 pasan
+  (no pasan 20 `NO_AUTO_OK`, 17 sin fila de cashflow, 12 sin tipo y 2 de Fenie por cuenta de RITA); Dermofarm 11 de 11.
+- Ventana con los flags apagados y la confirmación de Pio (evidencias en `C:\ControlFarmacias\evidencias_52`, con
+  `SHA256SUMS.txt`): preflight `PRECONDICIONES_OK` (11:38 UTC); `desplegar_52.py` desde `0ac9662` `APLICADA`
+  (11:39:01-11:39:11 UTC) con `POSTCHECK_OK`; primera tanda (2001463344, 2001464194, 2001465165, 2001475903,
+  2001495696) `PLAN_OK` y `PROMOVIDA` a las 12:01 UTC; segunda (2001509970, 2001516686, 2001527055, 2001529974,
+  2001530699) `PLAN_OK` y `PROMOVIDA` a las 12:05 UTC. Resultado: 169 → 179 facturas y vencimientos, historial
+  1674 → 1694, 10 facturas en `PENDIENTE_REGLA_CONCILIACION`, 97 documentos en `NORMALIZADA` (5 + 5 desde
+  `PROVEEDOR_NO_SOPORTADO`). Flags encendidos por Pio: `FLAGS_OK` `t|t|f|{PIO}` con la 54 entera.
+- Ensayos de despliegue de la 52 a `SUITE_HISTORICA` (52-D). Las pruebas de la RPC y de `promover_ia.py` siguen en la
+  suite principal.
+- **APROBADO POR PIO para el commit siguiente (2026-12-21), junto con S4 de Fedefarma:** códigos del banco F1 (0
+  informe escrito, OK o ATENCIÓN; 1 excepción; 2 uso o salida en un repositorio; 3 DPAPI ilegible; 4 Python no
+  arranca; 5 conexión no configurada), `revisar_noche.py` 1.2.0 (lee la primera línea del informe del banco) y un
+  script READ_ONLY que compruebe factura a factura lo guardado por cada tanda.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

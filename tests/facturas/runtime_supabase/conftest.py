@@ -242,6 +242,19 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_54_con_postcheck_y_segundo_intento_revierte",
         "test_el_despliegue_no_conecta_sin_un_preflight_valido", "test_el_despliegue_rechaza_un_sql_distinto_del_commit",
         "test_el_despliegue_rechaza_otro_sha"),
+    # 52-D (2026-12-21): promocion de lecturas IA confirmadas por Pio (RPC cf_ia_promover_documento), desplegada en
+    # produccion (APLICADA desde 0ac9662, 11:39:01-11:39:11 UTC; POSTCHECK_OK). Las pruebas de comportamiento (espejos
+    # cf_ia_*, RPC, motivos que fallan cerrado, privilegios) y las de promover_ia.py (sigue en uso para las tandas) se
+    # quedan en la suite principal.
+    # Modulos: tests/facturas/runtime_supabase/test_integracion_pg17_52.py y
+    # tests/facturas/runtime_supabase/test_integracion_pg17_52_despliegue.py
+    "test_integracion_pg17_52.py": ("test_rollback_sin_promovidas_y_bloqueado_con_promovidas",),
+    "test_integracion_pg17_52_despliegue.py": (
+        "test_preflight_y_postcheck_52_en_pg17", "test_preflight_52_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_52_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_52_no_conecta_sin_un_preflight_valido",
+        "test_el_despliegue_52_rechaza_otro_sha_y_un_sql_distinto_del_commit",
+        "test_el_despliegue_52_exige_el_preflight_de_la_ventana"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del

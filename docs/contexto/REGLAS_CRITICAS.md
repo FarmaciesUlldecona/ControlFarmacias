@@ -367,7 +367,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         columna «COMENTARIO DE PIO»; ver abajo) y `SHA256SUMS.txt`. Sin el NIF del destinatario (solo su clasificación), con un emisor
         persona física como `PERSONA_FISICA` y sin el texto de las dudas ni de las notas;
       - ninguna lectura tiene autoridad (`autoridad: false`); la promoción a facturas solo con la migración 52
-        (plan aprobado el 2026-12-19; PREPARADA, NO APLICADA; ver abajo), lectura a lectura con el SÍ de Pio;
+        (plan aprobado el 2026-12-19; APLICADA el 2026-12-21; ver abajo), lectura a lectura con el SÍ de Pio;
     - normalizador genérico para PDF de una sola factura (Cofares, HEFAME, Suavinex) y `DERIVADO:LECTOR` en el
       contrato: si el lector reconoce el formato con puntuación única, el CIF sale del maestro (DECISIÓN DE PIO,
       2026-11-29). **IMPLEMENTADO EL 2026-11-30, SIN AUTORIDAD y sin enchufar a ninguna ruta de persistencia**
@@ -660,7 +660,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         leído distinto), no aplica nada. Es idempotente; el rollback solo deshace lo que sigue como lo dejó;
       - se desplegó con `desplegar_53.py`, el preflight y el postcheck READ_ONLY de `pruebas/auditoria_53` y los
         flags apagados. Va antes de la ventana de la 51: sin CIF, los vencimientos no encuentran su fila de
-        `cf_cashflow_cif_fila`. La 52 es la promoción de las lecturas de la IA (abajo, PREPARADA, NO APLICADA);
+        `cf_cashflow_cif_fila`. La 52 es la promoción de las lecturas de la IA (abajo, APLICADA el 2026-12-21);
       - **migración 54 (APROBADA por Pio el 2026-12-18; `bc6eb33`, `sql/migrations/54_cf_normalizar_cif.sql`,
         APLICADA en producción el 2026-12-19 con la confirmación explícita de Pio, `POSTCHECK_OK` y `FLAGS_OK`;
         `desplegar_54` no se vuelve a ejecutar):** normaliza el CIF al grabarlo con un trigger sobre
@@ -689,10 +689,17 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           encendidos, `flags_54_readonly.py` comprueba los flags, las 3 funciones, el trigger activo y los 2 CHECK
           nuevos sin los antiguos;
       - **migración 52 (PLAN APROBADO POR PIO el 2026-12-19, decisiones D52-1 a D52-6 y respuesta de la web del
-        2026-12-20; `sql/migrations/52_cf_promocion_lecturas_ia.sql`): PREPARADA, NO APLICADA.** Ventana el
-        2026-12-21, cuando la web haya subido H7-LAB-2, con los flags apagados y la confirmación expresa de Pio:
-        `preflight_readonly.py` → `desplegar_52.py <commit> <sha256> <preflight.json> <salida>` (postcheck incluido)
-        → `promover_ia.py plan` (READ_ONLY) → `promover_ia.py aplicar`, todo en `pruebas/auditoria_52`. Reglas:
+        2026-12-20; `0ac9662`, `sql/migrations/52_cf_promocion_lecturas_ia.sql`): APLICADA en producción el
+        2026-12-21 (11:39:01-11:39:11 UTC) con la confirmación explícita de Pio, `PRECONDICIONES_OK`, `POSTCHECK_OK`
+        y `FLAGS_OK`; `desplegar_52` no se vuelve a ejecutar.** Ventana tras H7-LAB-2 de la web (`bc896bc`), con los
+        flags apagados: `preflight_readonly.py` → `desplegar_52.py <commit> <sha256> <preflight.json> <salida>`
+        (postcheck incluido) → `promover_ia.py plan` (READ_ONLY) → `promover_ia.py aplicar`, todo en
+        `pruebas/auditoria_52`; evidencias en `C:\ControlFarmacias\evidencias_52` (`SHA256SUMS.txt`). Dos tandas
+        `PROMOVIDA` de 5 facturas de Dermofarm cada una (12:01 y 12:05 UTC): 169 → 179 facturas y vencimientos,
+        historial 1674 → 1694, 10 en `PENDIENTE_REGLA_CONCILIACION`, 10 documentos más en `NORMALIZADA` (97). Las
+        tandas siguientes siguen con `promover_ia.py` (plan y aplicar con los flags apagados y el OK de Pio).
+        `postcheck_readonly.py` compara con el preflight de antes de la 52: tras una tanda da
+        `POSTCHECK_CON_DIFERENCIAS` con exactamente lo promovido, que es lo esperado. Reglas:
         - crea las facturas desde `cf_lecturas_ia` con `cf_ia_promover_documento(pdf_sha256, confirmaciones, actor)`
           (security definer, solo del propietario): un PDF entero o nada, solo lecturas vigentes confirmadas `SI` por
           Pio (las confirmaciones exactas del plan), con su documento sin facturas y fuera de la noche. Falla cerrada,
