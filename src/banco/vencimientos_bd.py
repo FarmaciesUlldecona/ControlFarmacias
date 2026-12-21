@@ -11,6 +11,8 @@ F1-4 (conexion propia de solo lectura cifrada con DPAPI) y cf_lectura con su con
 - Lee todas las facturas de PIO con vencimiento (sea cual sea su estado, D52-3); el filtro por farmacia va en la
   consulta ademas de la RLS. Vencimientos sin fecha, sin importe o sin numero de factura no se pueden casar: se cuentan
   aparte (``incompletos``) y F1 da ATENCIÓN.
+- (1.2.0) Los vencimientos de una liquidacion de intereses del capital social de Fedefarma (marca de servicio de la 48
+  con el concepto S4 y CIF de Fedefarma) salen con ``fuera_del_banco = S4_CAPITAL_SOCIAL`` (no pasan por el banco).
 - Los errores no llevan la contrasena aunque el driver repitiera la URL.
 
 ``python -m src.banco.vencimientos_bd --probar``: conecta, comprueba rol y solo lectura, cuenta los vencimientos y
@@ -40,8 +42,17 @@ VARIABLE_DSN = "CONTROLFARMACIAS_BANCO_DB_URL"
 APLICACION = "cf_banco_f1_readonly"
 
 SQL_CONTROL = "select current_user::text, current_setting('transaction_read_only')"
+# 1.2.0 (S4 de Fedefarma, DECISION DE PIO 2026-12-20): la sexta columna dice si la factura lleva la marca de servicio
+# (migracion 48, regla FACTURA DE SERVICIO) con el concepto S4 de intereses del capital social. Solo cuenta con el CIF de Fedefarma.
+# La 48 valida y guarda la marca entera en datos_extraidos.servicio, con conceptos como lista de codigos por linea:
+# sql/migrations/48_cf_factura_servicio_sin_conciliacion.sql (v_marca := p_factura->'servicio'; conceptos array).
+S4_CONCEPTO = "S4_INTERESES_CAPITAL_SOCIAL"
+CIF_FEDEFARMA = "F08173395"
+S4_MOTIVO = "S4_CAPITAL_SOCIAL"
 SQL_VENCIMIENTOS = (
-    "select fv.id::text, f.numero_factura, f.proveedor_cif, fv.fecha_vencimiento, fv.importe "
+    "select fv.id::text, f.numero_factura, f.proveedor_cif, fv.fecha_vencimiento, fv.importe, "
+    "coalesce(jsonb_typeof(f.datos_extraidos #> '{servicio,conceptos}') = 'array' "
+    f"and (f.datos_extraidos #> '{{servicio,conceptos}}') ? '{S4_CONCEPTO}', false) "
     "from public.facturas_vencimientos fv join public.facturas f on f.id = fv.factura_id "
     "where f.farmacia = 'PIO' order by fv.fecha_vencimiento nulls last, fv.id")
 
@@ -88,17 +99,20 @@ def leer(conn) -> tuple[list[Vencimiento], dict]:
             conn.rollback()
         finally:
             conn.close()
-    vencs, incompletos, sin_cif = [], 0, 0
-    for id_, numero, cif, fecha, importe in filas:
+    vencs, incompletos, sin_cif, s4 = [], 0, 0, 0
+    for id_, numero, cif, fecha, importe, marca_s4 in filas:
         if fecha is None or importe is None or not numero:
             incompletos += 1
             continue
         cif = normalizar_cif(cif) if cif else ""
         sin_cif += not cif
+        fuera = S4_MOTIVO if marca_s4 is True and cif == CIF_FEDEFARMA else None
+        s4 += fuera is not None
         vencs.append(Vencimiento(str(id_), str(numero), cif, fecha if isinstance(fecha, date) else
-                                 date.fromisoformat(str(fecha)), Decimal(str(importe)).quantize(Decimal("0.01"))))
+                                 date.fromisoformat(str(fecha)), Decimal(str(importe)).quantize(Decimal("0.01")),
+                                 fuera))
     return vencs, {"origen": "BASE", "rol": ROL, "leidos": len(filas), "vencimientos": len(vencs),
-                   "incompletos": incompletos, "sin_cif": sin_cif}
+                   "incompletos": incompletos, "sin_cif": sin_cif, "s4_capital_social": s4}
 
 
 def _conectar_real(dsn: str):

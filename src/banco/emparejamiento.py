@@ -13,6 +13,9 @@
 - Vencimiento sin cargo: PENDIENTE hasta 5 dias laborables (F1-5) despues de su fecha; despues, VENCIDO_SIN_CARGO,
   salvo que un movimiento sin proveedor (transferencia u otro) tenga el importe exacto a +-3 dias: entonces
   REVISAR_TRANSFERENCIA (pagos por transferencia, Pio 19/12: «que salga para revisar, no como error»).
+- S4 de Fedefarma (DECISION DE PIO, 2026-12-20: la liquidacion de intereses del capital social va a la cuenta de capital
+  social, no pasa por el banco): el vencimiento marcado ``fuera_del_banco`` no se casa con ningun cargo ni cuenta como
+  vencido sin cargo; queda FUERA_DEL_BANCO con su motivo.
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ class Vencimiento:
     proveedor_cif: str
     fecha: date
     importe: Decimal  # positivo = paga PIO; negativo = abono
+    fuera_del_banco: str | None = None  # motivo (S4_CAPITAL_SOCIAL): no se busca en el banco
 
 
 def laborables_despues(desde: date, hasta: date) -> int:
@@ -60,7 +64,9 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
     est_v: dict[str, dict] = {}
     vivos = []
     for v in vencimientos:
-        if v.fecha < inicio + timedelta(days=VENTANA_DIAS):
+        if v.fuera_del_banco:
+            est_v[v.id] = {"estado": "FUERA_DEL_BANCO", "motivo": v.fuera_del_banco}
+        elif v.fecha < inicio + timedelta(days=VENTANA_DIAS):
             est_v[v.id] = {"estado": "FUERA_DEL_EXTRACTO"}
         else:
             vivos.append(v)

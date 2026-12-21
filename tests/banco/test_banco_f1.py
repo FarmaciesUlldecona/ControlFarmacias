@@ -222,6 +222,23 @@ def test_pendiente_fuera_del_extracto_y_transferencia_para_revisar():
     assert r["vencimientos"]["f"]["estado"] == "FUERA_DEL_EXTRACTO"
 
 
+FEDE = "F08173395"
+
+
+def test_s4_fuera_del_banco_no_se_casa_ni_es_vencido_sin_cargo():
+    """S4 (DECISION DE PIO 2026-12-20): la liquidacion de intereses del capital social no pasa por el banco, aunque un
+    cargo de Fedefarma tenga su importe exacto."""
+    reg = registro([(dia(0), "OTRO", "-1"), (dia(5), "FED.FARM.S.COOP.", "173.12"), (dia(30), "OTRO", "-1")])
+    s4 = Vencimiento("s4", "CF26-1", FEDE, dia(5), D("-173.12"), "S4_CAPITAL_SOCIAL")
+    r = emparejar(reg, [s4, Vencimiento("vieja", "CF25-1", FEDE, dia(-30), D("-5"), "S4_CAPITAL_SOCIAL")])
+    assert r["vencimientos"]["s4"] == {"estado": "FUERA_DEL_BANCO", "motivo": "S4_CAPITAL_SOCIAL"}
+    assert r["vencimientos"]["vieja"]["estado"] == "FUERA_DEL_BANCO"
+    assert r["movimientos"][1]["estado"] == "SIN_VENCIMIENTO"
+    # Sin la marca, el mismo vencimiento se casa con el abono del banco (regla de siempre).
+    r2 = emparejar(reg, [Vencimiento("s4", "CF26-1", FEDE, dia(5), D("-173.12"))])
+    assert r2["vencimientos"]["s4"]["estado"] == "PAGADO_BANCO"
+
+
 def test_laborables():
     assert laborables_despues(date(2026, 12, 18), date(2026, 12, 21)) == 1  # viernes -> lunes
 
@@ -274,6 +291,43 @@ def test_f1_atencion(tmp_path, monkeypatch):
     (banco / "RITA copia.xls").write_bytes(b"x")
     res3 = f1.ejecutar(banco, venc, tmp_path / "r.json", tmp_path / "inf", dia(40))
     assert "FICHERO_NO_RECONOCIDO" in res3["causas"]
+
+
+def test_f1_s4_en_lista_aparte_sin_atencion(tmp_path, monkeypatch):
+    movs = [(dia(0), "OTRO", "-1"), (dia(5), "ALLIANCE HEALTHC.", "-100"), (dia(30), "OTRO", "-1")]
+    vencs = [{"id": "1", "factura": "F1", "proveedor_cif": ALLI, "fecha": dia(4).isoformat(), "importe": "100"},
+             {"id": "2", "factura": "CF26-005132", "proveedor_cif": FEDE, "fecha": dia(10).isoformat(),
+              "importe": "-173.12", "fuera_del_banco": "S4_CAPITAL_SOCIAL"}]
+    banco, venc, _ = _preparar(tmp_path, monkeypatch, movs, vencs)
+    res = f1.ejecutar(banco, venc, tmp_path / "r.json", tmp_path / "inf", dia(31))
+    assert res["primera_linea"] == "BANCO OK", res["causas"]
+    assert res["vencimientos_por_estado"] == {"PAGADO_BANCO": 1, "FUERA_DEL_BANCO": 1}
+    md = (tmp_path / "inf" / f"banco_{dia(31).isoformat()}.md").read_text(encoding="utf-8")
+    seccion = md.split("## Fuera del banco")[1].split("##")[0]
+    assert "CF26-005132" in seccion and "S4_CAPITAL_SOCIAL" in seccion
+
+
+@pytest.mark.parametrize("causas, codigo", [([], 0), (["VENCIDOS_SIN_CARGO:4"], 0),
+                                            ([f1.CAUSA_SIN_CONEXION], 5),
+                                            (["EXTRACTO_ANTIGUO:20_DIAS", f1.CAUSA_SIN_CONEXION], 5)])
+def test_main_codigos_del_informe(tmp_path, capsys, causas, codigo):
+    """Codigos de 1.2.0 (DECISION DE PIO 2026-12-21): 0 = informe escrito, OK o ATENCIÓN; 5 = conexion no configurada."""
+    primera = "BANCO OK" if not causas else "ATENCIÓN: " + ", ".join(causas)
+    falso = lambda *a: {"causas": causas, "primera_linea": primera}  # noqa: E731
+    args = ["f1", "b", "--base", str(tmp_path / "r.json"), str(tmp_path / "inf"), dia(9).isoformat()]
+    assert f1.main(args, ejecutar_f1=falso) == codigo
+    assert capsys.readouterr().out.strip() == primera
+
+
+def test_main_excepcion_es_1_y_uso_es_2(tmp_path, capsys):
+    def revienta(*a):
+        raise KeyError("dato que no debe salir")
+    args = ["f1", "b", "--base", str(tmp_path / "r.json"), str(tmp_path / "inf"), dia(9).isoformat()]
+    assert f1.main(args, ejecutar_f1=revienta) == 1
+    salida = capsys.readouterr().out
+    assert salida.strip() == "EXCEPCION:KeyError" and "dato que no debe salir" not in salida
+    assert f1.main(["f1", "b"]) == 2
+    assert f1.main(args[:5] + ["no-es-fecha"]) == 1  # fecha invalida: excepcion, nunca 0
 
 
 def test_f1_vencimientos_de_otra_farmacia_fallan(tmp_path):

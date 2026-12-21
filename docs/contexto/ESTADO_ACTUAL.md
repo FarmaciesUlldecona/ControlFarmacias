@@ -614,16 +614,18 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 
 - `revisar_noche.py` 1.1.0 (DECISIÓN DE PIO 2026-12-20): la tarea «ControlFarmacias - Banco F1 en sombra» (07:00,
   creada por Pio) sale en la revisión de cada mañana. Su 0 es BANCO OK y su 1 es ATENCIÓN del banco (se informa, no
-  es causa de la noche); otro código, sin ejecutar el día siguiente, en ejecución o no encontrada sí lo son.
+  es causa de la noche); otro código, sin ejecutar el día siguiente, en ejecución o no encontrada sí lo son. (Códigos
+  sustituidos el 2026-12-21 por los de F1 1.2.0 y `revisar_noche.py` 1.2.0: ver más abajo.)
 - `pruebas/auditoria_52/medicion_m0.py` 1.0.0, READ_ONLY por la puerta del 2AT y probado en PG17: de las lecturas IA
   confirmadas SI, cuántas pasarían hoy cada comprobación de la 52 y por qué no las demás, con la propuesta de la
   primera tanda de Dermofarm (D52-6). No promueve nada. Se ejecuta tras el commit y antes de las 20:00.
 - M0 en producción (12:11): de 101 confirmadas SI, 73 pasan. No pasan 16 sin fila de cashflow (suministros y
   servicios), 12 sin tipo determinable y 2 de Fenie por cuenta de RITA; 0 ya existentes. Dermofarm: 11 pasan.
 - **DECISIONES DE PIO (2026-12-20):** primera tanda, las 5 de Dermofarm más antiguas; si sale bien, en la misma
-  ventana, las 5 de vencimiento futuro. Las 12 sin tipo: regla `DERIVADO:SIGNO` (total negativo = ABONO, positivo =
-  FACTURA) a proponer para una relectura o un commit posterior, no en la 52. Las 16 sin fila quedan fuera hasta que
-  Pio les asigne fila.
+  ventana, las 5 de vencimiento futuro. Las 12 sin tipo: regla `DERIVADO:SIGNO` a proponer para una relectura o un
+  commit posterior, no en la 52; la 52 solo la aplica en su versión estrecha (sin literal y con total negativo =
+  ABONO; sin literal y con total positivo no se determina: ver REGLAS_CRITICAS). Las 16 sin fila quedan fuera hasta
+  que Pio les asigne fila.
 - Código de la 52 (APLICADA el 2026-12-21; ver abajo y REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
   `postcheck_readonly.py`, `desplegar_52.py` y `promover_ia.py` (plan READ_ONLY y aplicar por tandas), con su ensayo
   en PG17 (`test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`). Ventana el 2026-12-21, cuando
@@ -651,7 +653,32 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - **APROBADO POR PIO para el commit siguiente (2026-12-21), junto con S4 de Fedefarma:** códigos del banco F1 (0
   informe escrito, OK o ATENCIÓN; 1 excepción; 2 uso o salida en un repositorio; 3 DPAPI ilegible; 4 Python no
   arranca; 5 conexión no configurada), `revisar_noche.py` 1.2.0 (lee la primera línea del informe del banco) y un
-  script READ_ONLY que compruebe factura a factura lo guardado por cada tanda.
+  script READ_ONLY que compruebe factura a factura lo guardado por cada tanda. Hecho en el commit siguiente (abajo).
+- `check:real` de la web tras la 52 (Pio, 2026-12-21): 0 no localizados, +2.970,29 € en futuros (5 enlazados por CIF),
+  +1.078,08 € en vencidos; las 10 con «Sin regla de conciliación» e importes correctos.
+
+### Banco F1 1.2.0, revisar_noche 1.2.0, S4 de Fedefarma y comprobación por tanda (2026-12-21)
+
+- **Códigos (DECISIÓN DE PIO 2026-12-21):** `src/banco/f1.py` 1.2.0 sale con 0 si escribe el informe (BANCO OK o
+  ATENCIÓN: lo dice su primera línea), 1 con una excepción (solo imprime su clase), 2 por uso o salida dentro de un
+  repositorio y 5 sin la conexión configurada. `ejecutar_banco_f1.ps1` añade 3 (fichero DPAPI ilegible) y 4 (Python
+  no arranca); nunca 0 si algo falla.
+- **`revisar_noche.py` 1.2.0:** de la tarea del banco solo vale el código 0; con él lee únicamente la primera línea de
+  `C:\ControlFarmacias\informes_banco\banco_<día siguiente>.md`. Sin informe (`BANCO_SIN_INFORME`), con otra primera
+  línea (`BANCO_INFORME_NO_RECONOCIDO`) o con otro código (`TAREA_CON_ERROR`): ATENCIÓN de la noche. La ATENCIÓN del
+  banco se muestra en el informe de la noche y no es causa.
+- **S4 de Fedefarma (DECISIÓN DE PIO 2026-12-20; CF26-005132 confirmada al capital social):** F1 lee de la base si la
+  factura lleva la marca de servicio de la 48 con el concepto `S4_INTERESES_CAPITAL_SOCIAL` y el CIF de Fedefarma; sus
+  vencimientos quedan `FUERA_DEL_BANCO` (`S4_CAPITAL_SOCIAL`), en una lista aparte del informe y sin ATENCIÓN. Sin la
+  marca, el vencimiento se busca en el banco como siempre (falla cerrado: sigue saliendo como vencido sin cargo). Que
+  no reste en el cashflow es del motor de la web (autoridad del cashflow): queda en REGLAS con el mismo criterio
+  para que la web lo aplique.
+- **`pruebas/auditoria_52/comprobar_tanda.py` 1.0.0** (READ_ONLY por la puerta del 2AT, con la puerta git): compara,
+  factura a factura, lo guardado por una tanda con su plan (total con signo, vencimientos con su origen, tipo y su
+  origen, estados, documento e historial). `TANDA_OK` o `TANDA_CON_DIFERENCIAS`.
+- Pruebas: `tests/banco` (códigos, S4, excepción real por el `.ps1`), PG17 de la lectura con `cf_lectura` (S4 con la
+  marca real), de la noche (los 4 casos del informe del banco) y de la comprobación por tanda
+  (`test_integracion_pg17_52_tanda.py`).
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

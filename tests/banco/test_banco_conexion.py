@@ -31,10 +31,10 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 necesita_powershell = pytest.mark.skipif(sys.platform != "win32" or not POWERSHELL,
                                          reason="los .ps1 son para Windows PowerShell (DPAPI)")
 
-FILAS = [("v1", "F-1", "ES-A50004324", date(2026, 12, 10), Decimal("100.5")),
-         ("v2", "F-2", None, date(2026, 12, 11), Decimal("-3")),
-         ("v3", "F-3", "A80904576", None, Decimal("7")),
-         ("v4", None, "A80904576", date(2026, 12, 12), Decimal("7"))]
+FILAS = [("v1", "F-1", "ES-A50004324", date(2026, 12, 10), Decimal("100.5"), False),
+         ("v2", "F-2", None, date(2026, 12, 11), Decimal("-3"), False),
+         ("v3", "F-3", "A80904576", None, Decimal("7"), False),
+         ("v4", None, "A80904576", date(2026, 12, 12), Decimal("7"), False)]
 
 
 class _Conexion:
@@ -88,10 +88,25 @@ def test_leer_solo_select_en_transaccion_de_solo_lectura_y_cierra():
     assert [(x.id, x.factura, x.proveedor_cif, x.importe) for x in vencs] == [
         ("v1", "F-1", "A50004324", Decimal("100.50")), ("v2", "F-2", "", Decimal("-3.00"))]
     assert resumen == {"origen": "BASE", "rol": "cf_lectura", "leidos": 4, "vencimientos": 2, "incompletos": 2,
-                       "sin_cif": 1}
+                       "sin_cif": 1, "s4_capital_social": 0}
+    assert all(x.fuera_del_banco is None for x in vencs)
 
 
-@pytest.mark.parametrize("kw, error", [({"usuario": "postgres"}, "USUARIO_NO_ES_CF_LECTURA"),
+def test_s4_de_fedefarma_sale_fuera_del_banco_solo_con_la_marca_y_el_cif_de_fedefarma():
+    """S4 (DECISION DE PIO 2026-12-20): marca S4 + CIF de Fedefarma; la marca con otro CIF no basta (falla cerrado:
+    se busca en el banco como cualquier otro)."""
+    filas = [("s4", "CF26-1", "F08173395", date(2026, 7, 5), Decimal("-173.12"), True),
+             ("otro", "X-1", "A80904576", date(2026, 7, 5), Decimal("-5"), True),
+             ("normal", "VN-1", "F08173395", date(2026, 7, 5), Decimal("10"), False),
+             ("nulo", "VN-2", "F08173395", date(2026, 7, 5), Decimal("10"), None)]
+    vencs, resumen = vb.leer(_Conexion(filas=filas))
+    assert {x.id: x.fuera_del_banco for x in vencs} == {"s4": "S4_CAPITAL_SOCIAL", "otro": None, "normal": None,
+                                                        "nulo": None}
+    assert resumen["s4_capital_social"] == 1
+    assert "S4_INTERESES_CAPITAL_SOCIAL" in vb.SQL_VENCIMIENTOS and "{servicio,conceptos}" in vb.SQL_VENCIMIENTOS
+
+
+@pytest.mark.parametrize("kw, error",[({"usuario": "postgres"}, "USUARIO_NO_ES_CF_LECTURA"),
                                        ({"solo_lectura": "off"}, "TRANSACCION_NO_ES_DE_SOLO_LECTURA")])
 def test_leer_falla_cerrado_sin_leer_vencimientos(kw, error):
     c = _Conexion(**kw)
@@ -178,6 +193,26 @@ def test_ejecutar_sin_fichero_corre_sin_variable_y_con_base(tmp_path):
 
 
 @necesita_powershell
+@pytest.mark.parametrize("codigo_f1, esperado", [(0, 5), (5, 5), (1, 1), (2, 2)])
+def test_ejecutar_sin_fichero_es_codigo_5_salvo_otro_fallo(tmp_path, codigo_f1, esperado):
+    """Codigos de 1.2.0 (DECISION DE PIO 2026-12-21): sin conexion configurada, 5, nunca 0."""
+    assert _ejecutar(tmp_path, tmp_path / "no_existe.dpapi", codigo=codigo_f1).returncode == esperado
+
+
+@necesita_powershell
+def test_ejecutar_con_una_excepcion_real_de_f1_nunca_sale_con_0(tmp_path):
+    """El Python de verdad con F1 de verdad: la carpeta del banco no existe -> excepcion -> codigo 1 (nunca 0), sin
+    informe y sin la variable de la conexion."""
+    r = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                        str(EJECUTAR), "-Archivo", str(tmp_path / "no.dpapi"), "-Python", sys.executable,
+                        "-CarpetaBanco", str(tmp_path / "BANCO_NO_EXISTE"), "-Registro", str(tmp_path / "r.json"),
+                        "-Salida", str(tmp_path / "inf")], capture_output=True, text=True, timeout=120,
+                       stdin=subprocess.DEVNULL, env={k: v for k, v in os.environ.items() if k != VARIABLE})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "EXCEPCION:FileNotFoundError" in r.stdout and not (tmp_path / "inf").exists()
+
+
+@necesita_powershell
 def test_ejecutar_ignora_una_variable_heredada(tmp_path):
     r = _ejecutar(tmp_path, tmp_path / "no_existe.dpapi", extra={VARIABLE: DSN})
     assert "SIN_VARIABLE" in r.stdout
@@ -200,6 +235,8 @@ def test_ejecutar_fichero_ilegible_codigo_3(tmp_path):
     archivo.write_text("no-es-dpapi", encoding="ascii")
     r = _ejecutar(tmp_path, archivo)
     assert r.returncode == 3 and "CONEXION_DPAPI_ILEGIBLE" in r.stdout and "SIN_VARIABLE" in r.stdout
+    assert _ejecutar(tmp_path, archivo, codigo=5).returncode == 3
+    assert _ejecutar(tmp_path, archivo, codigo=1).returncode == 1  # la excepcion de F1 no se tapa
 
 
 @necesita_powershell

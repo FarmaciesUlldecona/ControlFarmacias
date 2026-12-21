@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-20 (lector IA en sombra: validadores 2.7.0, orquestador 0.10.0 y prompt v4, R14 con el total
+Actualizado: 2026-12-21 (banco F1 1.2.0 con códigos de salida nuevos y S4 de Fedefarma fuera del banco,
+`revisar_noche.py` 1.2.0 con la primera línea del informe del banco y `comprobar_tanda.py` de la 52; decisiones de
+Pio); 2026-12-20 (lector IA en sombra: validadores 2.7.0, orquestador 0.10.0 y prompt v4, R14 con el total
 a pagar, fechas con espacios, relectura de REVISION y contador por CIF normalizado; decisiones de Pio del
 2026-12-18); 2026-12-20 (banco F1 1.1.0: salida fuera de cualquier repositorio, vencimientos con `cf_lectura` y
 conexión DPAPI; decisiones de Pio); 2026-12-19 (banco F1 en sombra, `src/banco` 1.0.0: reglas del extracto de PIO, lista cerrada de
@@ -1605,7 +1607,7 @@ antes con la imitación del `postgres` de Supabase.
   sin esquema (D6).
 - **Banco F1 en sombra (DECISIONES DE PIO, 2026-12-19; plan en
   `C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`, §5; código en `src/banco`,
-  `f1.py` 1.1.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**; el paso a la base
+  `f1.py` 1.2.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**; el paso a la base
   (F2) será la migración 55, con su ventana.
   - **El registro de movimientos y el informe son datos bancarios: siempre fuera de cualquier repositorio git (Pio,
     2026-12-19).** Si una de las dos rutas cae dentro de este repositorio o de otro (una carpeta con `.git` en ella o
@@ -1648,6 +1650,23 @@ antes con la imitación del `postgres` de Supabase.
     entonces guarda `C:\ControlFarmacias\credenciales\banco_db_url.dpapi`). `ejecutar_banco_f1.ps1` (para la tarea
     de las 07:00, que crea Pio) la descifra solo para su proceso en `CONTROLFARMACIAS_BANCO_DB_URL`. Esa variable
     nunca es de usuario ni de sistema, y la URL nunca está en claro en un fichero.
+  - **Códigos de salida (DECISIÓN DE PIO, 2026-12-21; `f1.py` 1.2.0 y `ejecutar_banco_f1.ps1`):** 0 = informe escrito
+    (BANCO OK o ATENCIÓN; lo dice su primera línea); 1 = excepción (solo se imprime su clase); 2 = uso incorrecto o
+    salida dentro de un repositorio; 3 = fichero DPAPI ilegible; 4 = Python no arranca; 5 = conexión no configurada
+    (informe con ATENCIÓN y sin vencimientos de la base). Si algo falla, nunca 0.
+  - **Revisión de la mañana (`revisar_noche.py` 1.2.0, DECISIÓN DE PIO 2026-12-21):** de la tarea del banco solo
+    vale el código 0; con él se lee únicamente la primera línea de `C:\ControlFarmacias\informes_banco\banco_<día
+    siguiente a la noche>.md`. Sin ese informe, con una primera línea que no sea «BANCO OK» ni «ATENCIÓN: …» o con
+    otro código: causa de ATENCIÓN de la noche. La ATENCIÓN del banco se muestra, pero no es causa.
+  - **S4 de Fedefarma: la liquidación de intereses del capital social no pasa por el banco ni resta en el cashflow
+    (DECISIÓN DE PIO, 2026-12-20; CF26-005132, −173,12, confirmada al capital social: ningún cargo de Fedefarma del
+    25/06 al 31/07 la compensa).** Se reconoce solo por la marca de servicio de la 48 (`datos_extraidos.servicio`,
+    `servicio_pio`) cuya lista de conceptos incluye `S4_INTERESES_CAPITAL_SOCIAL`, con el CIF de Fedefarma
+    (F08173395); nunca por número, serie o importe. En F1 (`vencimientos_bd.py` 1.2.0) esos vencimientos quedan
+    `FUERA_DEL_BANCO` (`S4_CAPITAL_SOCIAL`): no se casan, no son vencidos sin cargo y salen en una lista aparte del
+    informe, sin ATENCIÓN. Sin la marca, el vencimiento se busca en el banco como siempre (falla cerrado). En el
+    cashflow manda la web (autoridad del motor): con el mismo criterio, esas facturas no deben restar; hasta que la
+    web lo aplique, no se considera hecho.
 - **Farmacia (D1).** La misma fuente que facturas: `cf_configuracion.farmacias_habilitadas` (hoy solo PIO), en los
   triggers y en la RLS. No usa la excepción por módulo de Trabajadores. La marca es de la farmacia de su factura.
 - **Vencimiento por `(factura_id, vencimiento_orden)`, sin claves externas (D7).** El trigger copia fecha e importe

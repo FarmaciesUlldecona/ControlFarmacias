@@ -6,6 +6,7 @@ solo lectura, que el rol no puede escribir y que con otro rol la lectura falla c
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import uuid
 from datetime import date
@@ -40,7 +41,7 @@ def base_banco(contenedor_tcp):  # noqa: F811
     return pg, conectar, pgl.rol_supabase(nombre)
 
 
-def _factura(pg, farmacia, cif, numero, vencimientos):
+def _factura(pg, farmacia, cif, numero, vencimientos, datos="{}"):
     doc, fid = str(uuid.uuid4()), str(uuid.uuid4())
     columnas = {
         "id": fid, "documento_id": doc, "farmacia": farmacia, "numero_factura": numero,
@@ -48,7 +49,7 @@ def _factura(pg, farmacia, cif, numero, vencimientos):
         "proveedor_literal": "PROVEEDOR ENSAYO", "categoria": "MERCANCIA", "tipo_documento": "FACTURA",
         "estado_normalizacion": "NORMALIZADA", "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
         "requiere_conciliacion_albaranes": "true", "proyeccion_clave": "clave-banco-" + fid,
-        "datos_extraidos": "{}", "provenance": "{}",
+        "datos_extraidos": datos, "provenance": "{}",
     }
     ruta = f"{farmacia}/DESEMBRE 26/1A DESENA/{doc}.pdf"
     pg.sql("insert into public.documentos_facturas(id,farmacia,archivo_nombre,archivo_ruta,archivo_hash,"
@@ -73,7 +74,24 @@ def test_lee_solo_pio_con_cf_lectura_en_solo_lectura(base_banco):
         ("PIO-1", "A50004324", date(2026, 12, 10), Decimal("100.50")),
         ("PIO-1", "A50004324", date(2026, 12, 20), Decimal("-30.00"))]
     assert resumen == {"origen": "BASE", "rol": "cf_lectura", "leidos": 3, "vencimientos": 2, "incompletos": 1,
-                       "sin_cif": 0}
+                       "sin_cif": 0, "s4_capital_social": 0}
+
+
+def test_s4_de_fedefarma_por_la_marca_de_servicio_de_la_48(base_banco):
+    """S4 (DECISION DE PIO 2026-12-20): solo la factura de Fedefarma cuya marca de servicio lleva el concepto S4 de
+    intereses; conceptos que no son una lista, otra marca u otro CIF: se buscan en el banco como siempre."""
+    pg, conectar, _ = base_banco
+    marca = lambda conceptos: json.dumps({"servicio": {"regla": "FACTURA_SERVICIO_PIO", "conceptos": conceptos}})  # noqa: E731
+    _factura(pg, "PIO", "F08173395", "CF26-S4", [("2026-07-05", "-173.12")],
+             marca(["S4_INTERESES_CAPITAL_SOCIAL", "S4_RETENCION_INTERESES_CAPITAL"]))
+    _factura(pg, "PIO", "F08173395", "VN-S1", [("2026-07-05", "12.00")], marca(["S1_STSM_MOVISTAR"]))
+    _factura(pg, "PIO", "F08173395", "CF-RARO", [("2026-07-05", "-1.00")], marca("S4_INTERESES_CAPITAL_SOCIAL"))
+    _factura(pg, "PIO", "A80904576", "OTRO-CIF", [("2026-07-05", "-2.00")], marca(["S4_INTERESES_CAPITAL_SOCIAL"]))
+    _factura(pg, "PIO", "F08173395", "SIN-MARCA", [("2026-07-05", "3.00")])
+    vencs, resumen = vb.leer(conectar())
+    assert {v.factura: v.fuera_del_banco for v in vencs} == {
+        "CF26-S4": "S4_CAPITAL_SOCIAL", "VN-S1": None, "CF-RARO": None, "OTRO-CIF": None, "SIN-MARCA": None}
+    assert resumen["s4_capital_social"] == 1
 
 
 def test_la_rls_tampoco_deja_ver_rita_sin_el_filtro(base_banco):

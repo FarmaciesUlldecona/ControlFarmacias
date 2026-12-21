@@ -11,8 +11,14 @@ Los vencimientos de PIO salen de la base en solo lectura con ``--base`` (``src.b
 cf_lectura, conexion DPAPI de ``ejecutar_banco_f1.ps1``) o de un JSON (``{"farmacia": "PIO", "vencimientos": [{"id",
 "factura", "proveedor_cif", "fecha", "importe"}]}``) para ensayos.
 
+S4 de Fedefarma (1.2.0, DECISION DE PIO 2026-12-20): la liquidacion de intereses del capital social no pasa por el
+banco; sus vencimientos (``fuera_del_banco``) salen en una lista aparte, sin ATENCIÓN.
+
 Uso: python -m src.banco.f1 <carpeta_banco> <vencimientos.json | --base> <registro.json> <carpeta_salida> [AAAA-MM-DD]
-Codigos: 0 BANCO OK; 1 ATENCIÓN; 2 uso incorrecto o salida dentro de un repositorio (sin informe).
+Codigos (1.2.0, DECISION DE PIO 2026-12-21): 0 informe escrito (BANCO OK o ATENCIÓN: la primera linea del informe dice
+cual); 1 excepcion (sin informe fiable); 2 uso incorrecto o salida dentro de un repositorio (sin informe); 5 conexion
+no configurada (sin la variable de la conexion: informe escrito con ATENCIÓN, pero sin vencimientos de la base). El
+lanzador ``ejecutar_banco_f1.ps1`` anade 3 (fichero DPAPI ilegible) y 4 (Python no arranca).
 """
 from __future__ import annotations
 
@@ -30,7 +36,9 @@ from src.banco.conceptos import CIF_DE_CLASE
 from src.banco.emparejamiento import Vencimiento, emparejar
 from src.banco.extracto import leer_xls
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
+CODIGO_INFORME, CODIGO_EXCEPCION, CODIGO_USO, CODIGO_SIN_CONEXION = 0, 1, 2, 5
+CAUSA_SIN_CONEXION = "VENCIMIENTOS_BASE:CONEXION_NO_CONFIGURADA"
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "--base"
 DIAS_EXTRACTO_ANTIGUO = 12  # extracto cada decena (F1-1)
@@ -73,7 +81,8 @@ def cargar_vencimientos(ruta: Path) -> list[Vencimiento]:
     if datos.get("farmacia") != "PIO":
         raise ValueError("VENCIMIENTOS_NO_SON_DE_PIO")
     out = [Vencimiento(str(v["id"]), str(v["factura"]), str(v["proveedor_cif"]), date.fromisoformat(v["fecha"]),
-                       Decimal(str(v["importe"])).quantize(Decimal("0.01"))) for v in datos["vencimientos"]]
+                       Decimal(str(v["importe"])).quantize(Decimal("0.01")), v.get("fuera_del_banco") or None)
+           for v in datos["vencimientos"]]
     if len({v.id for v in out}) != len(out):
         raise ValueError("VENCIMIENTOS_ID_REPETIDO")
     return out
@@ -212,6 +221,8 @@ def _escribir(salida: Path, hoy: date, res: dict, causas: list[str]) -> dict:
         for titulo, estados in (("Ambiguos", {"AMBIGUO"}), ("Vencidos sin cargo", {"VENCIDO_SIN_CARGO"}),
                                 ("Para revisar: posible pago por transferencia", {"REVISAR_TRANSFERENCIA"})):
             md += [f"## {titulo}", ""] + _tabla([x for x in v if x["estado"] in estados], cols)
+        md += ["## Fuera del banco: liquidaciones de intereses del capital social de Fedefarma (S4, sin ATENCIÓN)", ""]
+        md += _tabla([x for x in v if x["estado"] == "FUERA_DEL_BANCO"], cols + ["motivo"])
         md += ["## Cargos de proveedor sin vencimiento desde el 02/12", ""]
         md += _tabla(res["cargos_sin_vencimiento_nuevos"], ["fecha", "clase", "importe"])
         md += ["## Lista aparte: cargos sin vencimiento hasta el 01/12 (sin ATENCIÓN, F1-7)", ""]
@@ -228,19 +239,25 @@ def _escribir(salida: Path, hoy: date, res: dict, causas: list[str]) -> dict:
     return res
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) not in (5, 6):
-        print(__doc__)
-        return 2
-    hoy = date.fromisoformat(argv[5]) if len(argv) == 6 else date.today()
-    venc = argv[2] if argv[2] == BASE else Path(argv[2])
+def main(argv: list[str], ejecutar_f1=None) -> int:
+    """Codigos de 1.2.0: 0 informe escrito (OK o ATENCIÓN), 1 excepcion, 2 uso o salida en un repositorio, 5 conexion
+    no configurada. La excepcion solo imprime su clase (el mensaje podria llevar datos)."""
+    ejecutar_f1 = ejecutar_f1 or ejecutar
     try:
-        res = ejecutar(Path(argv[1]), venc, Path(argv[3]), Path(argv[4]), hoy)
+        if len(argv) not in (5, 6):
+            print(__doc__)
+            return CODIGO_USO
+        hoy = date.fromisoformat(argv[5]) if len(argv) == 6 else date.today()
+        venc = argv[2] if argv[2] == BASE else Path(argv[2])
+        res = ejecutar_f1(Path(argv[1]), venc, Path(argv[3]), Path(argv[4]), hoy)
     except SalidaEnRepositorio as exc:
         print(str(exc))
-        return 2
+        return CODIGO_USO
+    except Exception as exc:  # noqa: BLE001 - cualquier fallo es codigo 1, nunca 0
+        print(f"EXCEPCION:{type(exc).__name__}")
+        return CODIGO_EXCEPCION
     print(res["primera_linea"])
-    return 0 if not res["causas"] else 1
+    return CODIGO_SIN_CONEXION if CAUSA_SIN_CONEXION in res["causas"] else CODIGO_INFORME
 
 
 if __name__ == "__main__":

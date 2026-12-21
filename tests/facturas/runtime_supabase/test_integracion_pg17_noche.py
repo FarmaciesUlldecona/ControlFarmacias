@@ -122,9 +122,17 @@ def _factura(pg, cif, cuando=EN_LA_NOCHE, ruta=None):
     return fid
 
 
-def _revisar(tmp_path):
+INFORME_BANCO = "banco_2026-06-11.md"  # el de las 07:00 del dia siguiente a la noche FECHA
+
+
+def _revisar(tmp_path, informe_banco="BANCO OK"):
+    """``informe_banco``: primera linea del informe del banco del dia siguiente (None: no hay informe)."""
     modulo = _cargar("revisar_noche", ROOT / "pruebas/auditoria_noche/revisar_noche.py")
-    codigo = modulo.revisar(FECHA, tmp_path)
+    banco = tmp_path / "informes_banco"
+    banco.mkdir(exist_ok=True)
+    if informe_banco is not None:
+        (banco / INFORME_BANCO).write_text(informe_banco + "\n\nresto del informe que no se lee\n", encoding="utf-8")
+    codigo = modulo.revisar(FECHA, tmp_path, banco)
     md = (tmp_path / f"noche_{FECHA.isoformat()}.md").read_text(encoding="utf-8")
     datos = json.loads((tmp_path / f"noche_{FECHA.isoformat()}.json").read_text(encoding="utf-8"))
     return codigo, md, datos
@@ -176,17 +184,18 @@ def test_cada_causa_de_atencion(lectura_pg17, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("banco", "causa", "texto"), [
-    ((0, "2026-06-11T06:00:05Z", "Ready"), None, "Banco F1 en sombra: BANCO OK"),
-    ((1, "2026-06-11T06:00:05Z", "Ready"), None, "Banco F1 en sombra: ATENCIÓN DEL BANCO"),
-    ((3, "2026-06-11T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:3", "código 3"),
+    ((0, "2026-06-11T06:00:05Z", "Ready"), None, "Banco F1 en sombra: código 0 (informe escrito)"),
+    ((1, "2026-06-11T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:1", "código 1 (excepción)"),
+    ((3, "2026-06-11T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:3", "código 3 (DPAPI ilegible)"),
     ((4, "2026-06-12T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:4", "código 4"),
-    ((0, "2026-06-10T06:00:05Z", "Ready"), "BANCO_SIN_EJECUTAR", "BANCO OK"),
+    ((5, "2026-06-11T06:00:05Z", "Ready"), f"TAREA_CON_ERROR:{BANCO}:5", "conexión no configurada"),
+    ((0, "2026-06-10T06:00:05Z", "Ready"), "BANCO_SIN_EJECUTAR", "código 0"),
     ((0, None, "Ready"), "BANCO_SIN_EJECUTAR", "última ejecución -"),
     ((267009, "2026-06-11T06:00:05Z", "Running"), f"TAREA_EN_EJECUCION:{BANCO}", "código 267009"),
     (None, f"TAREA_NO_ENCONTRADA:{BANCO}", "tarea no encontrada"),
 ])
 def test_la_tarea_del_banco_sale_en_la_revision(lectura_pg17, tmp_path, monkeypatch, banco, causa, texto):
-    """DECISION DE PIO 2026-12-20: 0 y 1 son resultados del banco (1 se informa, no es causa de la noche)."""
+    """DECISIONES DE PIO 2026-12-20 y 2026-12-21 (1.2.0): solo el codigo 0 (informe escrito) es bueno."""
     pg = lectura_pg17("54")
     pg.sql(FLAGS_ON)
     _noche(pg, FECHA)
@@ -195,6 +204,24 @@ def test_la_tarea_del_banco_sale_en_la_revision(lectura_pg17, tmp_path, monkeypa
     assert datos["causas"] == ([causa] if causa else [])
     assert codigo == (3 if causa else 0)
     assert texto in md
+
+
+# Los 4 casos de revisar_noche 1.2.0 (DECISION DE PIO 2026-12-21): con codigo 0 se lee la primera linea del informe.
+@pytest.mark.parametrize(("informe", "causa", "texto"), [
+    ("BANCO OK", None, f"informe {INFORME_BANCO}: «BANCO OK»"),
+    ("ATENCIÓN: VENCIDOS_SIN_CARGO:4, CARGOS_SIN_VENCIMIENTO:3", None,
+     "«ATENCIÓN: VENCIDOS_SIN_CARGO:4, CARGOS_SIN_VENCIMIENTO:3»"),
+    (None, "BANCO_SIN_INFORME", f"sin informe {INFORME_BANCO}"),
+    ("Banco F1 en sombra 1.2.0", "BANCO_INFORME_NO_RECONOCIDO", "«Banco F1 en sombra 1.2.0»"),
+])
+def test_con_codigo_0_manda_la_primera_linea_del_informe_del_banco(lectura_pg17, tmp_path, informe, causa, texto):
+    pg = lectura_pg17("54")
+    pg.sql(FLAGS_ON)
+    _noche(pg, FECHA)
+    codigo, md, datos = _revisar(tmp_path, informe_banco=informe)
+    assert datos["causas"] == ([causa] if causa else [])
+    assert (codigo, md.splitlines()[0]) == ((3, f"ATENCIÓN: {causa}") if causa else (0, "NOCHE OK"))
+    assert texto in md and "resto del informe" not in md + json.dumps(datos, ensure_ascii=False)
 
 
 def test_noche_en_curso_y_cashflow_error_corregido(lectura_pg17, tmp_path):
