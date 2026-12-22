@@ -37,6 +37,11 @@ const colorDe = (page: Page, sel: string) => page.locator(sel).first().evaluate(
   const s = getComputedStyle(el);
   return { fondo: s.backgroundColor, texto: s.color };
 });
+/** TA-GUARDIAS-1: borde de una casilla de día: color, estilo y grosor en px. */
+const marcoDe = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => {
+  const s = getComputedStyle(el);
+  return { color: s.borderTopColor, estilo: s.borderTopStyle, grosor: parseFloat(s.borderTopWidth) };
+});
 
 test.describe('TA4 PC 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -123,6 +128,7 @@ test.describe('TA4 PC 1440', () => {
     await page.goto('/trabajadores/guardias/imprimir?anio=2026');
     await expect(page.locator('[data-hoja-a4]')).toBeVisible();
     expect(await colorDe(page, '[data-imp-farmacia="PIO"]')).toEqual({ fondo: rgb('#ffe066'), texto: rgb('#18211e') });
+    // TA-GUARDIAS-1: la casilla del festivo, entera con el color de su guardia festiva (texto por contraste).
     expect(await colorDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ fondo: rgb('#102a43'), texto: rgb('#ffffff') });
     // TA4-3: la línea del festivo en la lista, resaltada con el color personalizado (texto blanco por contraste).
     expect(await colorDe(page, '[data-imp-festivo-linea="2026-12-08"] [data-imp-resalte]')).toEqual({ fondo: rgb('#102a43'), texto: rgb('#ffffff') });
@@ -211,6 +217,104 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-imp-farmacia="RITA"]').first()).toHaveClass(/neutra/);
     await expect(page.locator('[data-imp-farmacia="RITA"]').first()).toHaveText(/^RITA · G: /);
     await expect(page.locator('[data-imp-leyenda="semanal"] [data-imp-muestra]')).toHaveText(['PIO', 'OTRA']);
+  });
+
+  test('TA-GUARDIAS-1: calendario anual con el aspecto del oficial: casillas con el color de su semana y su franja debajo, semana partida en dos meses, festivo con recuadro; capturas', async ({ page }) => {
+    await page.goto('/trabajadores/guardias/imprimir?anio=2026');
+    await expect(page.locator('[data-hoja-a4]')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator('[data-imp-mes="2026-03"] .imp-dsem span')).toHaveText(['L', 'M', 'X', 'J', 'V', 'S', 'D']);
+    // Cada casilla del mes que no es festivo tiene el mismo fondo y texto que la franja de su semana (que va justo debajo);
+    // el festivo con guardia, el color de su guardia festiva (el de la leyenda). Todas con borde negro: 1 px; festivo, 2 px.
+    const r = await page.locator('[data-imp-mes]').evaluateAll((meses) => {
+      const lum = (c: string) => {
+        const v = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((x) => Number(x) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+      };
+      const muestra = (f: string) => getComputedStyle(document.querySelector(`[data-imp-muestra="festiva|${f}"]`)!);
+      let dias = 0; let distintos = 0; let festivas = 0; let festivasMal = 0; let contrasteMin = 99; let franjaDebajo = true;
+      let casillas = 0; let bordeMal = 0;
+      for (const d of document.querySelectorAll('.imp-dia')) {
+        const s = getComputedStyle(d);
+        casillas++;
+        const grueso = d.classList.contains('festivo');
+        if (s.borderTopColor !== 'rgb(0, 0, 0)' || s.borderLeftColor !== 'rgb(0, 0, 0)' || parseFloat(s.borderTopWidth) !== (grueso ? 2 : 1)) bordeMal++;
+      }
+      for (const mes of meses) {
+        for (const sem of mes.querySelectorAll('.imp-semana')) {
+          const barra = sem.querySelector('.imp-barra-semana');
+          if (!barra) continue;
+          const b = getComputedStyle(barra);
+          const fila = sem.querySelector('.imp-dias')!.getBoundingClientRect();
+          if (barra.getBoundingClientRect().top < fila.bottom - 0.5) franjaDebajo = false;
+          for (const d of sem.querySelectorAll('.imp-dia[data-imp-dia]')) {
+            const s = getComputedStyle(d);
+            const festiva = d.getAttribute('data-imp-festiva-farmacia');
+            if (festiva) {
+              festivas++;
+              const m = muestra(festiva);
+              if (s.backgroundColor !== m.backgroundColor || s.color !== m.color) festivasMal++;
+            } else if (!d.hasAttribute('data-imp-festivo')) {
+              dias++;
+              if (s.backgroundColor !== b.backgroundColor || s.backgroundImage !== b.backgroundImage || s.color !== b.color) distintos++;
+            }
+            if (s.backgroundImage === 'none') {
+              const [l1, l2] = [lum(s.backgroundColor), lum(s.color)].sort((x, y) => y - x);
+              contrasteMin = Math.min(contrasteMin, (l1 + 0.05) / (l2 + 0.05));
+            }
+          }
+        }
+      }
+      return { dias, distintos, festivas, festivasMal, contrasteMin, franjaDebajo, casillas, bordeMal };
+    });
+    expect(r.dias).toBeGreaterThan(300);
+    expect(r.distintos).toBe(0);
+    expect(r.festivas).toBeGreaterThan(5);
+    expect(r.festivasMal).toBe(0);
+    expect(r.franjaDebajo).toBe(true);
+    expect(r.contrasteMin).toBeGreaterThanOrEqual(3);
+    // Cuadrícula: todas las casillas (también las vacías del principio y el final del mes) con borde negro.
+    expect(r.casillas).toBeGreaterThan(400);
+    expect(r.bordeMal).toBe(0);
+    // Una semana que cruza dos meses se pinta en los dos, con su franja en cada uno.
+    const partidas = await page.locator('[data-imp-semana]').evaluateAll((els) => {
+      const meses = new Map<string, Set<string>>();
+      for (const el of els) {
+        const l = el.getAttribute('data-imp-semana')!;
+        meses.set(l, (meses.get(l) ?? new Set()).add(el.closest('[data-imp-mes]')!.getAttribute('data-imp-mes')!));
+      }
+      return [...meses.values()].filter((m) => m.size === 2).length;
+    });
+    expect(partidas).toBeGreaterThan(0);
+    // Festivo con guardia: casilla entera del color de la guardia festiva (PIO por defecto), borde negro de 2 px, número
+    // en negrita y subrayado. Sin guardia: en blanco con borde negro grueso discontinuo.
+    const fe = page.locator('[data-imp-festivo="2026-12-08"]');
+    expect((await colorDe(page, '[data-imp-festivo="2026-12-08"]')).fondo).toBe(rgb('#a86aa6'));
+    expect(await marcoDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ color: 'rgb(0, 0, 0)', estilo: 'solid', grosor: 2 });
+    await expect(fe).toHaveCSS('font-weight', '900');
+    await expect(fe).toHaveCSS('text-decoration-line', 'underline');
+    expect(await colorDe(page, '[data-imp-festivo="2026-08-31"]')).toEqual({ fondo: rgb('#ffffff'), texto: rgb('#18211e') });
+    expect(await marcoDe(page, '[data-imp-festivo="2026-08-31"]')).toEqual({ color: 'rgb(0, 0, 0)', estilo: 'dashed', grosor: 2 });
+    // Semanas OTRA (confirmadas): sin discontinuo; casillas con borde negro fino continuo y franja sin contorno.
+    const otra = await page.locator('[data-imp-farmacia="OTRA"][data-imp-estado="CONFIRMADO"]').evaluateAll((barras) => barras.map((b) => {
+      const sb = getComputedStyle(b);
+      const dias = [...b.closest('.imp-semana')!.querySelectorAll('.imp-dia[data-imp-dia]:not([data-imp-festivo])')].map((d) => getComputedStyle(d));
+      return { franja: [sb.borderTopStyle, sb.outlineStyle], dias: dias.map((s) => `${s.borderTopStyle} ${s.borderTopWidth} ${s.borderTopColor}`) };
+    }));
+    expect(otra.length).toBeGreaterThan(5);
+    for (const o of otra) {
+      expect(o.franja).toEqual(['none', 'none']);
+      for (const d of o.dias) expect(d).toBe('solid 1px rgb(0, 0, 0)');
+    }
+    await expect(page.locator('[data-imp-festivos] li')).toHaveCount(15);
+    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_pantalla.png') });
+    await page.locator('[data-imp-mes="2026-12"]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_mes_detalle.png') });
+    // Impreso: una hoja, ningún mes cortado; también en blanco y negro.
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.locator('.imp-mes').evaluateAll((els) => els.every((el) => el.scrollHeight <= el.clientHeight + 1))).toBe(true);
+    expect(await page.locator('.imp-barra-semana').evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_byn.png'), style: 'html { filter: grayscale(1); }' });
+    await page.emulateMedia({ media: 'screen' });
   });
 
   test('TA4-2: «Rellenar año completo» (Año 2027): vista previa de guardias por rotación desde 2026, Confirmar crea solo huecos, un solo Deshacer', async ({ page }) => {

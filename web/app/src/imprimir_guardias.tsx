@@ -3,6 +3,8 @@
 // (?farmacia=PIO|RITA; sin él, las dos) y los colores elegidos en «Cambiar colores» (mismo almacenamiento).
 // Contenido: cabecera con fecha de impresión; 12 meses en rejilla 3×4 con la barra de la guardia semanal de cada semana
 // (farmacia e iniciales de guardia y apoyo del sábado) y los días con guardia festiva marcados; lista de festivos del año
+// (TA-GUARDIAS-1: aspecto del calendario oficial: cuadrícula con borde negro en cada casilla, cada día con el fondo de
+// su guardia semanal y el festivo con guardia pintado entero con el color de su guardia festiva; solo presentación);
 // con su guardia; leyenda de colores e iniciales. Legible en blanco y negro: la farmacia va también como texto.
 // Solo lectura: lee /api/rrhh/guardias (las mismas tablas de la migración 34 que el calendario).
 import { useEffect } from 'react';
@@ -103,6 +105,9 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
                 const s = semanas.get(l);
                 const deOtra = s?.farmacia === 'OTRA';
                 const color = s && s.farmacia !== null && (deOtra || visible(s.farmacia));
+                // TA-GUARDIAS-1: cada casilla del mes con el fondo de la guardia semanal de su semana (como el calendario
+                // oficial); sin guardia, en blanco; con filtro, la otra farmacia en gris neutro.
+                const claseSemana = !s || s.farmacia === null ? ' sin-semana' : `${color ? ' con-semana' : ' neutra'}${s.estado === 'PLANIFICADO' ? ' sem-planificado' : ''}`;
                 return (
                   <div key={l} className="imp-semana">
                     <div className="imp-dias">
@@ -111,9 +116,16 @@ function Hoja({ anio, filtro, datos, titulo, colores }: {
                         if (f.slice(0, 7) !== primero.slice(0, 7)) return <span key={n} className="imp-dia fuera" />;
                         const fe = porFecha.get(f);
                         const conColor = fe?.guardia && (fe.guardia.farmacia === 'OTRA' || visible(fe.guardia.farmacia));
+                        // Pío (en REAL): festivo con guardia → casilla entera del color de la guardia festiva (no de la
+                        // semana); sin guardia → en blanco con borde grueso discontinuo; con filtro y de la otra farmacia
+                        // → como el resto de la semana, con borde grueso.
+                        const clases = fe
+                          ? ` festivo${conColor ? ' festiva-color' : fe.guardia ? `${claseSemana} festivo-filtrado` : ' festivo-sin-guardia'}`
+                          : claseSemana;
                         return (
-                          <span key={n} className={`imp-dia${n >= 5 ? ' finde' : ''}${fe ? ' festivo' : ''}${fe?.guardia?.estado === 'PLANIFICADO' ? ' planificado' : ''}`} title={fe ? lineaFestivo(fe) : undefined}
-                            style={conColor && fe?.guardia ? estiloGuardiaFestiva(fe.guardia.farmacia) : undefined}
+                          <span key={n} className={`imp-dia${clases}${n >= 5 ? ' finde' : ''}${fe?.guardia?.estado === 'PLANIFICADO' ? ' planificado' : ''}`} title={fe ? lineaFestivo(fe) : undefined}
+                            style={conColor && fe?.guardia ? estiloGuardiaFestiva(fe.guardia.farmacia) : color && s?.farmacia && !(fe && !fe.guardia) ? estiloGuardia(s.farmacia) : undefined}
+                            data-imp-dia={f} data-imp-dia-farmacia={s?.farmacia ?? ''}
                             {...(fe ? { 'data-imp-festivo': f, 'data-imp-festiva-farmacia': fe.guardia?.farmacia ?? '' } : {})}>
                             {Number(f.slice(8))}
                           </span>

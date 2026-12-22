@@ -23,17 +23,41 @@
 .imp-dsem, .imp-dias { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
 .imp-dsem { font-size: 6.5pt; line-height: 2.8mm; font-weight: 700; color: #4b5651; }
 .imp-semana { margin-top: 0.2mm; }
-.imp-dia { font-size: 9pt; height: 3.9mm; line-height: 3.9mm; border-radius: 0.6mm; }
-.imp-dia.finde { color: #4b5651; }
-.imp-dia.festivo { font-weight: 800; outline: 0.3mm solid #18211e; outline-offset: -0.3mm; background: var(--g, #ffffff); color: var(--gt, #18211e); }
+/* TA-GUARDIAS-1: casillas como el calendario oficial: cuadrícula con borde negro fino en todas las casillas (también las
+   vacías del principio y el final del mes; 1 px en pantalla, 0,5 pt impreso) y fondo de la guardia semanal de su semana
+   (--g/--gt; texto blanco u oscuro por contraste); sin guardia, en blanco. Números en negrita para que se lean sobre
+   cualquier color y en blanco y negro. */
+.imp-dias { column-gap: 0.3mm; }
+.imp-dia {
+  box-sizing: border-box; font-size: 9pt; height: 3.9mm; line-height: calc(3.9mm - 2px); font-weight: 700;
+  background: #ffffff; color: #18211e; border: 1px solid #000000;
+}
+.imp-dia.fuera { background: #ffffff; }
+.imp-dia.sin-semana.finde { color: #4b5651; }
+.imp-dia.con-semana { background: var(--g); color: var(--gt); }
+.imp-dia.neutra { background: #eef0ee; color: #4b5651; }
+.imp-dia.sem-planificado { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--g, #eef0ee) 35%, #ffffff) 0 0.7mm, #ffffff 0.7mm 1.4mm); color: #18211e; }
+/* Festivo (Pío, tras verlo en REAL): con guardia, la casilla entera con el color de la guardia festiva (estiloGuardiaFestiva
+   da --g/--gt), no el de la semana; planificada, ese color con la trama. Se distingue como festivo por el número en negrita
+   subrayado y el borde negro de 2 px (1 pt impreso). Sin guardia: en blanco con borde grueso discontinuo. */
+.imp-dia.festivo {
+  font-weight: 900; border-width: 2px; line-height: calc(3.9mm - 4px);
+  text-decoration: underline; text-decoration-thickness: 0.25mm; text-underline-offset: 0.3mm;
+}
+.imp-dia.festivo.festiva-color { background: var(--g); color: var(--gt); }
+.imp-dia.festivo.festiva-color.planificado {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--g) 35%, #ffffff) 0 0.7mm, #ffffff 0.7mm 1.4mm); color: #18211e;
+}
+.imp-dia.festivo.festivo-sin-guardia { background: #ffffff; color: #18211e; border-style: dashed; }
 .imp-barra-semana {
   margin-top: 0.1mm; height: 3.2mm; line-height: 3.2mm; padding: 0 1mm; border-radius: 0.6mm; font-size: 7.5pt; font-weight: 800;
   white-space: nowrap; overflow: hidden; text-overflow: clip; background: var(--g); color: var(--gt);
 }
 .imp-barra-semana.neutra { background: #eef0ee; color: #4b5651; font-weight: 600; }
-.imp-barra-semana.otra { border: 0.2mm dashed #4b5651; }
+/* TA-GUARDIAS-1 (Pío, 22/12): la franja OTRA sin contorno discontinuo, como las de PIO y RITA. El discontinuo queda solo
+   para lo planificado y el festivo sin guardia. */
 /* TA4-4: planificada = trama diagonal sobre el color claro y borde discontinuo (legible en blanco y negro). */
-.imp-barra-semana.planificado, .imp-dia.festivo.planificado, .imp-resalte.planificado, .imp-muestra.planificado {
+.imp-barra-semana.planificado, .imp-resalte.planificado, .imp-muestra.planificado {
   background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--g) 35%, #ffffff) 0 0.7mm, #ffffff 0.7mm 1.4mm);
   color: #18211e; outline: 0.3mm dashed #18211e; outline-offset: -0.3mm;
 }
@@ -51,7 +75,7 @@
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 /* TA4-3: el navegador imprime los fondos (lista de festivos, marcas y barras del calendario), también fuera de @media print. */
-.imp-resalte, .imp-dia.festivo, .imp-barra-semana, .imp-muestra, .gu-festiva, .gu-marca, .cal-dia-festivo.con-guardia {
+.imp-resalte, .imp-dia, .imp-barra-semana, .imp-muestra, .gu-festiva, .gu-marca, .cal-dia-festivo.con-guardia {
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .imp-leyenda { margin-top: auto; border-top: 0.25mm solid #b9c1bd; padding-top: 1mm; display: flex; flex-direction: column; gap: 0.6mm; font-size: 6.5pt; }
@@ -66,6 +90,9 @@
   .imp { background: #ffffff; padding: 0; min-height: 0; }
   .imp-hoja { box-shadow: none; margin: 0; }
   .imp * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* TA-GUARDIAS-1: cuadrícula de 0,5 pt; festivo de 1 pt. */
+  .imp-dia { border-width: 0.5pt; line-height: calc(3.9mm - 1pt); }
+  .imp-dia.festivo { border-width: 1pt; line-height: calc(3.9mm - 2pt); }
 }
 
 /* TA4: calendario: marca diaria de la guardia festiva (cabecera del día) y panel de colores de guardia. */
