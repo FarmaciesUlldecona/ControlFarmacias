@@ -15,7 +15,7 @@ from src.banco import f1
 from src.banco.conceptos import clasificar
 from src.banco.emparejamiento import Vencimiento, emparejar, laborables_despues
 from src.banco.extracto import COLUMNAS, construir, leer_xls
-from src.banco.registro import a_registro, unir
+from src.banco.registro import a_registro, unir, unir_detalle
 
 CAB_PIO = "Cuenta ES00 0000 0000 0000 0000 0048"
 CAB_RITA = "Compte ES00 0000 0000 0000 0000 7723"
@@ -58,6 +58,16 @@ def test_la_farmacia_la_da_la_cuenta_de_la_cabecera():
     assert extracto([(dia(0), "X", "-1")], cab=CAB_RITA).fallos == ["NOMBRE_NO_COINCIDE_CON_CUENTA"]
     mixta = CAB_PIO + " / ES00 0000 0000 0000 0000 7723"
     assert extracto([(dia(0), "X", "-1")], cab=mixta).fallos == ["CUENTA_NO_IDENTIFICADA"]
+
+
+@pytest.mark.parametrize("nombre, fallos", [
+    ("Moviments_compte_0000048 (16).xls", []),                 # el nombre nombra la cuenta de PIO
+    ("Moviments_compte (16).xls", []),                         # no nombra ninguna: manda la cabecera
+    ("Moviments_compte_0007723 (15).xls", ["NOMBRE_NO_COINCIDE_CON_CUENTA"]),
+    ("PIO 0007723.xls", ["NOMBRE_NO_COINCIDE_CON_CUENTA"])])   # nombra dos farmacias
+def test_el_nombre_solo_comprueba_la_cuenta(nombre, fallos):
+    """1.3.0 (DECISION DE PIO 2026-12-22): el extracto se reconoce por la terminacion de la cuenta."""
+    assert extracto([(dia(0), "X", "-1")], nombre=nombre).fallos == fallos
 
 
 def test_orden_y_saldo_fallan_cerrado():
@@ -145,11 +155,54 @@ def test_union_falla_con_hueco_solape_distinto_o_ambiguo():
     r, _, _ = unir([], extracto(MOVS[:4]).movimientos)
     lejos = extracto(MOVS[6:], saldo_inicial="900").movimientos
     assert unir(r, lejos)[2] == "HUECO_SIN_SOLAPE"
-    distinto = extracto([(dia(2), "OTRO X", "-3")] + MOVS[3:6], saldo_inicial="997").movimientos
+    # importe distinto (solo el texto distinto de un OTRO ya no basta: 1.3.0, test_solape_admite_huella_cambiada...)
+    distinto = extracto([(dia(2), "OTRO 2", "-4")] + MOVS[3:6], saldo_inicial="998").movimientos
     assert unir(r, distinto)[2] == "SOLAPE_NO_COINCIDE"
     ceros = extracto([(dia(0), "OTRO", "0")] * 3).movimientos
     r0, _, _ = unir([], ceros[:2])
     assert unir(r0, ceros)[2] == "SOLAPE_AMBIGUO"
+
+
+# Huella en el solape (DECISION DE PIO 2026-12-22): el banco cambia el texto de algunos movimientos entre descargas.
+BASE_H = [(dia(0), "TRANSF 0001", "-1"), (dia(1), "ALLIANCE HEALTHC.", "-2"), (dia(2), "CONCEPTO A", "-3"),
+          (dia(3), "TRASPAS 0001", "-4"), (dia(4), "COFARES CATALUNA", "-5")]
+SALDO_TRAS_0 = str(D(1000) - D(1))  # el extracto nuevo empieza en el segundo movimiento
+
+
+def _cambiar(i, concepto):
+    movs = list(BASE_H) + [(dia(5), "CONCEPTO NUEVO", "-6")]
+    movs[i] = (movs[i][0], concepto, movs[i][2])
+    return extracto(movs[1:], saldo_inicial=SALDO_TRAS_0).movimientos
+
+
+def test_solape_admite_huella_cambiada_fuera_de_proveedores():
+    reg = unir([], extracto(BASE_H).movimientos)[0]
+    for i, nuevo in ((2, "CONCEPTO B"), (3, "TRASPAS 0002"), (3, "CONCEPTO C")):  # OTRO, TRASPASO, y TRASPASO -> OTRO
+        u = unir_detalle(reg, _cambiar(i, nuevo))
+        assert (u.fallo, u.anadidos, u.huellas_cambiadas) == (None, 1, 1)
+        assert u.registro[:5] == reg  # el registro conserva la fila antigua, huella incluida
+    assert unir_detalle(reg, _cambiar(5, "CONCEPTO NUEVO")).huellas_cambiadas == 0
+
+
+@pytest.mark.parametrize("i, nuevo", [(1, "ALLIANCE HEALTHAC"),   # proveedor antes y despues
+                                      (1, "CONCEPTO B"),          # proveedor antes (concepto guardado), OTRO ahora
+                                      (2, "COFARES CATALUNA")])   # OTRO antes, proveedor ahora
+def test_solape_con_huella_de_proveedor_cambiada_falla_cerrado(i, nuevo):
+    reg = unir([], extracto(BASE_H).movimientos)[0]
+    u = unir_detalle(reg, _cambiar(i, nuevo))
+    assert (u.fallo, u.anadidos, u.registro) == ("SOLAPE_HUELLA_PROVEEDOR", 0, reg)
+
+
+def test_solape_proveedor_por_clase_guardada_aunque_no_haya_concepto():
+    reg = unir([], extracto(BASE_H).movimientos)[0]
+    reg[2] = {**reg[2], "clase": "DERMOFARM"}  # clase de proveedor sin concepto guardado
+    assert unir_detalle(reg, _cambiar(2, "CONCEPTO B")).fallo == "SOLAPE_HUELLA_PROVEEDOR"
+
+
+def test_solape_exige_saldo_encadenado_en_la_costura():
+    reg = unir([], extracto(BASE_H).movimientos)[0]
+    reg[0] = {**reg[0], "saldo": str(D(reg[0]["saldo"]) + D("0.01"))}
+    assert unir_detalle(reg, _cambiar(2, "CONCEPTO B")).fallo == "SOLAPE_NO_COINCIDE"
 
 
 # --- emparejamiento ---------------------------------------------------------------------------------------------
@@ -290,7 +343,83 @@ def test_f1_atencion(tmp_path, monkeypatch):
     (banco / "otro.xls").unlink()
     (banco / "RITA copia.xls").write_bytes(b"x")
     res3 = f1.ejecutar(banco, venc, tmp_path / "r.json", tmp_path / "inf", dia(40))
-    assert "FICHERO_NO_RECONOCIDO" in res3["causas"]
+    assert "FICHERO_RITA_NO_UNICO" in res3["causas"]
+
+
+def _carpeta(tmp_path, *nombres):
+    banco = tmp_path / "BANCO"
+    banco.mkdir()
+    for n in nombres:
+        (banco / n).write_bytes(b"x")
+    return banco
+
+
+def test_elegir_por_la_cuenta_del_nombre_sin_abrir(tmp_path, monkeypatch):
+    """1.3.0 (DECISION DE PIO 2026-12-22): los nombres que da CaixaBankNow, con la terminacion de la cuenta."""
+    monkeypatch.setattr(f1, "cuenta_de_xls", lambda p: pytest.fail(f"se ha abierto {p.name}"))
+    banco = _carpeta(tmp_path, "Moviments_compte_0000048 (16).xls", "Moviments_compte_0007723 (15).xls")
+    assert f1.elegir_fichero_pio(banco) == (banco / "Moviments_compte_0000048 (16).xls", None)
+
+
+def test_elegir_por_la_cuenta_de_la_cabecera(tmp_path, monkeypatch):
+    abiertos = []
+    cabeceras = {"a.xls": "PIO", "b.xls": "RITA"}
+    monkeypatch.setattr(f1, "cuenta_de_xls", lambda p: abiertos.append(p.name) or cabeceras.get(p.name))
+    banco = _carpeta(tmp_path, "a.xls", "b.xls", "rita.xls")
+    assert f1.elegir_fichero_pio(banco) == (None, "FICHERO_RITA_NO_UNICO")
+    (banco / "rita.xls").unlink()
+    assert f1.elegir_fichero_pio(banco) == (banco / "a.xls", None)
+    assert "rita.xls" not in abiertos  # el de RITA nombrado como tal no se abre
+
+
+@pytest.mark.parametrize("nombres, cabeceras, fallo", [
+    (("PIO.xls", "Moviments_compte_0000048.xls"), {}, "FICHERO_PIO_NO_UNICO"),     # dos de la misma cuenta
+    (("PIO.xls", "a.xls"), {"a.xls": "PIO"}, "FICHERO_PIO_NO_UNICO"),             # por la cabecera, igual
+    (("rita.xls",), {}, "FICHERO_PIO_NO_UNICO"),                                  # ninguno de PIO
+    (("PIO.xls", "a.xls"), {}, "FICHERO_NO_RECONOCIDO"),                           # cabecera sin cuenta conocida
+    (("PIO.xls", "notas.txt"), {}, "FICHERO_NO_RECONOCIDO"),                       # otro fichero
+    (("PIO.xlsx",), {}, "FICHERO_NO_RECONOCIDO"),                                  # solo .xls
+    (("PIO RITA.xls",), {}, "FICHERO_NO_RECONOCIDO"),                              # nombra dos farmacias
+    (("Moviments_compte_0000048 0007723.xls",), {}, "FICHERO_NO_RECONOCIDO")])
+def test_elegir_falla_cerrado(tmp_path, monkeypatch, nombres, cabeceras, fallo):
+    monkeypatch.setattr(f1, "cuenta_de_xls", lambda p: cabeceras.get(p.name))
+    assert f1.elegir_fichero_pio(_carpeta(tmp_path, *nombres)) == (None, fallo)
+
+
+def test_cuenta_de_xls_solo_la_cabecera_y_falla_cerrado(tmp_path):
+    from src.banco.extracto import cuenta_de_xls
+
+    class _Hoja:
+        def cell_value(self, r, c):
+            assert (r, c) == (0, 0), "solo se lee la cabecera"
+            return CAB_RITA
+
+    assert cuenta_de_xls(tmp_path / "x.xls", abrir=lambda _r: _LibroFalso(_Hoja())) == "RITA"
+    (tmp_path / "roto.xls").write_bytes(b"no es un xls")
+    assert cuenta_de_xls(tmp_path / "roto.xls") is None
+
+
+def test_f1_informe_cuenta_las_huellas_cambiadas(tmp_path, monkeypatch):
+    movs = [(dia(0), "OTRO", "-1"), (dia(5), "ALLIANCE HEALTHC.", "-100"), (dia(6), "TRANSF 0001", "-3")]
+    vencs = [{"id": "1", "factura": "F1", "proveedor_cif": ALLI, "fecha": dia(4).isoformat(), "importe": "100"}]
+    banco, venc, _ = _preparar(tmp_path, monkeypatch, movs, vencs)
+    reg, sal = tmp_path / "r.json", tmp_path / "inf"
+    f1.ejecutar(banco, venc, reg, sal, dia(7))
+    nuevos = [(dia(0), "OTRO X", "-1"), (dia(5), "ALLIANCE HEALTHC.", "-100"), (dia(6), "TRANSF 0002", "-3"),
+              (dia(8), "OTRO", "-1")]
+    monkeypatch.setattr(f1, "leer_xls", lambda ruta, farmacia_esperada="PIO": extracto(nuevos))
+    (banco / "PIO.xls").write_bytes(b"pio-2")
+    res = f1.ejecutar(banco, venc, reg, sal, dia(9))
+    assert res["extracto"] | {"sha256": None} == {"sha256": None, "estado": "UNIDO", "anadidos": 1,
+                                                    "huellas_cambiadas": 2}
+    md = (sal / f"banco_{dia(9).isoformat()}.md").read_text(encoding="utf-8")
+    assert "huellas de concepto cambiadas en el solape: 2 (ninguna de proveedor)" in md
+    assert "OTRO X" not in md and "TRANSF 0002" not in md
+    nuevos[1] = (dia(5), "COFARES CATALUNA", "-100")  # cambia un movimiento de proveedor: fallo cerrado
+    (banco / "PIO.xls").write_bytes(b"pio-3")
+    res2 = f1.ejecutar(banco, venc, reg, sal, dia(10))
+    assert "UNION:SOLAPE_HUELLA_PROVEEDOR" in res2["causas"]
+    assert "(SOLAPE_HUELLA_PROVEEDOR)" in (sal / f"banco_{dia(10).isoformat()}.md").read_text(encoding="utf-8")
 
 
 def test_f1_s4_en_lista_aparte_sin_atencion(tmp_path, monkeypatch):

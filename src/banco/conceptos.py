@@ -64,6 +64,7 @@ POR_CUENTA_DE_RITA = ((date(2026, 6, 15), Decimal("-1176.31"), "COFARES"),
                       (date(2026, 9, 14), Decimal("-284.06"), "FENIE"),
                       (date(2026, 10, 19), Decimal("-204.57"), "FENIE"))
 CIF_DE_CLASE = {c: cif for c, cif, _ in PROVEEDORES if cif}
+CLASES_PROVEEDOR = frozenset(c for c, _, _ in PROVEEDORES)  # con o sin CIF: todas las de la lista cerrada
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-21 (banco F1 1.2.0 con códigos de salida nuevos y S4 de Fedefarma fuera del banco,
+Actualizado: 2026-12-22 (banco F1 1.3.0: extracto reconocido por la terminación de la cuenta y huella del concepto
+en el solape solo exigida a los proveedores; decisiones de Pio); 2026-12-21 (banco F1 1.2.0 con códigos de salida nuevos y S4 de Fedefarma fuera del banco,
 `revisar_noche.py` 1.2.0 con la primera línea del informe del banco y `comprobar_tanda.py` de la 52; decisiones de
 Pio); 2026-12-20 (lector IA en sombra: validadores 2.7.0, orquestador 0.10.0 y prompt v4, R14 con el total
 a pagar, fechas con espacios, relectura de REVISION y contador por CIF normalizado; decisiones de Pio del
@@ -1607,18 +1608,30 @@ antes con la imitación del `postgres` de Supabase.
   sin esquema (D6).
 - **Banco F1 en sombra (DECISIONES DE PIO, 2026-12-19; plan en
   `C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`, §5; código en `src/banco`,
-  `f1.py` 1.2.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**; el paso a la base
+  `f1.py` 1.3.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**; el paso a la base
   (F2) será la migración 55, con su ventana.
   - **El registro de movimientos y el informe son datos bancarios: siempre fuera de cualquier repositorio git (Pio,
     2026-12-19).** Si una de las dos rutas cae dentro de este repositorio o de otro (una carpeta con `.git` en ella o
     en un ascendiente), `SALIDA_DENTRO_DEL_REPOSITORIO` antes de leer nada y sin escribir nada (código 2). El fichero
     cifrado de la conexión, igual.
-  - Solo el extracto de PIO: en la carpeta del banco, exactamente un `.xls` con PIO en el nombre, como mucho un
-    fichero de RITA (no se abre) y ningún otro fichero. Manda la cuenta de la cabecera (0048); columnas en castellano o en catalán; fechas
-    descendentes y saldo encadenado. Nunca se lee la columna «Más datos» / «Més dades».
+  - Solo el extracto de PIO. **Cada extracto se reconoce por la terminación de su cuenta, no por el nombre del
+    fichero (DECISIÓN DE PIO, 2026-12-22; `f1.py` 1.3.0): 0048 = PIO, 7723 = RITA.** En la carpeta del banco solo
+    `.xls`: si el nombre nombra una farmacia (PIO, RITA o un número que acaba en 0048 o 7723), esa; si no nombra
+    ninguna, se lee solo la celda de la cabecera para sacar la cuenta (el de RITA nombrado como tal no se abre; de RITA
+    nunca se leen movimientos). Exactamente uno de PIO y como mucho uno de RITA; otro fichero, uno sin cuenta
+    reconocida, un nombre con dos farmacias o dos de la misma cuenta: fallo cerrado (`FICHERO_NO_RECONOCIDO`,
+    `FICHERO_PIO_NO_UNICO`, `FICHERO_RITA_NO_UNICO`). Manda la cuenta de la cabecera (0048); el nombre, si nombra una
+    farmacia, tiene que coincidir con ella. Columnas en castellano o en catalán; fechas descendentes y saldo
+    encadenado. Nunca se lee la columna «Más datos» / «Més dades».
   - Extracto cada decena (F1-1). Cada extracto nuevo se une al registro solo si el tramo solapado coincide
-    movimiento a movimiento y por orden y el saldo encadena en la costura; sin solape, solape distinto o más de un
-    encaje: no se une (fallo cerrado). El mismo fichero que la vez anterior: `SIN_CAMBIOS`.
+    movimiento a movimiento y por orden (fecha, fecha valor, importe y saldo) y el saldo encadena en la costura
+    (obligatorio); sin solape, solape distinto o más de un encaje: no se une (fallo cerrado). El mismo fichero que la
+    vez anterior: `SIN_CAMBIOS`.
+  - **Huella del concepto en el solape (DECISIÓN DE PIO, 2026-12-22; `registro.py`):** el banco puede cambiar el
+    texto de un movimiento entre dos descargas. Una huella distinta solo se admite si el movimiento no es de
+    proveedor ni con el concepto antiguo (la clase guardada y, si se guardó el concepto, su clase recalculada) ni con
+    el nuevo; si cualquiera de los dos es de proveedor, `UNION:SOLAPE_HUELLA_PROVEEDOR` (fallo cerrado). El registro
+    conserva la fila antigua y el informe da el recuento de huellas cambiadas.
   - **Lista cerrada de conceptos (F1-6, corregida por Pio):** solo conceptos de empresa, en
     `src/banco/conceptos.py`. «ALLIANCE HEALTHC.» y «ALLIANCE HEALTHAC» son Alliance; HEFAME aparece como
     «HDAD.FMCTCA.MEDIT», «HDAD.FARM…» o «HDD…»; INCOFAR VALLES es otro proveedor de mercancía (fila 86 del cashflow),

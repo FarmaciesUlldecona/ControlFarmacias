@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
+Actualizado: 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
+Dermofarm fuera de la base); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
 conexión a la base); 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
 con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
@@ -679,6 +680,25 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
 - Pruebas: `tests/banco` (códigos, S4, excepción real por el `.ps1`), PG17 de la lectura con `cf_lectura` (S4 con la
   marca real), de la noche (los 4 casos del informe del banco) y de la comprobación por tanda
   (`test_integracion_pg17_52_tanda.py`).
+
+### Noche 21→22, extractos nuevos y banco F1 1.3.0 (2026-12-22)
+
+- Noche 21→22: `NOCHE OK` (0 documentos y 0 facturas nuevas; 179 facturas de PIO). `f57cd3a` subido por Pio.
+- Banco F1 de las 07:00 (1.2.0): `ATENCIÓN: FICHERO_NO_RECONOCIDO, …`. Los extractos nuevos llegaron con el nombre de
+  CaixaBankNow (`Moviments_compte_<número> (n).xls`), sin PIO ni RITA. Pio los renombró y relanzó F1:
+  `UNION:SOLAPE_NO_COINCIDE`. En los 69 movimientos del solape coinciden fecha, fecha valor, importe y saldo; solo
+  cambia la huella del concepto en 10, todos de clase OTRO, TRASPASO o TRANSFERENCIA (el banco cambió su texto). El
+  registro no cambió (saldo a 18/12).
+- CF26-005132 sale `FUERA_DEL_BANCO` (`s4_capital_social: 1`): tiene la marca S4 de la 48 en producción; no hace falta
+  migración (Pio).
+- Dermofarm de la primera tanda: 4 de 5 casan. 2001475903 (268,96, vence el 05/08) frente al cargo del 05/08 de
+  159,60: la diferencia es el abono 2700282621 (−109,36, 17/07, «DERMOFARM ABONO VTO 5.8.26 PIO.pdf»), que no está en
+  la base: el lector local `dermofarm-historico-local` (sin autoridad) lo deja `CON_LECTOR` y la IA no lo lee.
+- **Banco F1 1.3.0 (DECISIONES DE PIO 2026-12-22):** el extracto se reconoce por la terminación de la cuenta
+  (0048 = PIO, 7723 = RITA) en el nombre o, si el nombre no nombra ninguna, en la celda de la cabecera; dos de la
+  misma cuenta, fallo cerrado. En el solape, una huella distinta solo se admite si el movimiento no es de proveedor
+  ni con el concepto antiguo ni con el nuevo (`SOLAPE_HUELLA_PROVEEDOR`); saldo encadenado obligatorio; el informe
+  da el recuento de huellas cambiadas. Pruebas en `tests/banco/test_banco_f1.py`.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

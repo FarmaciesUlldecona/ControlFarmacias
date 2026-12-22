@@ -1,6 +1,9 @@
 """Banco F1 en sombra: extracto de PIO -> registro local -> emparejamiento -> informe (plan del 2026-12-19).
 
-No escribe en Supabase ni en Farmatic. No lee el fichero de RITA (solo comprueba que no se confunde con el de PIO).
+No escribe en Supabase ni en Farmatic. No lee los movimientos de RITA: de un fichero sin farmacia en el nombre solo lee
+la celda de la cabecera, para saber de que cuenta es (1.3.0, DECISION DE PIO 2026-12-22).
+Union (1.3.0): en el solape, una huella de concepto distinta solo se admite fuera de los proveedores (registro.py); el
+informe da cuantas cambiaron.
 Escribe el registro de movimientos y ``banco_AAAA-MM-DD.md`` / ``.json`` en la carpeta de salida, siempre fuera de
 cualquier repositorio git (son datos bancarios; Pio 2026-12-19): si una de las dos rutas cae dentro de este repositorio
 o de otro (una carpeta con ``.git`` en ella o en un ascendiente), ``SALIDA_DENTRO_DEL_REPOSITORIO`` antes de leer
@@ -34,9 +37,9 @@ from src.banco import registro as R
 from src.banco import vencimientos_bd
 from src.banco.conceptos import CIF_DE_CLASE
 from src.banco.emparejamiento import Vencimiento, emparejar
-from src.banco.extracto import leer_xls
+from src.banco.extracto import cuenta_de_xls, farmacias_del_nombre, leer_xls
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 CODIGO_INFORME, CODIGO_EXCEPCION, CODIGO_USO, CODIGO_SIN_CONEXION = 0, 1, 2, 5
 CAUSA_SIN_CONEXION = "VENCIMIENTOS_BASE:CONEXION_NO_CONFIGURADA"
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,16 +67,29 @@ def fuera_de_repositorio(ruta: Path) -> Path:
 
 
 def elegir_fichero_pio(carpeta: Path) -> tuple[Path | None, str | None]:
-    """Exactamente un .xls con PIO en el nombre; uno opcional con RITA (no se abre); ningun otro fichero."""
-    ficheros = sorted(p for p in carpeta.iterdir() if p.is_file())
-    pio = [p for p in ficheros if "PIO" in p.name.upper()]
-    rita = [p for p in ficheros if p not in pio and "RITA" in p.name.upper()]
-    otros = [p for p in ficheros if p not in pio and p not in rita]
-    if otros or len(rita) > 1:
-        return None, "FICHERO_NO_RECONOCIDO"
-    if len(pio) != 1 or "RITA" in pio[0].name.upper() or pio[0].suffix.lower() != ".xls":
+    """Reconoce cada extracto por su cuenta (1.3.0, DECISION DE PIO 2026-12-22): 0048 = PIO, 7723 = RITA.
+
+    Solo ``.xls``. Si el nombre nombra una farmacia (PIO, RITA o un numero que acaba en 0048 o 7723), esa; si nombra dos,
+    no se reconoce. Si no nombra ninguna, se lee solo la celda de la cabecera para sacar la cuenta (el fichero de RITA
+    nombrado como tal no se abre). Exactamente un extracto de PIO y como mucho uno de RITA; cualquier otro fichero, uno
+    sin cuenta reconocida o dos de la misma cuenta: fallo cerrado. El de PIO se comprueba luego contra su cabecera.
+    """
+    por_farmacia: dict[str, list[Path]] = defaultdict(list)
+    for p in sorted(p for p in carpeta.iterdir() if p.is_file()):
+        if p.suffix.lower() != ".xls":
+            return None, "FICHERO_NO_RECONOCIDO"
+        nombres = farmacias_del_nombre(p.name)
+        if len(nombres) > 1:
+            return None, "FICHERO_NO_RECONOCIDO"
+        farmacia = next(iter(nombres)) if nombres else cuenta_de_xls(p)
+        if farmacia is None:
+            return None, "FICHERO_NO_RECONOCIDO"
+        por_farmacia[farmacia].append(p)
+    if len(por_farmacia["RITA"]) > 1:
+        return None, "FICHERO_RITA_NO_UNICO"
+    if len(por_farmacia["PIO"]) != 1:
         return None, "FICHERO_PIO_NO_UNICO"
-    return pio[0], None
+    return por_farmacia["PIO"][0], None
 
 
 def cargar_vencimientos(ruta: Path) -> list[Vencimiento]:
@@ -110,14 +126,15 @@ def ejecutar(carpeta_banco: Path, ruta_venc: Path | str, ruta_registro: Path, sa
                 causas.extend(f"EXTRACTO:{f}" for f in ext.fallos)
                 res["extracto"].update(estado="FALLO", fallos=ext.fallos)
             else:
-                nuevo, anadidos, fallo_union = R.unir(registrados, ext.movimientos)
-                if fallo_union:
-                    causas.append(f"UNION:{fallo_union}")
-                    res["extracto"].update(estado="FALLO", fallos=[fallo_union])
+                union = R.unir_detalle(registrados, ext.movimientos)
+                if union.fallo:
+                    causas.append(f"UNION:{union.fallo}")
+                    res["extracto"].update(estado="FALLO", fallos=[union.fallo])
                 else:
-                    R.guardar(ruta_registro, nuevo, sha)
-                    registrados = nuevo
-                    res["extracto"].update(estado="UNIDO", anadidos=anadidos)
+                    R.guardar(ruta_registro, union.registro, sha)
+                    registrados = union.registro
+                    res["extracto"].update(estado="UNIDO", anadidos=union.anadidos,
+                                           huellas_cambiadas=union.huellas_cambiadas)
     if not registrados:
         causas.append("SIN_MOVIMIENTOS_REGISTRADOS")
         return _escribir(salida, hoy, res, causas)
@@ -200,6 +217,15 @@ def _tabla(filas, cols) -> list[str]:
     return out + [""]
 
 
+def _linea_extracto(ext: dict) -> str:
+    estado = ext.get("estado")
+    if estado == "UNIDO":
+        return (f"- Extracto: UNIDO, {ext.get('anadidos', 0)} movimientos añadidos; huellas de concepto cambiadas en "
+                f"el solape: {ext.get('huellas_cambiadas', 0)} (ninguna de proveedor)")
+    fallos = ext.get("fallos") or ([ext["fallo"]] if ext.get("fallo") else [])
+    return f"- Extracto: {estado}" + (f" ({', '.join(fallos)})" if fallos else "")
+
+
 def _escribir(salida: Path, hoy: date, res: dict, causas: list[str]) -> dict:
     res["causas"] = causas
     res["primera_linea"] = "BANCO OK" if not causas else "ATENCIÓN: " + ", ".join(causas)
@@ -208,7 +234,7 @@ def _escribir(salida: Path, hoy: date, res: dict, causas: list[str]) -> dict:
     base.with_suffix(".json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     v = res.get("vencimientos", [])
     md = [res["primera_linea"], "", f"Banco F1 en sombra {VERSION}, PIO, {hoy.isoformat()}. No escribe en la base.", "",
-          f"- Extracto: {res['extracto'].get('estado')} {res['extracto'].get('anadidos', '')}".rstrip()]
+          _linea_extracto(res["extracto"])]
     if "lectura_vencimientos" in res:
         md.append(f"- Vencimientos: {res['lectura_vencimientos']}")
     if "saldo_real" in res:

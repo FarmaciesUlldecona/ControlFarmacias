@@ -1,7 +1,9 @@
 """Lectura y validacion del extracto de CaixaBankNow (reglas aprobadas por Pio el 2026-12-17, PLAN_EXTRACTO_BANCO).
 
 - La farmacia la da la cuenta de la cabecera (4 ultimas cifras; todas las cuentas de la cabecera iguales):
-  0048 = PIO, 7723 = RITA. El nombre del fichero solo comprueba.
+  0048 = PIO, 7723 = RITA. El nombre del fichero solo comprueba (1.3.0, DECISION DE PIO 2026-12-22): si nombra una
+  farmacia (PIO o RITA) o una cuenta (un numero que acaba en 0048 o 7723), tiene que ser la de la cabecera; un nombre
+  que no nombra ninguna (p. ej. «Moviments_compte_<numero> (16).xls» sin esas cifras) no falla.
 - Columnas en castellano o en catalan (CaixaBankNow exporta en el idioma de la sesion), y ninguna otra.
 - Fechas descendentes en el fichero; el saldo encadena en todo el fichero (saldo = saldo anterior + importe).
 - Nunca se lee la columna 4 («Más datos» / «Més dades»): puede llevar nombres de personas.
@@ -50,14 +52,33 @@ def farmacia_de_cabecera(cabecera: str) -> str | None:
     return CUENTAS.get(next(iter(ultimas))) if len(ultimas) == 1 else None
 
 
+def farmacias_del_nombre(nombre_fichero: str) -> frozenset[str]:
+    """Farmacias que nombra el fichero: la palabra PIO o RITA, o un numero que acaba en una cuenta conocida."""
+    nombre = nombre_fichero.upper()
+    por_palabra = {k for k in ("PIO", "RITA") if k in nombre}
+    por_cuenta = {CUENTAS[n[-4:]] for n in re.findall(r"\d{4,}", nombre) if n[-4:] in CUENTAS}
+    return frozenset(por_palabra | por_cuenta)
+
+
+def cuenta_de_xls(ruta, abrir=None) -> str | None:
+    """Farmacia de la cabecera de un ``.xls``, leyendo solo la celda de la cabecera (0, 0); None si no se puede."""
+    try:
+        import xlrd
+
+        libro = (abrir or xlrd.open_workbook)(str(ruta))
+        return farmacia_de_cabecera(str(libro.sheet_by_index(0).cell_value(0, 0)))
+    except Exception:  # fichero ilegible o sin cabecera: no se reconoce (fallo cerrado en quien llama)
+        return None
+
+
 def construir(cabecera: str, columnas, filas, nombre_fichero: str, farmacia_esperada: str = "PIO") -> Extracto:
     """``filas`` en el orden del fichero: (fecha, fecha_valor, concepto, importe, saldo), ya tipadas."""
     fallos: list[str] = []
     farmacia = farmacia_de_cabecera(cabecera)
-    nombre = next((k for k in ("PIO", "RITA") if k in nombre_fichero.upper()), None)
+    nombres = farmacias_del_nombre(nombre_fichero)
     if farmacia is None:
         fallos.append("CUENTA_NO_IDENTIFICADA")
-    elif nombre != farmacia:
+    elif nombres and nombres != {farmacia}:
         fallos.append("NOMBRE_NO_COINCIDE_CON_CUENTA")
     elif farmacia != farmacia_esperada:
         fallos.append(f"FARMACIA_NO_ESPERADA:{farmacia}")
