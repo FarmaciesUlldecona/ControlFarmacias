@@ -2,7 +2,7 @@
 
 Actualizado: 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
 Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
-gas de casa); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
+gas de casa; migración 56 de los abonos de Dermofarm PREPARADA, NO APLICADA); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
 conexión a la base); 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
 con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
@@ -710,9 +710,18 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   coincidencias perfectas seguidas, en el Excel. `--sha` sirve para leer primero los tres abonos de Dermofarm
   (`1cae18e21037`, `1337762f4e6c` y `267de6677b56`). Con los PDF actuales, el lector local falla en 12 de los 81 y
   esos 12 saldrán como `DISCREPANCIA`. Pruebas en `tests/facturas/lector_ia/test_orquestador_staging.py`.
-- **Abonos de Dermofarm (DECISIÓN DE PIO 2026-12-22; NO IMPLEMENTADO, va después del 0.11.0):** vencimiento = el de la
-  siguiente factura de Dermofarm en la base (`DERIVADO:SIGUIENTE_FACTURA`); el «VTO» del nombre solo comprueba. Pide
-  una migración nueva: ver REGLAS, DERMOFARM.
+- **Abonos de Dermofarm (DECISIONES DE PIO 2026-12-22): migración 56 PREPARADA, NO APLICADA.** Vencimiento = el
+  primero de una factura de Dermofarm de PIO en la base con fecha igual o posterior a la del abono
+  (`DERIVADO:SIGUIENTE_FACTURA`). El «VTO» del nombre solo comprueba (excepción expresa a R13: solo bloquea). Un solo
+  abono mayor que la factura se promueve marcado neto negativo; varios, solo si el neto no queda negativo. Solo
+  Dermofarm. Scripts de la ventana en `pruebas/auditoria_56` (preflight, `desplegar_56.py`, postcheck,
+  `promover_abonos.py`); ensayo en PG17 (`test_integracion_pg17_56.py` y `test_integracion_pg17_56_despliegue.py`).
+  Ver REGLAS, migración 56.
+- **Lectura de los tres abonos con `--sha` (Pio, 22/12 a mediodía):** los tres `LEIDO` por la IA, tipo ABONO, total
+  positivo impreso, sin vencimiento ni condiciones de pago, `REVISION` solo por `VENCIMIENTOS:AUSENTES`. Lectura doble:
+  `CONSENSO` en `1cae18e21037` y `1337762f4e6c` (`dermofarm-historico-local` 1.0.0); `DISCREPANCIA` en
+  `267de6677b56` porque el lector local falla (`LECTOR_LOCAL:StopIteration`). Su «VTO»: uno con mes («VTO MAYO 26») y
+  dos con día.
 - Gas de casa: gasto de PIO hasta septiembre de 2026 (Pio). Su documento del hueco es de junio de 2026.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
