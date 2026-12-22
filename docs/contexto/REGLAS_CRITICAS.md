@@ -1,6 +1,8 @@
 # Reglas críticas
 
-Actualizado: 2026-12-22 (banco F1 1.3.0: extracto reconocido por la terminación de la cuenta y huella del concepto
+Actualizado: 2026-12-22 (lector IA en sombra, orquestador 0.11.0: solo un lector con autoridad aparta un documento
+de la IA, lectura doble contra el lector local sin autoridad con su contador y `--sha`; gas de casa, gasto de PIO hasta
+septiembre de 2026; decisiones de Pio); 2026-12-22 (banco F1 1.3.0: extracto reconocido por la terminación de la cuenta y huella del concepto
 en el solape solo exigida a los proveedores; decisiones de Pio); 2026-12-21 (banco F1 1.2.0 con códigos de salida nuevos y S4 de Fedefarma fuera del banco,
 `revisar_noche.py` 1.2.0 con la primera línea del informe del banco y `comprobar_tanda.py` de la 52; decisiones de
 Pio); 2026-12-20 (lector IA en sombra: validadores 2.7.0, orquestador 0.10.0 y prompt v4, R14 con el total
@@ -342,8 +344,34 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         En Supabase, desde el orquestador 0.9.0, solo el escritor de la migración 50 (abajo); desde el 2026-12-16 el
         .bat lanza `ejecutar_lector_ia.ps1`, que le da la conexión cifrada con DPAPI (abajo, migración 50);
       - **selector local:** los PDF de PIO del Drive, con el mismo recorrido que la importación (corte, RITA y
-        subcarpetas excluidas), del mes más reciente al más antiguo. Los que algún lector registrado reconoce (también
-        en sombra) quedan `CON_LECTOR` y no van a la IA;
+        subcarpetas excluidas), del mes más reciente al más antiguo. **Desde la 0.11.0 (DECISIONES DE PIO,
+        2026-12-22):** solo los que reconoce un lector **con autoridad productiva** quedan `CON_LECTOR` y no van a la
+        IA. Son los `CERTIFICADO` del maestro de emisores, que un test exige iguales a los de los compositores
+        automático y manual: hoy Alliance, Cofares y Fedefarma. Si no se puede saber qué lectores tienen autoridad, todo
+        lector aparta el documento, como antes (falla cerrado). Los que reconoce un lector **sin autoridad** sí van a la
+        IA, y los `CON_LECTOR` de un lector sin autoridad vuelven a la cola (motivo `RELECTURA_SIN_AUTORIDAD`);
+      - **lectura doble (DECISIÓN DE PIO, 2026-12-22; orquestador 0.11.0, `lectura_doble.py` 1.0.0), en sombra:** la
+        lectura de la IA de un documento con lector sin autoridad se compara campo a campo con la del lector local
+        (motor local con todos los lectores registrados):
+        - **campos:** número (las mismas facturas), fecha, CIF del emisor normalizado, tipo (FACTURA o ABONO, con la
+          misma regla en los dos lados), base y cuota de IVA de cada tramo distinto de cero (el porcentaje solo si el
+          lector local lo da: HEFAME da la columna), total y vencimientos impresos con fecha e importe. Los importes se
+          comparan al céntimo y sin signo, porque el signo ya cuenta en el tipo. Los vencimientos derivados no se
+          comparan;
+        - **resultado por documento:** `CONSENSO` o `DISCREPANCIA` con los campos que difieren. Es `DISCREPANCIA`
+          también si el lector local falla (`LECTOR_LOCAL:<error>`), si no da facturas, si el motor elige otro lector
+          o si un campo obligatorio queda vacío en los dos lados;
+        - **dónde queda:** en `lectura_doble.json` (solo nombres de campos, nunca valores) y en el Excel: columnas
+          «Lectura doble» y «Campos que difieren» de la hoja Documentos, y hoja «Lectura doble» con el contador por
+          lector y versión de coincidencias perfectas seguidas. Una discrepancia pone el contador a cero y una versión
+          nueva del lector empieza de cero;
+        - **sin autoridad:** la autoridad del lector local la concede Pio, proveedor a proveedor, cuando se le
+          propone. **Umbral para proponerla (DECISIÓN DE PIO, 2026-12-22):** 10 coincidencias perfectas seguidas con
+          la misma versión del lector, de al menos 3 meses distintos y, si el proveedor emite abonos, con al menos un
+          abono dentro de la racha. Los proveedores con pocos documentos siguen con la IA;
+      - **`--sha` (0.11.0):** la pasada solo mira los PDF con esos prefijos de sha256: de 1 a 20 prefijos, de 12 a 64
+        cifras hexadecimales. Si un prefijo no da exactamente un PDF, la pasada no lee nada (`SHA_NO_ENCONTRADO` o
+        `SHA_AMBIGUO`). Un PDF ya en estado final se informa en `sha_no_elegibles`;
       - **lectura:** `claude -p` con el prompt versionado (`prompt_v3.txt` desde la 0.3.0, que añade
         `condiciones_pago`; solo transcribe). **Relectura (DECISIÓN DE PIO, 2026-12-08; orquestador 0.4.0):** se
         releen con el prompt vigente, una sola vez **con éxito** (si falla, se reintenta en la pasada siguiente; una
@@ -871,10 +899,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 | HEFAME | Declara controles documentales entre detalle, pedidos, servicios operativos, fiscalidad, total y vencimiento. Una diferencia solo produce resultado de control; no crea explicaciones ni movimientos, salvo estas dos decisiones funcionales explícitas de Pio (2026-11-18, `pruebas/auditoria_hefame/DISENO.md` §0): el desfase de 80,00 de base S.R. de la factura de fin de mes es el **cargo cooperativo HEFAME**, fijo cada mes (H1), y `APROAFA` (aportación a la Asociación para la Promoción de la Asistencia Farmacéutica en España) es `CARGO` (H2). Un desfase distinto de 80,00, en otra clase, negativo o fuera del fin de mes, y un `APROAFA` negativo, fallan cerrados (H6, H7). Decisiones de Pio del 2026-11-19: `Resumen Liquidaciones Comerciales` son pequeños descuentos sobre especialidad (IVA 4 %, base S.R.) y son `ABONO` (H3); los números de 9 dígitos que empiezan por `91` son albaranes normales que Farmatic registra con numeración interna `Q…`/`R…`, y casan por numeración interna, importe y fecha con candidato único, como R15b (H4). Decisión de Pio del 2026-11-27 (FACTURAS-0, F0-4): el recargo de equivalencia de la base «No.» es el **5,2 %** (el 1,2 % anterior de `hefame_economia.py` era un defecto, corregido en `hefame-local` 1.3.0). Control de la página 2: **0,01 por componente** en lo que el lector recalcula y **exacto** en lo impreso (totales impresos por clase = `Total Factura` = Σ vencimientos impresos). Conciliación HEFAME: número comparado **sin ceros a la izquierda** (solo si ambos son numéricos), ventana de fechas de **0 a +4 días** (Farmatic igual o posterior; fuera de ella no se casa aunque el número coincida), tolerancia de **0,01 por fila** (lo que la supere va a `DIFERENCIA`), y los internos `Q…`/`R…` y los `91…` solo con **candidato único**; la tolerancia de la factura sigue siendo R11 (decisiones de Pio del 2026-11-27, `pruebas/auditoria_facturas0/DISENO.md` §6). Decisión de Pio del 2026-11-28 (F0-14): también casan los formatos de Farmatic `0` + 6 últimos dígitos + `01nnn` y número + `/001`, con el **mismo importe** y fecha de Farmatic de **0 a +1 días**, candidato único (`NO IMPLEMENTADO` en la conciliación productiva, como el resto de la ruta F0-7). **`hefame-local` 1.3.0 implementado solo en local** (2026-11-27, `pruebas/auditoria_hefame/DISENO.md` §4b), con todas estas decisiones: lee las 16 facturas del espejo con los tres cuadres OK. Sin migración, sin enchufar a la noche y **la autoridad productiva de `hefame-local` sigue desactivada**. **Albaranes de formulación (DECISIÓN DE PIO, 2026-12-02):** los albaranes de HEFAME de la **serie 9146** son de formulación, se dan de alta **a mano** y su **coste igual al PVP es correcto**. No marcarlos como sospechosos. |
 | COFARES | La elegibilidad local exige documento monopágina, segmentación determinista, filas completas y únicas, columnas inequívocas y evidencia integral. El sentido literal ausente no se infiere. El descuento por pronto pago sigue como gap funcional. |
 | Guimerà | Dispone de adaptadores OCR actual e histórico; el OCR solo se reintenta ante `PENDIENTE_OCR`. El routing no usa filename ni hash. |
-| DERMOFARM | Conserva evidencia y no inventa importes. La relación de abonos descontados en la primera factura del mes siguiente sigue pendiente de decisión funcional. |
+| DERMOFARM | Conserva evidencia y no inventa importes. **Abonos (DECISIÓN DE PIO, 2026-12-22; NO IMPLEMENTADO):** un abono de Dermofarm no tiene vencimiento propio, porque se resta de la siguiente factura que se paga. Su vencimiento es el de la **siguiente factura de Dermofarm en la base**, con origen `DERIVADO:SIGUIENTE_FACTURA`. El «VTO» del nombre del fichero solo sirve de comprobación: si no coincide, o si esa siguiente factura no está en la base, el abono no se promueve y va a revisión. Pide una migración nueva: la 52 solo admite vencimientos LEÍDO, R14, PLAZO y DECLARADO:PIO de la propia lectura y solo lecturas `AUTO_OK`. |
 | Suavinex | Conserva cuota IVA+RE agregada, vencimiento y punto verde documentados. Cualquier regla de albarán único debe ser explícita, nunca inferida. **`suavinex-local` 1.0.0 implementado solo en local** (2026-11-27, FACTURAS-0, `pruebas/auditoria_suavinex/DISENO.md`): facturas y abonos (rectificativas) por número impreso y paginación; punto verde informativo; el importe por albarán no está impreso (suma de líneas, dato derivado); Σ líneas = bruto con el redondeo documental F0-8. Banco de 26 documentos: 26/26 iguales a la verdad escrita a mano y con los cuadres OK; literalidad 24/26 (3 filas partidas por pdfium, explicadas). **`suavinex-local` 1.1.0 (decisión de Pio, 2026-11-28, F0-12):** recoge la «Su Referencia: O-…» de cada albarán (falla cerrado si la etiqueta está y el valor no es legible) y está **registrado en sombra** en `REGISTRO_ADAPTADORES_LOCALES` en lugar de `suavinex-historico-local`, **retirado** con su texto fijo de datos personales; completitud `COBERTURA_PARCIAL_FAIL_CLOSED`. **Sin migración, sin noche y sin autoridad productiva.** Conciliación (decisión de Pio, 2026-11-28, F0-13): primero la referencia `O-…` normalizada (mayúsculas, sin `O`, sin guion y sin ceros a la izquierda, en los dos lados) como número a ±15 días; sin referencia que case, por importe con candidato único entre −3 y +10 días respecto a la factura; 0,05 por línea y R11. La referencia es el pedido de la farmacia y se repite entre facturas: la simulación solo la casa con importe dentro de 0,05 y candidato único (lectura confirmada por Pio el 2026-11-28: nunca da `DIFERENCIA`). `NO IMPLEMENTADO` en la conciliación productiva. |
 | Ecoceutics, Eports, Logista Pharma, L'Oréal, Moretti y Totalcare | Existen adaptadores locales basados en layouts certificados del corpus. Su presencia no autoriza generalizar a layouts no certificados ni inferir naturaleza o sentido solo por proveedor. |
-| HPlus Consumo / Gas Casa / Pierre Fabre | Las clasificaciones y relaciones deben salir del contenido visible y de reglas aprobadas; el proveedor por sí solo no determina naturaleza, conciliación ni sentido. HPlus Consumo se muestra en la web como HEFAME, solo como nombre comercial y solo con el CIF `F30004444`; `B30462451` (ARTICULOS DE CONSUMO INTERHOGAR) con su nombre (decisiones de Pio, 2026-11-22 y 2026-12-14; ver R9 en «Persistencia y conciliación»). |
+| HPlus Consumo / Gas Casa / Pierre Fabre | Las clasificaciones y relaciones deben salir del contenido visible y de reglas aprobadas; el proveedor por sí solo no determina naturaleza, conciliación ni sentido. HPlus Consumo se muestra en la web como HEFAME, solo como nombre comercial y solo con el CIF `F30004444`; `B30462451` (ARTICULOS DE CONSUMO INTERHOGAR) con su nombre (decisiones de Pio, 2026-11-22 y 2026-12-14; ver R9 en «Persistencia y conciliación»). **Gas de casa (DECISIÓN DE PIO, 2026-12-22):** es gasto de PIO hasta septiembre de 2026; desde octubre de 2026 ya no hay facturas a nombre de PIO. |
 
 ## Persistencia y conciliación
 

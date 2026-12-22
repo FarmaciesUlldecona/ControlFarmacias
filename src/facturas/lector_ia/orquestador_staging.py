@@ -8,8 +8,10 @@ de lunes a viernes a las 10:30 y a las 16:00; orden de Pio del 2026-12-07; la cr
    0.2.0: fuera de la franja la pasada termina con ``FIN_HORARIO`` y el resto queda para la siguiente), y un solo
    orquestador a la vez (bloqueo exclusivo);
 2. selector: los PDF de PIO del Drive (mismo recorrido que la importacion: desde 2026-04-01, sin RITA ni las
-   subcarpetas excluidas) que aun no estan en el staging y que ningun lector registrado reconoce (tambien los de
-   sombra). Los reconocidos se apuntan como ``CON_LECTOR`` y no van a la IA. Desde la 0.4.0 tambien vuelven los
+   subcarpetas excluidas) que aun no estan en el staging y que ningun lector con autoridad productiva reconoce. Los
+   que reconoce un lector con autoridad se apuntan como ``CON_LECTOR`` y no van a la IA. Desde la 0.11.0, los que
+   reconoce un lector sin autoridad si van a la IA, con lectura doble (``lectura_doble``), y los ``CON_LECTOR`` de un
+   lector sin autoridad vuelven a la cola (``RELECTURA_SIN_AUTORIDAD``). Desde la 0.4.0 tambien vuelven los
    ``LEIDO`` con un prompt anterior que quedaron en REVISION solo por «sin vencimientos» (decision de Pio, 2026-12-08);
 3. lectura: las paginas se renderizan a PNG en un directorio temporal del documento y ``claude -p`` las lee con la
    herramienta Read y nada mas (prompt versionado, v3 desde la 0.3.0: solo transcribe, tambien lo impreso sobre el
@@ -30,7 +32,8 @@ AUSENTE); un emisor persona fisica se guarda como ``PERSONA_FISICA``; de las dud
 de las notas solo cuantas hay. Las imagenes no salen del directorio temporal.
 
 Uso (a mano, por Pio): ``.venv\\Scripts\\python.exe -B -m src.facturas.lector_ia.orquestador_staging
-[--salida C:\\ControlFarmacias\\estrategia_facturas\\ia] [--max-pdf 20] [--max-paginas 120] [--solo-seleccion]``
+[--salida C:\\ControlFarmacias\\estrategia_facturas\\ia] [--max-pdf 20] [--max-paginas 120] [--solo-seleccion]
+[--sha <prefijo>,<prefijo>]``
 """
 from __future__ import annotations
 
@@ -52,8 +55,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.facturas.certificacion import validadores_ia as v
+from src.facturas.lector_ia import lectura_doble as ld
 
-VERSION = "0.10.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.11.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -91,6 +95,14 @@ VERSION = "0.10.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de
 # facturas (no pasarian a la lectura nueva); (3) el contador de N=5 agrupa por el CIF normalizado (``v.normalizar_nif``: sin
 # espacios ni signos y sin el «ES» delante solo si lo que queda es un NIF o CIF valido, la regla de la 53 y la 54);
 # (4) el importe R14 sin total de la factura es el total a pagar (validadores 2.7.0, ``v.importe_r14``).
+# 0.11.0 (DECISIONES DE PIO, 2026-12-22), EN SOMBRA: (1) solo un lector con autoridad productiva (compositores automatico
+# y manual, que son los CERTIFICADO del maestro de emisores: ``lectores_con_autoridad``) aparta un documento de la IA; un documento que reconoce un lector sin autoridad
+# lo lee la IA y su lectura se compara campo a campo con la del lector local (``lectura_doble``: CONSENSO o
+# DISCREPANCIA con los campos, en ``lectura_doble.json`` y en el Excel, con el contador por lector de coincidencias
+# perfectas seguidas); los ``CON_LECTOR`` de un lector sin autoridad vuelven a la cola con el motivo
+# ``RELECTURA_SIN_AUTORIDAD``. Si no se sabe que lectores tienen autoridad, ninguno vuelve (falla cerrado, como antes).
+# (2) ``--sha``: la pasada solo mira los PDF con esos prefijos de sha256 (cada uno, exactamente un PDF; si no, no se lee
+# nada). Nada de esto da autoridad al lector local: la decide Pio, proveedor a proveedor.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v4.txt")
 PROMPT_VERSION = "v4-2026-12-20"
 MAX_CONDICIONES_PAGO = 200
@@ -225,6 +237,30 @@ def lector_registrado(documento) -> str | None:
     return r[0] if r else None
 
 
+def lectores_con_autoridad() -> frozenset[str]:
+    """0.11.0: los lectores con autoridad productiva (hoy Alliance, Cofares y Fedefarma): los ``CERTIFICADO`` del maestro
+    de emisores. El orquestador no importa nada de la ruta productiva; un test comprueba que son los mismos que los de
+    los compositores automatico y manual. Solo estos apartan un documento de la IA."""
+    from src.facturas.certificacion.maestro_emisores import CERTIFICADO, MAESTRO_EMISORES
+
+    return frozenset(e.lector for e in MAESTRO_EMISORES.values() if e.estado == CERTIFICADO and e.lector)
+
+
+def extraer_local(ruta: Path) -> dict:
+    """0.11.0: la salida del motor local (todos los lectores registrados) para la lectura doble. Sin autoridad."""
+    from src.facturas.motor_local.backend.pdfium import BackendPdfium
+    from src.facturas.motor_local.servicio import MotorDocumentoLocal
+
+    return MotorDocumentoLocal(BackendPdfium()).extraer(ruta).to_dict()
+
+
+def version_lector(adapter_id: str) -> str | None:
+    from src.facturas.motor_local.adaptadores.registro import entrada_por_adapter_id
+
+    entrada = entrada_por_adapter_id(adapter_id)
+    return entrada.version if entrada else None
+
+
 def renderizar_paginas(ruta: Path, destino: Path) -> int:
     import pypdfium2 as pdfium
 
@@ -275,6 +311,10 @@ class Dependencias:
     # 0.9.0: registra lecturas y marcas en Supabase (migracion 50). Recibe la salida y el entorno; sin la variable de
     # Pio devuelve NO_CONFIGURADO sin conectar.
     escritor: Callable[[Path, dict], dict] = lambda salida, entorno: _escritor_produccion(salida, entorno)
+    # 0.11.0: lectura doble.
+    lectores_con_autoridad: Callable[[], frozenset[str]] = lectores_con_autoridad
+    extraer_local: Callable[[Path], dict] = extraer_local
+    version_lector: Callable[[str], str | None] = version_lector
 
 
 def _escritor_produccion(salida: Path, entorno: dict) -> dict:
@@ -477,13 +517,15 @@ def leer_documento(ruta: Path, salida: Path, prompt: str, dep: Dependencias, tim
 
 
 def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_PDF,
-           max_paginas: int = MAX_PAGINAS, timeout: int = TIMEOUT_SEGUNDOS, solo_seleccion: bool = False) -> dict:
-    """Una pasada completa. Devuelve el informe (tambien escrito en ``salida/pasadas``)."""
+           max_paginas: int = MAX_PAGINAS, timeout: int = TIMEOUT_SEGUNDOS, solo_seleccion: bool = False,
+           shas: tuple[str, ...] = ()) -> dict:
+    """Una pasada completa. Devuelve el informe (tambien escrito en ``salida/pasadas``). ``shas`` (0.11.0): prefijos
+    de sha256; la pasada solo mira esos PDF."""
     dep = dep or Dependencias()
     inicio = dep.ahora()
     informe: dict[str, Any] = {"version": VERSION, "prompt": PROMPT_VERSION, "validadores": v.VERSION,
                                "inicio": inicio.isoformat(), "solo_seleccion": solo_seleccion, "puerta": None,
-                               "documentos": [], "resultado": None}
+                               "documentos": [], "resultado": None, "shas": list(shas)}
     try:
         puerta_sin_api(dep.entorno)
         puerta_horaria(inicio)
@@ -499,7 +541,7 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
             informe["confirmaciones"] = None if solo_seleccion else registrar_confirmaciones(salida, dep.ahora())
             # 0.6.0: los comentarios, las notas y el texto libre, tambien antes de releer nada.
             informe["comentarios"] = None if solo_seleccion else registrar_comentarios(salida, dep.ahora())
-            _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
+            _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion, shas)
             # 0.9.0: despues de leer, con el bloqueo. Un fallo no toca el staging ni para la pasada.
             if not solo_seleccion:
                 try:
@@ -517,6 +559,8 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
         if informe["confirmaciones"]["estado"] != "NO_LEIDAS":
             if informe["comentarios"]["estado"] == "NO_LEIDOS":
                 informe["confirmaciones"]["excel"] = "NO_REESCRITO:COMENTARIOS_NO_LEIDOS"
+            elif not _lectura_doble_legible(salida):  # 0.11.0: falla cerrado sin tumbar la pasada
+                informe["confirmaciones"]["excel"] = "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
             elif _huella(excel) != huella_excel:
                 informe["confirmaciones"]["excel"] = "CAMBIADO_DURANTE_LA_PASADA"
             else:
@@ -528,26 +572,59 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
     return informe
 
 
-def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion) -> None:
+def _autoridad(dep: Dependencias) -> frozenset[str] | None:
+    """Lectores con autoridad; None si no se pueden saber (entonces todo lector aparta el documento, como antes)."""
+    try:
+        return frozenset(dep.lectores_con_autoridad())
+    except Exception:  # noqa: BLE001 - falla cerrado
+        return None
+
+
+def seleccionar_shas(pdfs: list[Path], shas: dict[Path, str], prefijos: tuple[str, ...]) -> list[Path]:
+    """0.11.0 (``--sha``): los PDF cuyo sha256 empieza por alguno de los prefijos. Cada prefijo tiene que dar
+    exactamente un PDF; si no, ``PuertaCerrada`` y no se lee nada."""
+    elegidos = []
+    for p in prefijos:
+        encontrados = [r for r in pdfs if shas[r].startswith(p)]
+        if len(encontrados) != 1:
+            raise PuertaCerrada(f"SHA_{'NO_ENCONTRADO' if not encontrados else 'AMBIGUO'}:{p}")
+        if encontrados[0] not in elegidos:
+            elegidos.append(encontrados[0])
+    return elegidos
+
+
+def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion, prefijos=()) -> None:
     prompt = PROMPT_RUTA.read_text(encoding="utf-8")
     indice = leer_indice(salida)
     raiz, pdfs = dep.listar_pdfs()
     shas = {ruta: _sha256(ruta) for ruta in pdfs}
     # 0.7.0: lecturas cuyo PDF ya no esta (borrado o movido): marcadas en el indice, fuera del Excel y de N=5.
     informe["pdf_retirados"] = marcar_retirados(indice, set(shas.values()))
+    if prefijos:
+        pdfs = seleccionar_shas(pdfs, shas, prefijos)
+    autoridad = _autoridad(dep)
+    informe["lectores_con_autoridad"] = None if autoridad is None else sorted(autoridad)
     if not solo_seleccion:
         _escribir_json(salida / "indice.json", indice)
     leidos = paginas = 0
     informe["resultado"] = "PASADA_OK"
+    if prefijos:
+        informe["sha_no_elegibles"] = []
     for ruta in pdfs:
         sha = shas[ruta]
         anterior = indice.get(sha, {})
         relectura = anterior.get("estado") == "LEIDO" and requiere_relectura(salida, sha)
-        if anterior.get("estado") in ESTADOS_FINALES and not relectura:
+        sin_autoridad = (anterior.get("estado") == "CON_LECTOR" and autoridad is not None
+                         and anterior.get("lector") not in autoridad)
+        if anterior.get("estado") in ESTADOS_FINALES and not relectura and not sin_autoridad:
+            if prefijos:
+                informe["sha_no_elegibles"].append(sha[:12])
             continue
         entrada = {"ruta": _relativa(ruta, raiz), "sha12": sha[:12]}
         if relectura:
             entrada["relectura"] = True
+        if sin_autoridad:
+            entrada["motivo_cola"] = "RELECTURA_SIN_AUTORIDAD"
         try:
             documento = dep.cargar_documento(ruta)
         except Exception as e:  # noqa: BLE001 - un PDF que no carga no se lee; queda anotado
@@ -555,10 +632,12 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
             _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
             continue
         lector = dep.lector_registrado(documento)
-        if lector:
+        if lector and (autoridad is None or lector in autoridad):
             entrada |= {"estado": "CON_LECTOR", "lector": lector}
             _anotar(indice, sha, entrada, informe, salida, solo_seleccion)
             continue
+        if lector:  # 0.11.0: lector sin autoridad: lo lee la IA y se compara (lectura doble)
+            entrada["lector"] = lector
         n_paginas = len(documento.paginas)
         entrada["paginas"] = n_paginas
         if n_paginas > max_paginas:
@@ -597,6 +676,9 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion)
                 _sustituir_lectura(salida, sha, lectura)
             else:
                 _escribir_json(salida / "lecturas" / f"{sha}.json", lectura)
+            if lector:
+                entrada["lectura_doble"] = registrar_lectura_doble(salida, sha, lector, ruta, facturas,
+                                                                   entrada["leido_at"], dep)
         elif relectura:  # sigue LEIDO con su lectura anterior; la pasada siguiente lo vuelve a intentar
             entrada |= {"estado": "LEIDO", "motivo": f"RELECTURA_{r['estado']}", "detalle": r["detalle"],
                         "leido_at": anterior.get("leido_at")}
@@ -617,6 +699,58 @@ def _anotar(indice, sha, entrada, informe, salida, solo_seleccion) -> None:
                                                "relectura")}
     indice[sha]["actualizado"] = dt.datetime.now().isoformat(timespec="seconds")
     _escribir_json(salida / "indice.json", indice)
+
+
+# ------------------------------------------------------- 0.11.0: lectura doble (DECISIONES DE PIO, 2026-12-22)
+
+LECTURA_DOBLE = "lectura_doble.json"
+
+
+def leer_lectura_doble(salida: Path) -> dict:
+    """sha256 -> {lector, version, resultado, campos, comparado_at, leido_at}. Sin fichero: {}. Un fichero que no se
+    entiende lanza (falla cerrado)."""
+    ruta = salida / LECTURA_DOBLE
+    if not ruta.exists():
+        return {}
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not all(
+            isinstance(e, dict) and e.get("resultado") in (ld.CONSENSO, ld.DISCREPANCIA) and e.get("lector")
+            and e.get("comparado_at") and isinstance(e.get("campos"), list) for e in d.values()):
+        raise ValueError("LECTURA_DOBLE_INVALIDA")
+    return d
+
+
+def _lectura_doble_legible(salida: Path) -> bool:
+    try:
+        leer_lectura_doble(salida)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def registrar_lectura_doble(salida: Path, sha: str, lector: str, ruta: Path, facturas: list[dict], leido_at: str,
+                            dep: Dependencias) -> dict:
+    """Compara la lectura de la IA (ya guardada) con la del lector local y guarda el resultado en
+    ``lectura_doble.json`` (una entrada por PDF: la ultima comparacion). Un fallo del lector local es DISCREPANCIA; un
+    fallo al guardar no tumba la pasada (queda en el informe y el documento sigue LEIDO)."""
+    try:
+        resultado_local, error = dep.extraer_local(ruta), None
+    except Exception as e:  # noqa: BLE001 - el lector local que falla discrepa
+        resultado_local, error = None, type(e).__name__
+    comparacion = ld.comparar(facturas, resultado_local, error)
+    doc_local = (resultado_local or {}).get("documento") or {}
+    version = doc_local.get("layout_version") if doc_local.get("layout") == lector else None
+    if doc_local.get("layout") not in (None, lector):
+        comparacion = {"resultado": ld.DISCREPANCIA, "campos": ["LECTOR_LOCAL:OTRO_LECTOR"]}
+    registro = {"lector": lector, "version": version or dep.version_lector(lector), **comparacion,
+                "comparado_at": dep.ahora().isoformat(), "leido_at": leido_at, "comparador": ld.VERSION}
+    try:
+        todos = leer_lectura_doble(salida)
+        todos[sha] = registro
+        _escribir_json(salida / LECTURA_DOBLE, todos)
+    except Exception as e:  # noqa: BLE001
+        return {**comparacion, "guardado": f"ERROR:{type(e).__name__}"}
+    return comparacion
 
 
 # ------------------------------------------------------------------------------------------------ Excel para Pio
@@ -1149,11 +1283,24 @@ def escribir_excel(salida: Path) -> Path:
     lista = DataValidation(type="list", formula1='"SÍ,NO"', allow_blank=True)
     ws.add_data_validation(lista)
     lista.add(f"{columna}2:{columna}{len(filas) + 1 if filas else 2}")
+    doble = leer_lectura_doble(salida)
     docs = wb.create_sheet("Documentos")
-    docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado", "Fuera del Excel"))
+    docs.append(("Estado", "PDF", "SHA", "Páginas", "Lector", "Motivo", "Leído", "Actualizado", "Fuera del Excel",
+                 "Lectura doble", "Campos que difieren"))
     for sha, e in sorted(indice.items(), key=lambda x: (x[1].get("estado") or "", x[1].get("ruta") or "")):
+        d = doble.get(sha) or {}
         docs.append((e.get("estado"), e.get("ruta"), sha[:12], e.get("paginas"), e.get("lector"), e.get("motivo"),
-                     e.get("leido_at"), e.get("actualizado"), fuera.get(sha)))
+                     e.get("leido_at"), e.get("actualizado"), fuera.get(sha), d.get("resultado"),
+                     ", ".join(d.get("campos") or []) or None))
+    # 0.11.0: contador de la lectura doble por lector y version (EN SOMBRA: no da autoridad; la decide Pio).
+    hoja_doble = wb.create_sheet("Lectura doble")
+    hoja_doble.append(("Lectura doble: IA frente al lector local sin autoridad. EN SOMBRA: no da autoridad; la decide "
+                       "Pio, proveedor a proveedor.",))
+    hoja_doble.append(("Lector", "Versión", "Coincidencias perfectas seguidas", "CONSENSO", "DISCREPANCIA",
+                       "Campos de la última discrepancia"))
+    for (lector, version), c in ld.contar(doble).items():
+        hoja_doble.append((lector, version, c["seguidos"], c["consensos"], c["discrepancias"],
+                           ", ".join(c["ultima_discrepancia"]) or None))
     resumen = wb.create_sheet("Resumen", 0)
     resumen.append(("Lector genérico con IA, EN SOMBRA: sin autoridad. Nada de esto está en producción.",))
     resumen.append(("AUTO_OK = todos los validadores en OK. REVISION = alguno falla (columna Causas).",))
@@ -1189,7 +1336,7 @@ def escribir_excel(salida: Path) -> Path:
 
 def escribir_sumas(salida: Path) -> None:
     ficheros = [p for p in [salida / "indice.json", salida / "revision_ia.xlsx", salida / CONFIRMACIONES,
-                            salida / COMENTARIOS, salida / DESTINATARIOS,
+                            salida / COMENTARIOS, salida / DESTINATARIOS, salida / LECTURA_DOBLE,
                             *sorted((salida / "lecturas").glob(
         "*.json")), *sorted((salida / "lecturas_anteriores").glob("*.json")),
         *sorted((salida / "pasadas").glob("*.json"))] if p.exists()]
@@ -1208,19 +1355,27 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-paginas", type=int, default=MAX_PAGINAS)
     p.add_argument("--timeout", type=int, default=TIMEOUT_SEGUNDOS)
     p.add_argument("--solo-seleccion", action="store_true", help="lista los PDF que leeria, sin llamar a la IA")
+    p.add_argument("--sha", default="", help="0.11.0: prefijos de sha256 (12 a 64 cifras hex) separados por comas; "
+                                             "la pasada solo mira esos PDF")
     a = p.parse_args(argv)
     if not (0 < a.max_pdf <= MAX_PDF and 0 < a.max_paginas <= MAX_PAGINAS and 0 < a.timeout <= TIMEOUT_SEGUNDOS):
         p.error(f"limites: como mucho {MAX_PDF} PDF y {MAX_PAGINAS} paginas por pasada y {TIMEOUT_SEGUNDOS} s por PDF")
+    shas = tuple(s.strip().lower() for s in a.sha.split(",") if s.strip())
+    if a.sha and (not shas or len(shas) > MAX_PDF or not all(re.fullmatch(r"[0-9a-f]{12,64}", s) for s in shas)):
+        p.error(f"--sha: de 1 a {MAX_PDF} prefijos de 12 a 64 cifras hexadecimales, separados por comas")
     salida = a.salida.resolve()
     if salida != SALIDA_POR_DEFECTO:  # 0.7.0: la carpeta exacta, sin subcarpetas (como la carga de comentarios)
         p.error(f"--salida tiene que ser {SALIDA_POR_DEFECTO}")
     informe = pasada(salida, max_pdf=a.max_pdf, max_paginas=a.max_paginas, timeout=a.timeout,
-                     solo_seleccion=a.solo_seleccion)
+                     solo_seleccion=a.solo_seleccion, shas=shas)
     resumen = {"resultado": informe["resultado"], "puerta": informe["puerta"],
                "estados": dict(Counter(d["estado"] for d in informe["documentos"])),
                "confirmaciones": (informe.get("confirmaciones") or {}).get("estado"),
                "comentarios": (informe.get("comentarios") or {}).get("estado"),
                "pdf_retirados": informe.get("pdf_retirados"),
+               "lectura_doble": dict(Counter(d["lectura_doble"]["resultado"] for d in informe["documentos"]
+                                             if d.get("lectura_doble"))),
+               "sha_no_elegibles": informe.get("sha_no_elegibles"),
                "supabase": (informe.get("supabase") or {}).get("estado")}
     print(json.dumps(resumen, ensure_ascii=False))
     return {"PUERTA_CERRADA": 2, "LIMITE_PLAN": 3}.get(informe["resultado"], 0)

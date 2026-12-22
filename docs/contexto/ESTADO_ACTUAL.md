@@ -1,7 +1,8 @@
 # Estado actual
 
 Actualizado: 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
-Dermofarm fuera de la base); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
+Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
+gas de casa); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
 conexión a la base); 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
 con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
 2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
@@ -699,6 +700,20 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   misma cuenta, fallo cerrado. En el solape, una huella distinta solo se admite si el movimiento no es de proveedor
   ni con el concepto antiguo ni con el nuevo (`SOLAPE_HUELLA_PROVEEDOR`); saldo encadenado obligatorio; el informe
   da el recuento de huellas cambiadas. Pruebas en `tests/banco/test_banco_f1.py`.
+- **Hueco del lector IA (solo staging local, desde el 01/04):** 81 documentos en `CON_LECTOR` con un lector sin
+  autoridad que la IA no leía: 73 facturas y 8 abonos (HEFAME 19, Suavinex 15 + 3 abonos, Ecoceutics 14, Totalcare
+  7, Eports 6, Moretti 4, HPlus 3, Logista 3, Dermofarm 3 abonos, Pierre Fabre 2 abonos, gas de casa 1, L'Oréal 1).
+  El tipo sale del nombre del fichero.
+- **Lector IA, orquestador 0.11.0 (DECISIONES DE PIO 2026-12-22), en sombra:** solo un lector con autoridad aparta un
+  documento de la IA. Los 81 vuelven a la cola (`RELECTURA_SIN_AUTORIDAD`) y la IA los lee con lectura doble contra
+  el lector local: `CONSENSO` o `DISCREPANCIA` con los campos que difieren, más el contador por lector de
+  coincidencias perfectas seguidas, en el Excel. `--sha` sirve para leer primero los tres abonos de Dermofarm
+  (`1cae18e21037`, `1337762f4e6c` y `267de6677b56`). Con los PDF actuales, el lector local falla en 12 de los 81 y
+  esos 12 saldrán como `DISCREPANCIA`. Pruebas en `tests/facturas/lector_ia/test_orquestador_staging.py`.
+- **Abonos de Dermofarm (DECISIÓN DE PIO 2026-12-22; NO IMPLEMENTADO, va después del 0.11.0):** vencimiento = el de la
+  siguiente factura de Dermofarm en la base (`DERIVADO:SIGUIENTE_FACTURA`); el «VTO» del nombre solo comprueba. Pide
+  una migración nueva: ver REGLAS, DERMOFARM.
+- Gas de casa: gasto de PIO hasta septiembre de 2026 (Pio). Su documento del hueco es de junio de 2026.
 
 ### Noche 18→19 (READ_ONLY, 2026-12-19)
 

@@ -1473,3 +1473,249 @@ def test_solo_seleccion_no_llama_al_escritor(tmp_path):
     dep.escritor = lambda salida, entorno: pytest.fail("no debe llamarse")
     informe = o.pasada(e.salida, dep, solo_seleccion=True)
     assert "supabase" not in informe
+
+
+# ------------------------------------------------- 0.11.0: lectura doble y --sha (DECISIONES DE PIO, 2026-12-22)
+
+from src.facturas.lector_ia import lectura_doble as ld
+
+
+def _c(valor):
+    return {"valor": valor, "literal": str(valor)}
+
+
+def local_doc(numero="F-1", fecha="2026-12-01", nif="A50004324", tipo="FACTURA", total=104.5,
+              tramos=((4.0, 100.0, 4.0),), vencimientos=(("2026-12-10", 104.5),), layout="hefame-local") -> dict:
+    """Salida del motor local con la forma de la familia de los pequenos (factura con ``cabecera``)."""
+    cab = {"proveedor": {"nif": _c(nif)}, "numero_factura": _c(numero), "fecha_factura": _c(fecha),
+           "tipo_documento": _c(tipo), "importe_total": _c(total)}
+    return {"documento": {"layout": layout, "layout_version": "9.9.9"},
+            "facturas": [{"cabecera": cab,
+                          "impuestos": [{"tipo_iva": _c(p), "base": _c(b), "cuota_iva": _c(c)} for p, b, c in tramos],
+                          "vencimientos": [{"fecha": _c(f), "importe": _c(i)} for f, i in vencimientos]}]}
+
+
+def _ia(**extra):
+    return [o.sanear_factura(factura(**extra))]
+
+
+def test_lectura_doble_consenso_con_la_misma_factura():
+    assert ld.comparar(_ia(), local_doc()) == {"resultado": "CONSENSO", "campos": []}
+
+
+@pytest.mark.parametrize("local,campos", [
+    ({"numero": "F-2"}, ["NUMERO"]),
+    ({"fecha": "2026-12-02"}, ["FECHA"]),
+    ({"nif": "A08283624"}, ["CIF"]),
+    ({"tipo": "ABONO"}, ["TIPO"]),
+    ({"total": 105.5}, ["TOTAL"]),
+    ({"tramos": ((10.0, 100.0, 4.0),)}, ["TRAMOS"]),
+    ({"tramos": ((4.0, 100.0, 4.0), (21.0, 10.0, 2.1))}, ["TRAMOS"]),
+    ({"vencimientos": (("2026-12-11", 104.5),)}, ["VENCIMIENTOS"]),
+    ({"vencimientos": ()}, ["VENCIMIENTOS"]),
+    ({"fecha": "2026-12-02", "total": 1.0}, ["FECHA", "TOTAL"]),
+])
+def test_lectura_doble_discrepancia_dice_el_campo(local, campos):
+    assert ld.comparar(_ia(), local_doc(**local)) == {"resultado": "DISCREPANCIA", "campos": campos}
+
+
+def test_lectura_doble_formas_del_lector_local():
+    # HEFAME: una factura sin cabecera propia; cabecera, impuestos y vencimientos del documento, tramos sin porcentaje.
+    base = local_doc()
+    f = base["facturas"][0]
+    hefame = {"documento": base["documento"], "facturas": [{"impuestos": [], "vencimientos": []}],
+              "cabecera": f["cabecera"], "vencimientos": f["vencimientos"],
+              "impuestos": [{"tipo_iva": None, "base": _c(100.0), "cuota_iva": _c(4.0)},
+                            {"tipo_iva": None, "base": _c(0.0), "cuota_iva": _c(0.0)}]}
+    assert ld.comparar(_ia(), hefame)["resultado"] == "CONSENSO"
+    # SUAVINEX: los campos en la factura; el total en ``totales``; la cuota en ``cuota``.
+    suavinex = {"documento": base["documento"], "facturas": [{
+        "numero_factura": _c("F-1"), "fecha_factura": _c("2026-12-01"), "tipo_documento": _c("FACTURA"),
+        "proveedor": {"nif": _c("A50004324")}, "totales": {"total": _c(104.5)},
+        "impuestos": [{"tipo_iva": _c(4.0), "base": _c(100.0), "cuota": _c(4.0)}],
+        "vencimientos": [{"fecha": _c("2026-12-10"), "importe": _c(104.5)}]}]}
+    assert ld.comparar(_ia(), suavinex)["resultado"] == "CONSENSO"
+
+
+def test_lectura_doble_el_signo_no_cuenta_dos_veces_y_el_abono_casa():
+    ia = _ia(tipo_documento_literal="ABONO", total_factura="-104,50",
+             vencimientos=[{"fecha": "10/12/2026", "importe": "-104,50"}])
+    assert ld.comparar(ia, local_doc(tipo="ABONO", total=-104.5,
+                                     vencimientos=(("2026-12-10", -104.5),)))["resultado"] == "CONSENSO"
+
+
+@pytest.mark.parametrize("resultado,error,campo", [
+    (None, "ValueError", "LECTOR_LOCAL:ValueError"),
+    ({"documento": {}, "facturas": []}, None, "LECTOR_LOCAL:SIN_FACTURAS"),
+    ({"documento": {}, "facturas": [{"impuestos": []}, {"impuestos": []}]}, None, "LECTOR_LOCAL:SIN_CABECERA"),
+])
+def test_lectura_doble_lector_local_que_falla_discrepa(resultado, error, campo):
+    assert ld.comparar(_ia(), resultado, error) == {"resultado": "DISCREPANCIA", "campos": [campo]}
+
+
+def test_lectura_doble_campo_vacio_en_los_dos_lados_discrepa():
+    assert ld.comparar(_ia(fecha=None), local_doc(fecha=None))["campos"] == ["FECHA"]
+
+
+def test_contador_por_lector_y_version():
+    def ev(t, r, lector="hefame-local", version="1.3.0"):
+        return {"lector": lector, "version": version, "resultado": r, "campos": [] if r == "CONSENSO" else ["TOTAL"],
+                "comparado_at": f"2026-12-22T10:0{t}:00+01:00"}
+
+    registro = {"a": ev(1, "CONSENSO"), "b": ev(2, "CONSENSO"), "c": ev(3, "DISCREPANCIA"), "d": ev(4, "CONSENSO"),
+                "e": ev(5, "CONSENSO"), "f": ev(6, "CONSENSO", version="1.4.0"),
+                "g": ev(7, "CONSENSO", lector="eports-local", version=None)}
+    cuenta = ld.contar(registro)
+    assert cuenta[("hefame-local", "1.3.0")] == {"seguidos": 2, "consensos": 4, "discrepancias": 1,
+                                                 "ultima_discrepancia": ["TOTAL"]}
+    assert cuenta[("hefame-local", "1.4.0")]["seguidos"] == 1  # una version nueva empieza de cero
+    assert cuenta[("eports-local", "?")]["seguidos"] == 1
+
+
+def test_lectores_con_autoridad_son_los_de_los_compositores():
+    from src.facturas.runtime_supabase.compositor_automatico import AUTORIDAD_COMPOSITOR_AUTOMATICO
+    from src.facturas.runtime_supabase.compositor_manual import AUTORIDAD_COMPOSITOR_MANUAL
+
+    compositores = ({lector for lector, _ in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()}
+                    | set(AUTORIDAD_COMPOSITOR_MANUAL.values()))
+    assert o.lectores_con_autoridad() == compositores == {"alliance-local", "cofares-local", "fedefarma-local"}
+
+
+def _dep_doble(e, local=None, falla=None):
+    d = e.dep()
+    d.lectores_con_autoridad = lambda: frozenset({"alliance-local"})
+    d.version_lector = lambda lector: "1.0.0"
+
+    def extraer(ruta):
+        if falla:
+            raise falla
+        return local if local is not None else local_doc()
+
+    d.extraer_local = extraer
+    return d
+
+
+def test_lector_sin_autoridad_va_a_la_ia_con_lectura_doble(tmp_path):
+    from openpyxl import load_workbook
+
+    e = Escenario(tmp_path)
+    e.pdf("alliance.pdf", lector="alliance-local")
+    e.pdf("hefame.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, _dep_doble(e))
+    assert [(d["estado"], d.get("lector")) for d in informe["documentos"]] == [
+        ("CON_LECTOR", "alliance-local"), ("LEIDO", "hefame-local")]
+    assert len(e.llamadas) == 1
+    assert informe["documentos"][1]["lectura_doble"] == {"resultado": "CONSENSO", "campos": []}
+    [registro] = o.leer_lectura_doble(e.salida).values()
+    assert registro["lector"] == "hefame-local" and registro["version"] == "9.9.9"
+    # Solo nombres de campos: ningun valor de la factura en el fichero de la lectura doble.
+    texto = (e.salida / o.LECTURA_DOBLE).read_text(encoding="utf-8")
+    assert "104" not in texto and "F-1" not in texto and "A50004324" not in texto
+    wb = load_workbook(e.salida / "revision_ia.xlsx")
+    docs = {f[1].replace("\\", "/").split("/")[-1]: f for f in wb["Documentos"].iter_rows(min_row=2, values_only=True)}
+    assert docs["hefame.pdf"][9:11] == ("CONSENSO", None) and docs["alliance.pdf"][9] is None
+    filas = list(wb["Lectura doble"].iter_rows(min_row=3, values_only=True))
+    assert filas == [("hefame-local", "9.9.9", 1, 1, 0, None)]
+    assert "lectura_doble.json" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+
+
+def test_lectura_doble_discrepancia_y_lector_local_que_falla(tmp_path):
+    from openpyxl import load_workbook
+
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, _dep_doble(e, local=local_doc(total=1.0)))
+    assert informe["documentos"][0]["lectura_doble"] == {"resultado": "DISCREPANCIA", "campos": ["TOTAL"]}
+    e2 = Escenario(tmp_path / "x")
+    e2.pdf("b.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e2.salida, _dep_doble(e2, falla=ValueError("CONTROL")))
+    assert informe["documentos"][0]["estado"] == "LEIDO"
+    assert informe["documentos"][0]["lectura_doble"]["campos"] == ["LECTOR_LOCAL:ValueError"]
+    assert o.leer_lectura_doble(e2.salida)[next(iter(o.leer_indice(e2.salida)))]["version"] == "1.0.0"
+    filas = list(load_workbook(e2.salida / "revision_ia.xlsx")["Lectura doble"].iter_rows(min_row=3,
+                                                                                         values_only=True))
+    assert filas == [("hefame-local", "1.0.0", 0, 0, 1, "LECTOR_LOCAL:ValueError")]
+
+
+def test_otro_lector_en_el_motor_discrepa(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, _dep_doble(e, local=local_doc(layout="eports-local")))
+    assert informe["documentos"][0]["lectura_doble"]["campos"] == ["LECTOR_LOCAL:OTRO_LECTOR"]
+
+
+def test_con_lector_sin_autoridad_vuelve_a_la_cola(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("hefame.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    d = _dep_doble(e)
+    d.lectores_con_autoridad = lambda: frozenset({"alliance-local", "hefame-local"})  # como en la 0.10.0
+    assert o.pasada(e.salida, d)["documentos"][0]["estado"] == "CON_LECTOR" and e.llamadas == []
+    informe = o.pasada(e.salida, _dep_doble(e))
+    [doc] = informe["documentos"]
+    assert doc["estado"] == "LEIDO" and doc["motivo_cola"] == "RELECTURA_SIN_AUTORIDAD"
+    assert doc["lectura_doble"]["resultado"] == "CONSENSO" and len(e.llamadas) == 1
+    e.llamadas.clear()
+    assert o.pasada(e.salida, _dep_doble(e))["documentos"] == [] and e.llamadas == []  # LEIDO: no se repite
+
+
+def test_sin_saber_la_autoridad_ningun_lector_va_a_la_ia(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("hefame.pdf", lector="hefame-local", respuesta=respuesta_ok(factura()))
+    d = _dep_doble(e)
+
+    def falla():
+        raise ImportError("compositor")
+
+    d.lectores_con_autoridad = falla
+    informe = o.pasada(e.salida, d)
+    assert informe["documentos"][0]["estado"] == "CON_LECTOR" and e.llamadas == []
+    assert informe["lectores_con_autoridad"] is None
+    assert o.pasada(e.salida, d)["documentos"] == []  # el CON_LECTOR tampoco vuelve a la cola
+
+
+def _sha(ruta):
+    import hashlib
+
+    return hashlib.sha256(ruta.read_bytes()).hexdigest()
+
+
+def test_sha_solo_mira_esos_pdf(tmp_path):
+    e = Escenario(tmp_path)
+    a = e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    b = e.pdf("b.pdf", respuesta=respuesta_ok(factura(numero="F-2")))
+    alliance = e.pdf("alliance.pdf", lector="alliance-local")
+    d = _dep_doble(e)
+    d.claude = lambda *x: (e.llamadas.append(x), respuesta_ok(factura(numero="F-2")))[1]
+    informe = o.pasada(e.salida, d, shas=(_sha(b)[:12],))
+    assert [x["ruta"].replace("\\", "/").split("/")[-1] for x in informe["documentos"]] == ["b.pdf"]
+    assert len(e.llamadas) == 1 and _sha(a) not in o.leer_indice(e.salida)
+    informe = o.pasada(e.salida, d, shas=(_sha(alliance)[:16], _sha(b)))
+    assert informe["sha_no_elegibles"] == [_sha(b)[:12]]  # b ya LEIDO
+    assert [x["estado"] for x in informe["documentos"]] == ["CON_LECTOR"]
+
+
+@pytest.mark.parametrize("prefijo,puerta", [("0" * 12, "SHA_NO_ENCONTRADO"), ("", "SHA_AMBIGUO")])
+def test_sha_que_no_da_un_solo_pdf_no_lee_nada(tmp_path, prefijo, puerta):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    e.pdf("b.pdf", respuesta=respuesta_ok(factura()))
+    informe = o.pasada(e.salida, _dep_doble(e), shas=(prefijo,))
+    assert informe["resultado"] == "PUERTA_CERRADA" and informe["puerta"].startswith(puerta)
+    assert e.llamadas == [] and not (e.salida / "lecturas").exists()
+
+
+@pytest.mark.parametrize("valor", ["xyz", "abc", "0" * 11, ",", "G" * 12, ",".join(["0" * 12] * 21)])
+def test_main_rechaza_sha_invalido(valor):
+    with pytest.raises(SystemExit):
+        o.main(["--sha", valor])
+
+
+def test_lectura_doble_ilegible_no_reescribe_el_excel_ni_tumba_la_pasada(tmp_path):
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    o.pasada(e.salida, e.dep())
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    (e.salida / o.LECTURA_DOBLE).write_text("{roto", encoding="utf-8")
+    informe = o.pasada(e.salida, e.dep())
+    assert informe["confirmaciones"]["excel"] == "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
