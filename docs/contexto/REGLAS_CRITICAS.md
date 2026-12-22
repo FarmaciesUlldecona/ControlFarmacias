@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
+Actualizado: 2026-12-22, noche (orquestador 0.12.0: hoja Facturas con ruta completa del PDF, QUÉ MIRAR y lectura
+doble, y `--solo-excel`; decisión de Pio); 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
 calculada de los abonos de Dermofarm, sin excepción a R13; decisiones de Pio); 2026-12-22 (lector IA en sombra, orquestador 0.11.0: solo un lector con autoridad aparta un documento
 de la IA, lectura doble contra el lector local sin autoridad con su contador y `--sha`; gas de casa, gasto de PIO hasta
 septiembre de 2026; decisiones de Pio); 2026-12-22 (banco F1 1.3.0: extracto reconocido por la terminación de la cuenta y huella del concepto
@@ -366,6 +367,22 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           «Lectura doble» y «Campos que difieren» de la hoja Documentos, y hoja «Lectura doble» con el contador por
           lector y versión de coincidencias perfectas seguidas. Una discrepancia pone el contador a cero y una versión
           nueva del lector empieza de cero;
+        - **hoja Facturas completa (DECISIÓN DE PIO, 2026-12-22; orquestador 0.12.0):** Pio trabaja solo con la hoja
+          Facturas. Delante van cuatro columnas:
+          - «Ruta completa del PDF»: la raíz del Drive recorrida más la ruta relativa. Si el PDF ya no está, sale
+            «NO ENCONTRADO: …». El PDF no se abre;
+          - «QUÉ MIRAR»: en pocas palabras, lo que Pio tiene que comprobar en la fila. Siempre «es de PIO y es abono
+            o factura», más lo que difiere del lector local (p. ej. «total: IA 31,50 / lector local distinto») y las
+            causas («vencimiento no impreso»…). Vacía si la fila ya está marcada;
+          - «Lectura doble»: `CONSENSO`, `DISCREPANCIA` o vacía si no hay lector local;
+          - «Campos que difieren».
+
+          Orden de las filas: primero las que no tienen marca de Pio y, entre ellas, las `CONSENSO`, después las
+          `DISCREPANCIA` y después las que no tienen lector local. «CONFIRMADO POR PIO» y «COMENTARIO DE PIO» siguen
+          las últimas y se leen por su cabecera, como antes. **`--solo-excel`** reescribe el Excel con lo ya guardado,
+          sin IA, sin abrir ningún PDF y sin Supabase. Lo hace con el bloqueo y guardando antes las marcas y los
+          comentarios. Como no llama a la IA, no tiene franja horaria; falla cerrado igual que la pasada. La raíz es
+          `C:\GoogleDrive\FACTURES PIO`;
         - **sin autoridad:** la autoridad del lector local la concede Pio, proveedor a proveedor, cuando se le
           propone. **Umbral para proponerla (DECISIÓN DE PIO, 2026-12-22):** 10 coincidencias perfectas seguidas con
           la misma versión del lector, de al menos 3 meses distintos y, si el proveedor emite abonos, con al menos un

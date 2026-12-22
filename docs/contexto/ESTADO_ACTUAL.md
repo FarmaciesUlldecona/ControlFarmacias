@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
+Actualizado: 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
+aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
 Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
 gas de casa; migración 56 de los abonos de Dermofarm en `8272a62`, después EN REDISEÑO, NO DESPLEGAR: 56B en
 diseño); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
@@ -711,6 +712,18 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   coincidencias perfectas seguidas, en el Excel. `--sha` sirve para leer primero los tres abonos de Dermofarm
   (`1cae18e21037`, `1337762f4e6c` y `267de6677b56`). Con los PDF actuales, el lector local falla en 12 de los 81 y
   esos 12 saldrán como `DISCREPANCIA`. Pruebas en `tests/facturas/lector_ia/test_orquestador_staging.py`.
+- **Lector IA, orquestador 0.12.0 (DECISIÓN DE PIO 2026-12-22, noche), en sombra:** Pio no veía la lectura doble
+  porque estaba en la hoja Documentos, y él trabaja solo con la hoja Facturas. La hoja Facturas lleva ahora delante
+  cuatro columnas: «Ruta completa del PDF», «QUÉ MIRAR», «Lectura doble» y «Campos que difieren». Primero salen las
+  filas sin marcar y, de ellas, las `CONSENSO`. `--solo-excel` regenera el Excel sin la IA, con lo ya guardado.
+  Rutas de los tres abonos de Dermofarm (sacadas en local por el sha):
+  - `C:\GoogleDrive\FACTURES PIO\ABRIL 26\2A DESENA\DERMOFARM ABONO VTO MAYO 26.pdf` (106,57);
+  - `C:\GoogleDrive\FACTURES PIO\JULIOL 26\3A DESENA\DERMOFARM ABONO VTO 5.8.26 PIO.pdf` (109,36);
+  - `C:\GoogleDrive\FACTURES PIO\NOVEMBRE 26\2A DESENA\DERMOFARM ABONO VTO 25.12.26 PIO.pdf` (31,50): es el que Pio
+    comprueba a mano, por la `DISCREPANCIA` del lector local.
+
+  El código de la 56B (migración, ensayo en PG17 con 32 tests pasados y scripts de la ventana) está aparcado fuera del
+  repo, en `estrategia_facturas\ia_promocion\diseno_56b\codigo_56b_sin_commit_2212*`.
 - **Abonos de Dermofarm: la migración 56 de `8272a62` está EN REDISEÑO, NO DESPLEGAR (DECISIÓN DE PIO, 2026-12-22,
   noche).** Ventana del 23/12 aplazada. Esa 56 fijaba el vencimiento al promover (`DERIVADO:SIGUIENTE_FACTURA`) y
   comprobaba el «VTO» del nombre; sus scripts (`pruebas/auditoria_56`) y su ensayo en PG17 siguen en el repo, pero no

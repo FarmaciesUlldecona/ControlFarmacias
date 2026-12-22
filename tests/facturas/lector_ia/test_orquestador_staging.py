@@ -194,8 +194,12 @@ def test_pasada_selecciona_lee_valida_y_sanea(tmp_path):
 
     wb = load_workbook(e.salida / "revision_ia.xlsx")
     filas = list(wb["Facturas"].iter_rows(min_row=2, values_only=True))
-    assert [f[0] for f in filas] == ["REVISION", "REVISION", "AUTO_OK"]
-    assert any("DESTINATARIO:OTRO" in f[1] for f in filas)
+    assert [f[o.I_RESULTADO] for f in filas] == ["REVISION", "REVISION", "AUTO_OK"]
+    assert any("DESTINATARIO:OTRO" in f[o.I_CAUSAS] for f in filas)
+    # 0.12.0: ruta completa del PDF en la primera columna (la raiz recorrida) y QUÉ MIRAR en la segunda.
+    assert all(Path(f[0]).is_file() and Path(f[0]).name == Path(f[o.COLUMNAS_FACTURAS.index("PDF")]).name
+               for f in filas)
+    assert all(f[1].startswith("es de PIO y es ") for f in filas)
     assert {f[0] for f in wb["Documentos"].iter_rows(min_row=2, values_only=True)} == {"CON_LECTOR", "LEIDO"}
     assert (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8").count("revision_ia.xlsx") == 1
 
@@ -713,7 +717,7 @@ def test_excel_con_columna_de_confirmacion_y_lista_si_no(tmp_path):
     assert ws.cell(1, len(o.COLUMNAS_FACTURAS)).value == o.COLUMNA_COMENTARIO == "COMENTARIO DE PIO"
     [lista] = ws.data_validations.dataValidation
     assert lista.type == "list" and lista.formula1 == '"SÍ,NO"' and lista.allow_blank
-    assert str(lista.sqref) == "U2:U3"
+    assert str(lista.sqref) == "Y2:Y3"
     assert {f[o.COLUMNA_CONFIRMACION] for f in _hoja(e.salida)[1]} == {None}
     assert not (e.salida / o.CONFIRMACIONES).exists()
 
@@ -1069,7 +1073,7 @@ def test_b_auto_ok_sin_vencimiento_con_fecha_e_importe_sale_en_revision(tmp_path
     ruta = _lectura_a_mano(tmp_path, [{"numero": "F-1", "vencimientos": vencimientos, "validacion": val}])
     antes = ruta.read_bytes()
     [fila] = o.filas_excel(tmp_path)
-    assert (fila[0], fila[1]) == ("REVISION", "VENCIMIENTO_SIN_FECHA_O_IMPORTE")
+    assert (fila[o.I_RESULTADO], fila[o.I_CAUSAS]) == ("REVISION", "VENCIMIENTO_SIN_FECHA_O_IMPORTE")
     assert ruta.read_bytes() == antes  # la lectura guardada no se toca
     # Una marca guardada sobre esa fila cuenta como REVISION (no suma hacia N=5).
     assert o._facturas_de_lecturas(tmp_path)[("a" * 12, "F-1", "2026-12-11T10:30:00+01:00")][0][1]["resultado"] == (
@@ -1081,7 +1085,12 @@ def test_b_auto_ok_con_vencimiento_completo_sigue_auto_ok(tmp_path):
            "validadores": {"VENCIMIENTOS": "OK"}, "vencimiento_derivado": None}
     _lectura_a_mano(tmp_path, [{"numero": "F-1", "vencimientos": [{"fecha": "10/12/2026", "importe": "1,00"}],
                                 "validacion": val}])
-    assert o.filas_excel(tmp_path)[0][:2] == ("AUTO_OK", "")
+    assert _rc(o.filas_excel(tmp_path)[0]) == ("AUTO_OK", "")
+
+
+def _rc(fila) -> tuple:
+    """(Resultado, Causas) de una fila del Excel."""
+    return fila[o.I_RESULTADO], fila[o.I_CAUSAS]
 
 
 def _escribir_en(salida: Path, columna: str, valores: dict, notas: dict | None = None) -> None:
@@ -1303,15 +1312,15 @@ def test_decision_de_pio_quita_las_causas_del_destinatario(tmp_path, decision):
         {"numero": "F-2", "vencimientos": VENC_OK, "validacion": _val(["DESTINATARIO:OTRO", "TEXTO:NO_ENCONTRADO"])},
         {"numero": "F-3", "vencimientos": [], "validacion": _val(["DESTINATARIO:CLASIFICACION_DISCREPA"])}])
     antes = ruta.read_bytes()
-    assert [f[:2] for f in o.filas_excel(tmp_path)] == [("REVISION", "DESTINATARIO:OTRO"),
-                                                        ("REVISION", "DESTINATARIO:OTRO; TEXTO:NO_ENCONTRADO"),
-                                                        ("REVISION", "DESTINATARIO:CLASIFICACION_DISCREPA")]
+    assert [_rc(f) for f in o.filas_excel(tmp_path)] == [("REVISION", "DESTINATARIO:OTRO"),
+                                                         ("REVISION", "DESTINATARIO:OTRO; TEXTO:NO_ENCONTRADO"),
+                                                         ("REVISION", "DESTINATARIO:CLASIFICACION_DISCREPA")]
     _decidir(tmp_path, {"a" * 64: decision})
-    filas = {f[4]: f for f in o.filas_excel(tmp_path)}
-    assert filas["F-1"][:2] == ("AUTO_OK", "")
-    assert filas["F-1"][8] == f"OTRO → {decision} (Pio 2026-12-11)"
-    assert filas["F-2"][:2] == ("REVISION", "TEXTO:NO_ENCONTRADO")
-    assert filas["F-3"][:2] == ("REVISION", o.CAUSA_SIN_VENCIMIENTO)  # la comprobacion B sigue
+    filas = {f[o.COLUMNAS_FACTURAS.index("Factura")]: f for f in o.filas_excel(tmp_path)}
+    assert _rc(filas["F-1"]) == ("AUTO_OK", "")
+    assert filas["F-1"][o.COLUMNAS_FACTURAS.index("Destinatario")] == f"OTRO → {decision} (Pio 2026-12-11)"
+    assert _rc(filas["F-2"]) == ("REVISION", "TEXTO:NO_ENCONTRADO")
+    assert _rc(filas["F-3"]) == ("REVISION", o.CAUSA_SIN_VENCIMIENTO)  # la comprobacion B sigue
     assert ruta.read_bytes() == antes  # la lectura guardada no se toca
     # La marca de Pio sobre esa fila ya cuenta como AUTO_OK hacia N=5.
     assert o._facturas_de_lecturas(tmp_path)[("a" * 12, "F-1", "2026-12-11T10:30:00+01:00")][0][1]["resultado"] == (
@@ -1719,3 +1728,81 @@ def test_lectura_doble_ilegible_no_reescribe_el_excel_ni_tumba_la_pasada(tmp_pat
     informe = o.pasada(e.salida, e.dep())
     assert informe["confirmaciones"]["excel"] == "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
     assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+
+
+# ------------------------------------------------------------------ 0.12.0: hoja Facturas completa para Pio (2026-12-22)
+
+def _doble(salida: Path, registros: dict) -> None:
+    (salida / o.LECTURA_DOBLE).write_text(json.dumps({sha: {"lector": "hefame-local", "version": "1.0.0",
+                                                            "comparado_at": "2026-12-22T10:00:00+01:00", **r}
+                                                      for sha, r in registros.items()}), encoding="utf-8")
+
+
+def test_que_mirar_en_pocas_palabras():
+    abono = {"numero": "AB-1", "fecha": "17/11/2026", "total_factura": "31,50", "tipo_documento_literal": "Abono"}
+    assert o.que_mirar(abono, ["VENCIMIENTOS:AUSENTES"], {"resultado": "DISCREPANCIA", "campos": ["TOTAL"]}, None) == (
+        "es de PIO y es abono; total: IA 31,50 / lector local distinto; vencimiento no impreso")
+    fac = {"numero": "F-1", "fecha": "01/12/2026", "total_factura": "104,50", "tipo_documento_literal": "FACTURA"}
+    assert o.que_mirar(fac, ["DESTINATARIO:OTRO", o.CAUSA_RECHAZADA], None, None) == (
+        "es de PIO y es factura; destinatario: comprueba que es de PIO")
+    assert o.que_mirar(fac, [], {"resultado": "DISCREPANCIA", "campos": ["LECTOR_LOCAL:ValueError", "FECHA"]},
+                       None) == ("es de PIO y es factura; el lector local no pudo leerlo: compara todo con el PDF; "
+                                 "fecha: IA 01/12/2026 / lector local distinta")
+    assert o.que_mirar(fac, ["TEXTO:NO_ENCONTRADO"], None, "SI") == ""  # ya marcada
+    sin_tipo = {"numero": "X", "total_factura": None, "tipo_documento_literal": None}
+    assert o.que_mirar(sin_tipo, [], None, None) == "es de PIO y es factura o abono (tipo no legible)"
+
+
+def test_facturas_con_ruta_lectura_doble_y_orden_sin_marcar_primero_consenso(tmp_path):
+    raiz = tmp_path / "drive"
+    (raiz / "MES").mkdir(parents=True)
+    (raiz / "MES" / "x.pdf").write_bytes(b"%PDF")
+    for letra in "abcd":
+        ruta = _lectura_a_mano(tmp_path, [{"numero": f"F-{letra.upper()}", "vencimientos": VENC_OK,
+                                           "tipo_documento_literal": "FACTURA", "total_factura": "104,50",
+                                           "validacion": _val([])}],
+                               sha=letra * 64)
+        d = json.loads(ruta.read_text(encoding="utf-8"))
+        d["ruta"] = "MES\\x.pdf" if letra != "a" else "OTRO\\no_esta.pdf"
+        ruta.write_text(json.dumps(d), encoding="utf-8")
+    _doble(tmp_path, {"b" * 64: {"resultado": "DISCREPANCIA", "campos": ["TOTAL", "VENCIMIENTOS"]},
+                      "c" * 64: {"resultado": "CONSENSO", "campos": []},
+                      "d" * 64: {"resultado": "CONSENSO", "campos": []}})
+    (tmp_path / o.CONFIRMACIONES).write_text(json.dumps({
+        o.clave_lectura("d" * 64, "F-D", "2026-12-11T10:30:00+01:00"): {"valor": "SI"}}), encoding="utf-8")
+    filas = o.filas_excel(tmp_path, raiz)
+    col = {c: i for i, c in enumerate(o.COLUMNAS_FACTURAS)}
+    assert [f[col["Factura"]] for f in filas] == ["F-C", "F-B", "F-A", "F-D"]
+    por = {f[col["Factura"]]: f for f in filas}
+    assert por["F-C"][:4] == (str(raiz / "MES" / "x.pdf"), "es de PIO y es factura", "CONSENSO", None)
+    assert por["F-B"][1:4] == ("es de PIO y es factura; total: IA 104,50 / lector local distinto; "
+                               "vencimientos: IA y lector local difieren", "DISCREPANCIA", "TOTAL, VENCIMIENTOS")
+    assert por["F-A"][0] == f"NO ENCONTRADO: {raiz / 'OTRO' / 'no_esta.pdf'}" and por["F-A"][2:4] == (None, None)
+    assert por["F-D"][1] == "" and por["F-D"][col[o.COLUMNA_CONFIRMACION]] == "SÍ"
+    assert o.COLUMNAS_FACTURAS[-2:] == (o.COLUMNA_CONFIRMACION, o.COLUMNA_COMENTARIO)
+
+
+def test_regenerar_excel_guarda_antes_las_marcas_y_no_llama_a_la_ia(tmp_path):
+    e = _dos_leidas(tmp_path)
+    llamadas = len(e.llamadas)
+    _marcar(e.salida, {"A-1": "SÍ"})
+    r = o.regenerar_excel(e.salida, e.dep())
+    assert (r["modo"], r["excel"], r["confirmaciones"]["nuevas"]) == ("SOLO_EXCEL", "REESCRITO", 1)
+    assert len(e.llamadas) == llamadas
+    cab, filas = _hoja(e.salida)
+    assert [(f["Factura"], f[o.COLUMNA_CONFIRMACION]) for f in filas] == [("B-2", None), ("A-1", "SÍ")]
+    assert cab[:4] == [o.COLUMNA_RUTA, o.COLUMNA_QUE_MIRAR, o.COLUMNA_LECTURA_DOBLE, o.COLUMNA_CAMPOS_DOBLE]
+    assert list(e.salida.glob("pasadas/solo_excel_*.json"))
+    # Con la lectura doble rota, no se reescribe (falla cerrado); con otra pasada en curso, no entra.
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    (e.salida / o.LECTURA_DOBLE).write_text("{roto", encoding="utf-8")
+    assert o.regenerar_excel(e.salida, e.dep())["excel"] == "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+    (e.salida / ".bloqueo_orquestador_ia").write_text("otra", encoding="utf-8")
+    with pytest.raises(o.PuertaCerrada, match="PASADA_EN_CURSO"):
+        o.regenerar_excel(e.salida, e.dep())
+
+
+def test_solo_excel_va_solo():
+    with pytest.raises(SystemExit):
+        o.main(["--solo-excel", "--max-pdf", "1"])

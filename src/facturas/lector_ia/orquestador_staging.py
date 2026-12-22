@@ -33,7 +33,7 @@ de las notas solo cuantas hay. Las imagenes no salen del directorio temporal.
 
 Uso (a mano, por Pio): ``.venv\\Scripts\\python.exe -B -m src.facturas.lector_ia.orquestador_staging
 [--salida C:\\ControlFarmacias\\estrategia_facturas\\ia] [--max-pdf 20] [--max-paginas 120] [--solo-seleccion]
-[--sha <prefijo>,<prefijo>]``
+[--sha <prefijo>,<prefijo>]``; solo el Excel, sin IA: ``... -m src.facturas.lector_ia.orquestador_staging --solo-excel``
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ from typing import Any, Callable
 from src.facturas.certificacion import validadores_ia as v
 from src.facturas.lector_ia import lectura_doble as ld
 
-VERSION = "0.11.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.12.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -103,6 +103,13 @@ VERSION = "0.11.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de
 # ``RELECTURA_SIN_AUTORIDAD``. Si no se sabe que lectores tienen autoridad, ninguno vuelve (falla cerrado, como antes).
 # (2) ``--sha``: la pasada solo mira los PDF con esos prefijos de sha256 (cada uno, exactamente un PDF; si no, no se lee
 # nada). Nada de esto da autoridad al lector local: la decide Pio, proveedor a proveedor.
+# 0.12.0 (DECISION DE PIO, 2026-12-22), EN SOMBRA: Pio trabaja solo con la hoja Facturas. Delante: «Ruta completa del
+# PDF» (la raiz recorrida mas la ruta relativa; «NO ENCONTRADO: …» si ya no esta; el PDF no se abre), «QUÉ MIRAR»
+# (``que_mirar``: es de PIO y es abono o factura, lo que difiere del lector local, las causas en pocas palabras),
+# «Lectura doble» (CONSENSO, DISCREPANCIA o vacio sin lector local) y «Campos que difieren». Orden: primero las filas
+# sin marcar, y de ellas las CONSENSO. «CONFIRMADO POR PIO» y «COMENTARIO DE PIO» siguen al final y se leen por su
+# cabecera, como antes. ``--solo-excel`` (``regenerar_excel``) reescribe el Excel con lo ya guardado: sin IA, sin abrir
+# ningun PDF y sin Supabase, con el bloqueo y guardando antes las marcas y los comentarios.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v4.txt")
 PROMPT_VERSION = "v4-2026-12-20"
 MAX_CONDICIONES_PAGO = 200
@@ -567,7 +574,33 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
                 informe["confirmaciones"]["excel"] = "REESCRITO"
         _escribir_json(salida / "pasadas" / f"pasada_{inicio.strftime('%Y%m%dT%H%M%S')}.json", informe)
         if informe["confirmaciones"].get("excel") == "REESCRITO":
+            escribir_excel(salida, Path(informe["raiz_drive"]) if informe.get("raiz_drive") else None)
+        escribir_sumas(salida)
+    return informe
+
+
+def regenerar_excel(salida: Path, dep: Dependencias | None = None) -> dict:
+    """0.12.0 (DECISION DE PIO, 2026-12-22): reescribe el Excel con las lecturas ya guardadas, sin la IA, sin abrir
+    ningun PDF y sin Supabase. Como una pasada: con el bloqueo, primero guarda las marcas y los comentarios de Pio del
+    Excel actual, y no lo reescribe si no se pudieron leer o si la lectura doble no se entiende (falla cerrado). La
+    ruta completa se compone con ``RAIZ_DRIVE_PIO``. Sin franja horaria: no llama a la IA."""
+    dep = dep or Dependencias()
+    informe: dict[str, Any] = {"version": VERSION, "modo": "SOLO_EXCEL", "inicio": dep.ahora().isoformat()}
+    with bloqueo_exclusivo(salida):
+        informe["confirmaciones"] = registrar_confirmaciones(salida, dep.ahora())
+        informe["comentarios"] = registrar_comentarios(salida, dep.ahora())
+        if informe["confirmaciones"]["estado"] == "NO_LEIDAS":
+            informe["excel"] = "NO_REESCRITO:CONFIRMACIONES_NO_LEIDAS"
+        elif informe["comentarios"]["estado"] == "NO_LEIDOS":
+            informe["excel"] = "NO_REESCRITO:COMENTARIOS_NO_LEIDOS"
+        elif not _lectura_doble_legible(salida):
+            informe["excel"] = "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
+        else:
             escribir_excel(salida)
+            informe["excel"] = "REESCRITO"
+        informe["fin"] = dep.ahora().isoformat()
+        sello = dt.datetime.fromisoformat(informe["inicio"]).strftime("%Y%m%dT%H%M%S")
+        _escribir_json(salida / "pasadas" / f"solo_excel_{sello}.json", informe)
         escribir_sumas(salida)
     return informe
 
@@ -597,6 +630,7 @@ def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion,
     prompt = PROMPT_RUTA.read_text(encoding="utf-8")
     indice = leer_indice(salida)
     raiz, pdfs = dep.listar_pdfs()
+    informe["raiz_drive"] = str(raiz)  # 0.12.0: para la ruta completa del PDF en el Excel
     shas = {ruta: _sha256(ruta) for ruta in pdfs}
     # 0.7.0: lecturas cuyo PDF ya no esta (borrado o movido): marcadas en el indice, fuera del Excel y de N=5.
     informe["pdf_retirados"] = marcar_retirados(indice, set(shas.values()))
@@ -759,10 +793,21 @@ def registrar_lectura_doble(salida: Path, sha: str, lector: str, ruta: Path, fac
 COLUMNA_CONFIRMACION = "CONFIRMADO POR PIO"
 COLUMNA_VENCIMIENTOS = "Vencimientos (fecha · importe · procedencia)"
 COLUMNA_COMENTARIO = "COMENTARIO DE PIO"
-COLUMNAS_FACTURAS = ("Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
+# 0.12.0 (DECISION DE PIO, 2026-12-22): Pio trabaja solo con la hoja Facturas; lo que necesita para revisar va delante.
+COLUMNA_RUTA = "Ruta completa del PDF"
+COLUMNA_QUE_MIRAR = "QUÉ MIRAR"
+COLUMNA_LECTURA_DOBLE = "Lectura doble"
+COLUMNA_CAMPOS_DOBLE = "Campos que difieren"
+COLUMNAS_FACTURAS = (COLUMNA_RUTA, COLUMNA_QUE_MIRAR, COLUMNA_LECTURA_DOBLE, COLUMNA_CAMPOS_DOBLE,
+                     "Resultado", "Causas", "PDF", "SHA", "Factura", "Fecha", "Emisor", "CIF emisor", "Destinatario",
                      "Tipo (literal)", "Total factura", "Total a pagar", "Procedencia", "Condiciones de pago",
                      COLUMNA_VENCIMIENTOS, "Dudas (campos)", "Notas", "Leído", "Prompt", "Validadores",
                      COLUMNA_CONFIRMACION, COLUMNA_COMENTARIO)
+I_RESULTADO = COLUMNAS_FACTURAS.index("Resultado")
+I_CAUSAS = COLUMNAS_FACTURAS.index("Causas")
+# Raiz de FACTURES PIO en el Drive de este equipo (comprobada por Pio el 2026-12-22). La pasada usa la raiz que
+# recorre; la regeneracion del Excel (``--solo-excel``), esta. Solo se compone la ruta: el PDF no se abre.
+RAIZ_DRIVE_PIO = Path(r"C:\GoogleDrive\FACTURES PIO")
 
 
 # ------------------------------------------------------------ 0.5.0: confirmaciones de Pio (DECISION DE PIO, 2026-12-10)
@@ -1037,15 +1082,66 @@ def resultado_en_excel(factura: dict, marca: str | None, decision: str | None = 
     return resultado, causas
 
 
-def filas_excel(salida: Path) -> list[tuple]:
+_CAMPO_DOBLE = {"NUMERO": "número de factura", "FECHA": "fecha", "CIF": "CIF del emisor", "TIPO": "factura o abono",
+                "TRAMOS": "bases e IVA", "TOTAL": "total", "VENCIMIENTOS": "vencimientos"}
+
+
+def ruta_completa(raiz: Path, relativa: Any) -> str:
+    """La ruta del PDF en el Drive (sin abrirlo); si ya no esta, «NO ENCONTRADO: <ruta>»."""
+    ruta = raiz / _txt(relativa)
+    return str(ruta) if ruta.is_file() else f"NO ENCONTRADO: {ruta}"
+
+
+def que_mirar(factura: dict, causas: list[str], doble: dict | None, marca: str | None) -> str:
+    """0.12.0: en pocas palabras, que tiene que comprobar Pio en la fila. Vacio si ya la marco."""
+    if marca:
+        return ""
+    try:
+        abono = {"COBRO": True, "PAGO": False}.get(v.sentido_por_documento(factura))
+    except Exception:  # noqa: BLE001 - sin sentido legible: se pide mirar el tipo
+        abono = None
+    partes = ["es de PIO y es " + {True: "abono", False: "factura", None: "factura o abono (tipo no legible)"}[abono]]
+    for campo in (doble or {}).get("campos") or []:
+        if campo.startswith("LECTOR_LOCAL:"):
+            partes.append("el lector local no pudo leerlo: compara todo con el PDF")
+        elif campo == "TOTAL":
+            partes.append(f"total: IA {_txt(factura.get('total_factura')) or '?'} / lector local distinto")
+        elif campo == "FECHA":
+            partes.append(f"fecha: IA {_txt(factura.get('fecha')) or '?'} / lector local distinta")
+        else:
+            partes.append(f"{_CAMPO_DOBLE.get(campo, campo)}: IA y lector local difieren")
+    for causa in causas:
+        if causa == CAUSA_RECHAZADA:
+            continue
+        if causa == "VENCIMIENTOS:AUSENTES":
+            texto = "vencimiento no impreso"
+        elif causa == CAUSA_SIN_VENCIMIENTO:
+            texto = "vencimiento sin fecha o importe"
+        elif causa.startswith(PREFIJO_CAUSA_DESTINATARIO):
+            texto = "destinatario: comprueba que es de PIO"
+        else:
+            texto = causa
+        if texto not in partes:
+            partes.append(texto)
+    return "; ".join(partes)
+
+
+_ORDEN_DOBLE = {ld.CONSENSO: 0, ld.DISCREPANCIA: 1}
+
+
+def filas_excel(salida: Path, raiz: Path | None = None) -> list[tuple]:
     """Una fila por factura leida. 0.5.0: con la marca de Pio; una marcada NO sale como REVISION con la causa
     ``RECHAZADA_POR_PIO`` (la lectura guardada no se toca). 0.6.0: vencimientos leidos y derivados en su columna,
     comprobacion (B) y el comentario de Pio en la ultima columna. 0.7.0: con la decision de destinatario de Pio; las
-    lecturas fuera del Excel (RITA, APARTAR, PDF retirado: ``fuera_del_excel``) no salen."""
+    lecturas fuera del Excel (RITA, APARTAR, PDF retirado: ``fuera_del_excel``) no salen. 0.12.0: delante, la ruta
+    completa del PDF, «QUÉ MIRAR» y la lectura doble con sus campos; primero las filas sin marcar, y de ellas las
+    CONSENSO, despues las DISCREPANCIA y despues las que no tienen lector local."""
+    raiz = raiz or RAIZ_DRIVE_PIO
     confirmaciones = leer_confirmaciones(salida)
     comentarios = leer_comentarios(salida)
     destinatarios = leer_destinatarios(salida)
     fuera = fuera_del_excel(salida)
+    doble = leer_lectura_doble(salida)
     filas = []
     for ruta in sorted((salida / "lecturas").glob("*.json")):
         d = json.loads(ruta.read_text(encoding="utf-8"))
@@ -1054,6 +1150,8 @@ def filas_excel(salida: Path) -> list[tuple]:
         decision = destinatarios.get(d["sha256"])
         n_comun = {(g["fecha"], g["importe"], g["sentido"]): len(g["facturas"])
                    for g in _agrupar_vencimientos(d, solo_auto_ok=False) if g["procedencia"] == PROCEDENCIA_COMUN}
+        ld_doc = doble.get(d["sha256"])
+        completa = ruta_completa(raiz, d["ruta"])
         for f in d["facturas"]:
             val = f["validacion"]
             clave = clave_lectura(d["sha256"], f.get("numero"), d["leido_at"])
@@ -1061,16 +1159,21 @@ def filas_excel(salida: Path) -> list[tuple]:
             resultado, causas = resultado_en_excel(f, marca, decision and decision["decision"])
             vencs = " | ".join(texto_vencimiento(e, n_comun.get((e["fecha"], e["importe"], _sentido(e, f)), 0))
                                for e in vencimientos_excel(f, val)) or None
-            filas.append((resultado, "; ".join(causas), d["ruta"], d["sha256"][:12], f.get("numero"),
-                          f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
-                          texto_destinatario(f.get("destinatario_clasificacion"), decision),
-                          f.get("tipo_documento_literal"), f.get("total_factura"),
-                          f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
-                          f.get("condiciones_pago"), vencs,
-                          ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
-                          d["prompt"], d["validadores"], MARCA_EXCEL.get(marca),
-                          (comentarios.get(clave) or {}).get("texto")))
-    return sorted(filas, key=lambda x: (x[0] != "REVISION", x[2], str(x[4])))
+            fila = (completa, que_mirar(f, causas, ld_doc, marca), (ld_doc or {}).get("resultado"),
+                    ", ".join((ld_doc or {}).get("campos") or []) or None,
+                    resultado, "; ".join(causas), d["ruta"], d["sha256"][:12], f.get("numero"),
+                    f.get("fecha"), f.get("emisor_nombre"), f.get("emisor_cif"),
+                    texto_destinatario(f.get("destinatario_clasificacion"), decision),
+                    f.get("tipo_documento_literal"), f.get("total_factura"),
+                    f.get("total_a_pagar"), ", ".join(val["procedencia"] + val["derivado_tipo"]),
+                    f.get("condiciones_pago"), vencs,
+                    ", ".join(f.get("dudas_lectura_campos") or []), f.get("notas_n"), d["leido_at"],
+                    d["prompt"], d["validadores"], MARCA_EXCEL.get(marca),
+                    (comentarios.get(clave) or {}).get("texto"))
+            orden = (marca is not None, _ORDEN_DOBLE.get((ld_doc or {}).get("resultado"), 2), resultado != "REVISION",
+                     _txt(d["ruta"]), _txt(f.get("numero")))
+            filas.append((orden, fila))
+    return [fila for _, fila in sorted(filas, key=lambda x: x[0])]
 
 
 # ------------------------------------------------- 0.6.0: comentarios de Pio y notas insertadas (Pio, 2026-12-10, D3)
@@ -1253,13 +1356,13 @@ def marcar_retirados(indice: dict, presentes: set[str]) -> int:
     return sum(bool(e.get(MARCA_RETIRADO)) for e in indice.values())
 
 
-def escribir_excel(salida: Path) -> Path:
+def escribir_excel(salida: Path, raiz: Path | None = None) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.datavalidation import DataValidation
 
-    filas = filas_excel(salida)
+    filas = filas_excel(salida, raiz)
     indice = leer_indice(salida)
     fuera = fuera_del_excel(salida)
     wb = Workbook()
@@ -1272,7 +1375,9 @@ def escribir_excel(salida: Path) -> Path:
     for celda in ws[1]:
         celda.font = Font(bold=True)
     for fila in ws.iter_rows(min_row=2):
-        fila[0].fill = verde if fila[0].value == "AUTO_OK" else rojo
+        fila[I_RESULTADO].fill = verde if fila[I_RESULTADO].value == "AUTO_OK" else rojo
+    for columna_ancha, ancho in ((COLUMNA_RUTA, 70), (COLUMNA_QUE_MIRAR, 60), (COLUMNA_CAMPOS_DOBLE, 25)):
+        ws.column_dimensions[get_column_letter(COLUMNAS_FACTURAS.index(columna_ancha) + 1)].width = ancho
     i_comentario = COLUMNAS_FACTURAS.index(COLUMNA_COMENTARIO) + 1
     for fila in ws.iter_rows(min_row=2, min_col=i_comentario, max_col=i_comentario):
         if isinstance(fila[0].value, str) and fila[0].value.startswith("="):
@@ -1306,7 +1411,7 @@ def escribir_excel(salida: Path) -> Path:
     resumen.append(("AUTO_OK = todos los validadores en OK. REVISION = alguno falla (columna Causas).",))
     resumen.append(())
     resumen.append(("Facturas", "Total"))
-    for k, n in sorted(Counter(f[0] for f in filas).items()):
+    for k, n in sorted(Counter(f[I_RESULTADO] for f in filas).items()):
         resumen.append((k, n))
     resumen.append(())
     resumen.append(("Documentos", "Total"))
@@ -1318,7 +1423,8 @@ def escribir_excel(salida: Path) -> Path:
         resumen.append((k, n))
     resumen.append(())
     resumen.append(("Causas de REVISION", "Facturas"))
-    for k, n in Counter(c.strip() for f in filas if f[0] == "REVISION" for c in f[1].split(";")).most_common():
+    for k, n in Counter(c.strip() for f in filas if f[I_RESULTADO] == "REVISION"
+                        for c in f[I_CAUSAS].split(";")).most_common():
         resumen.append((k, n))
     resumen.append(())
     resumen.append((f"Confirmaciones de Pio por proveedor (N={N_CONFIRMACIONES}; un NO pone el contador a cero; "
@@ -1357,7 +1463,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--solo-seleccion", action="store_true", help="lista los PDF que leeria, sin llamar a la IA")
     p.add_argument("--sha", default="", help="0.11.0: prefijos de sha256 (12 a 64 cifras hex) separados por comas; "
                                              "la pasada solo mira esos PDF")
+    p.add_argument("--solo-excel", action="store_true",
+                   help="0.12.0: reescribe el Excel con las lecturas guardadas (sin IA, sin abrir PDF, sin Supabase)")
     a = p.parse_args(argv)
+    if a.solo_excel:
+        if (sys.argv[1:] if argv is None else list(argv)) != ["--solo-excel"]:
+            p.error("--solo-excel va solo, sin otras opciones")
+        try:
+            r = regenerar_excel(SALIDA_POR_DEFECTO)
+        except PuertaCerrada as e:
+            print(json.dumps({"modo": "SOLO_EXCEL", "puerta": str(e)}, ensure_ascii=False))
+            return 2
+        except OSError as e:  # p. ej. el Excel abierto: las marcas ya estan guardadas; no se reescribe nada
+            print(json.dumps({"modo": "SOLO_EXCEL", "excel": f"NO_REESCRITO:{type(e).__name__}"}, ensure_ascii=False))
+            return 3
+        print(json.dumps({"modo": "SOLO_EXCEL", "excel": r["excel"],
+                          "confirmaciones": r["confirmaciones"]["estado"], "comentarios": r["comentarios"]["estado"]},
+                         ensure_ascii=False))
+        return 0 if r["excel"] == "REESCRITO" else 3
     if not (0 < a.max_pdf <= MAX_PDF and 0 < a.max_paginas <= MAX_PAGINAS and 0 < a.timeout <= TIMEOUT_SEGUNDOS):
         p.error(f"limites: como mucho {MAX_PDF} PDF y {MAX_PAGINAS} paginas por pasada y {TIMEOUT_SEGUNDOS} s por PDF")
     shas = tuple(s.strip().lower() for s in a.sha.split(",") if s.strip())
