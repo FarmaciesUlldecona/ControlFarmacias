@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-22 (lector IA en sombra, orquestador 0.11.0: solo un lector con autoridad aparta un documento
+Actualizado: 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
+calculada de los abonos de Dermofarm, sin excepción a R13; decisiones de Pio); 2026-12-22 (lector IA en sombra, orquestador 0.11.0: solo un lector con autoridad aparta un documento
 de la IA, lectura doble contra el lector local sin autoridad con su contador y `--sha`; gas de casa, gasto de PIO hasta
 septiembre de 2026; decisiones de Pio); 2026-12-22 (banco F1 1.3.0: extracto reconocido por la terminación de la cuenta y huella del concepto
 en el solape solo exigida a los proveedores; decisiones de Pio); 2026-12-21 (banco F1 1.2.0 con códigos de salida nuevos y S4 de Fedefarma fuera del banco,
@@ -768,12 +769,32 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           una relectura o un commit posterior) y las 16 sin fila de cashflow (suministros y servicios);
         - rollback solo sin facturas promovidas (`ROLLBACK_52_CON_FACTURAS_PROMOVIDAS`). Ensayo en PG17:
           `test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`;
-      - **migración 56 (DECISIONES DE PIO, 2026-12-22; `sql/migrations/56_cf_abonos_siguiente_factura.sql`):
-        PREPARADA, NO APLICADA.** Abonos de Dermofarm sin vencimiento impreso. La 55 es del banco F2. Exige la 52 y
-        la 54. Ventana cuando Pio la abra (si afecta a la web, cuando la web esté lista), con los flags apagados:
+      - **migración 56 de `8272a62`: EN REDISEÑO, NO DESPLEGAR (DECISIÓN DE PIO, 2026-12-22, noche).** Ni
+        `desplegar_56.py` ni `promover_abonos.py` se ejecutan contra producción; la ventana del 23/12 queda aplazada.
+        La sustituye la **56B** (diseño sin código en
+        `C:\ControlFarmacias\estrategia_facturas\ia_promocion\diseno_56b\DISENO_56B_APLICACION_ABONOS_DERMOFARM.md`):
+        - el abono de Dermofarm se guarda con su fecha impresa y su importe, **sin vencimiento propio**;
+        - una función de la base calcula en cada lectura de qué cargo se resta: el primer cargo del día de Dermofarm
+          de PIO pendiente de pago con vencimiento igual o posterior a la fecha del abono. Si entra después una
+          factura que vence antes, el abono pasa a ella. Hasta la migración 55 (banco F2), pendiente = todas; el F1
+          lo señala en su informe (`ABONO_NO_DESCONTADO`);
+        - la aplicación queda fijada cuando el banco confirma el cargo neto (`PAGADO_BANCO`, con la 55). La 56B va
+          antes que la 55, con todo calculado;
+        - neto por cargo del día. Varios abonos contra un cargo se aplican por orden de fecha mientras caben; el
+          primero que ya no cabe y los posteriores van a revisión. El primer abono del cargo, si supera él solo el
+          cargo, queda `NETO_NEGATIVO` (marcado, resta) y los posteriores van a revisión. Los abonos en revisión o sin factura
+          pendiente no restan y se ven como «Abonos pendientes de aplicar»;
+        - cada reasignación queda en el historial (`ABONO_REASIGNADO`) y se avisa con una línea en `revisar_noche`,
+          sin ser causa de ATENCIÓN;
+        - solo Dermofarm; **el nombre del fichero no se usa** (sin excepción a R13);
+        - el F1 y el cashflow de la web leen la aplicación calculada (vista de la 56B); la web se coordina cuando esté
+          la 56B.
+
+        Lo que sigue describe la 56 de `8272a62` y solo queda como referencia de lo que **no** se despliega: abonos de
+        Dermofarm sin vencimiento impreso. La 55 es del banco F2. Exige la 52 y la 54. Ventana prevista entonces:
         `preflight_readonly.py` → `desplegar_56.py <commit> <sha256> <preflight.json> <salida>` (postcheck incluido)
         → `promover_abonos.py plan <números> <plan.json>` (READ_ONLY) → `promover_abonos.py aplicar`, todo en
-        `pruebas/auditoria_56`. Reglas:
+        `pruebas/auditoria_56`. Reglas de 8272a62:
         - RPC `cf_ia_promover_abono_siguiente_factura(pdf_sha256, confirmaciones, actor)` (security definer, solo del
           propietario), con las comprobaciones de la 52 (documento de PIO único, sin claim ni facturas; SÍ vigente de
           Pio sobre el hash de la lectura; campos, destinatario `OK`, cuadre fiscal, fila de cashflow, `YA_EXISTE`)
@@ -788,7 +809,8 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           positivo y fecha ≥ fecha del abono. Sin ninguna: `SIN_SIGUIENTE_FACTURA`. El abono guarda un vencimiento
           `−|total|` en esa fecha con `origen_importe` y `origen_fecha` = `DERIVADO:SIGUIENTE_FACTURA` y los ids de
           las facturas de ese día;
-        - **el «VTO» del nombre del fichero solo comprueba (EXCEPCIÓN EXPRESA A R13, DECISIÓN DE PIO, 2026-12-22):
+        - (NO RIGE: la 56B no usa el nombre del fichero y R13 queda sin excepción.) **el «VTO» del nombre del
+          fichero solo comprueba (EXCEPCIÓN EXPRESA A R13, DECISIÓN DE PIO, 2026-12-22):
           el nombre del fichero solo puede bloquear, nunca aporta datos.** `cf_ia_vto_del_nombre` lee un único «VTO»
           con día (`VTO 5.8.26`: la fecha tiene que ser esa) o con mes y año en castellano o catalán (`VTO MAYO 26`:
           tiene que caer en ese mes). Sin «VTO», con más de uno o ilegible: `VTO_NO_LEGIBLE`; si no coincide:
@@ -940,7 +962,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
 | HEFAME | Declara controles documentales entre detalle, pedidos, servicios operativos, fiscalidad, total y vencimiento. Una diferencia solo produce resultado de control; no crea explicaciones ni movimientos, salvo estas dos decisiones funcionales explícitas de Pio (2026-11-18, `pruebas/auditoria_hefame/DISENO.md` §0): el desfase de 80,00 de base S.R. de la factura de fin de mes es el **cargo cooperativo HEFAME**, fijo cada mes (H1), y `APROAFA` (aportación a la Asociación para la Promoción de la Asistencia Farmacéutica en España) es `CARGO` (H2). Un desfase distinto de 80,00, en otra clase, negativo o fuera del fin de mes, y un `APROAFA` negativo, fallan cerrados (H6, H7). Decisiones de Pio del 2026-11-19: `Resumen Liquidaciones Comerciales` son pequeños descuentos sobre especialidad (IVA 4 %, base S.R.) y son `ABONO` (H3); los números de 9 dígitos que empiezan por `91` son albaranes normales que Farmatic registra con numeración interna `Q…`/`R…`, y casan por numeración interna, importe y fecha con candidato único, como R15b (H4). Decisión de Pio del 2026-11-27 (FACTURAS-0, F0-4): el recargo de equivalencia de la base «No.» es el **5,2 %** (el 1,2 % anterior de `hefame_economia.py` era un defecto, corregido en `hefame-local` 1.3.0). Control de la página 2: **0,01 por componente** en lo que el lector recalcula y **exacto** en lo impreso (totales impresos por clase = `Total Factura` = Σ vencimientos impresos). Conciliación HEFAME: número comparado **sin ceros a la izquierda** (solo si ambos son numéricos), ventana de fechas de **0 a +4 días** (Farmatic igual o posterior; fuera de ella no se casa aunque el número coincida), tolerancia de **0,01 por fila** (lo que la supere va a `DIFERENCIA`), y los internos `Q…`/`R…` y los `91…` solo con **candidato único**; la tolerancia de la factura sigue siendo R11 (decisiones de Pio del 2026-11-27, `pruebas/auditoria_facturas0/DISENO.md` §6). Decisión de Pio del 2026-11-28 (F0-14): también casan los formatos de Farmatic `0` + 6 últimos dígitos + `01nnn` y número + `/001`, con el **mismo importe** y fecha de Farmatic de **0 a +1 días**, candidato único (`NO IMPLEMENTADO` en la conciliación productiva, como el resto de la ruta F0-7). **`hefame-local` 1.3.0 implementado solo en local** (2026-11-27, `pruebas/auditoria_hefame/DISENO.md` §4b), con todas estas decisiones: lee las 16 facturas del espejo con los tres cuadres OK. Sin migración, sin enchufar a la noche y **la autoridad productiva de `hefame-local` sigue desactivada**. **Albaranes de formulación (DECISIÓN DE PIO, 2026-12-02):** los albaranes de HEFAME de la **serie 9146** son de formulación, se dan de alta **a mano** y su **coste igual al PVP es correcto**. No marcarlos como sospechosos. |
 | COFARES | La elegibilidad local exige documento monopágina, segmentación determinista, filas completas y únicas, columnas inequívocas y evidencia integral. El sentido literal ausente no se infiere. El descuento por pronto pago sigue como gap funcional. |
 | Guimerà | Dispone de adaptadores OCR actual e histórico; el OCR solo se reintenta ante `PENDIENTE_OCR`. El routing no usa filename ni hash. |
-| DERMOFARM | Conserva evidencia y no inventa importes. **Abonos (DECISIÓN DE PIO, 2026-12-22; migración 56 PREPARADA, NO APLICADA):** un abono de Dermofarm no tiene vencimiento propio, porque se resta de la siguiente factura que se paga. Su vencimiento es el de la **siguiente factura de Dermofarm en la base**, con origen `DERIVADO:SIGUIENTE_FACTURA`. El «VTO» del nombre del fichero solo sirve de comprobación: si no coincide, o si esa siguiente factura no está en la base, el abono no se promueve y va a revisión. La 52 no lo cubre (solo vencimientos LEÍDO, R14, PLAZO y DECLARADO:PIO de la propia lectura y solo lecturas `AUTO_OK`): lo hace la migración 56 (siguiente factura = primer vencimiento igual o posterior a la fecha del abono; un solo abono mayor que la factura, promovido y marcado neto negativo; varios, solo si el neto no queda negativo; excepción expresa a R13). |
+| DERMOFARM | Conserva evidencia y no inventa importes. **Abonos (DECISIONES DE PIO, 2026-12-22; 56B en diseño, sin código):** un abono de Dermofarm no tiene vencimiento propio, porque se resta del siguiente cargo que se paga. Se guarda con su fecha y su importe, y una función de la base calcula en cada lectura de qué cargo se resta (el primero pendiente con vencimiento igual o posterior a la fecha del abono); queda fijado cuando el banco confirma el cargo neto. El nombre del fichero no se usa. La 56 de `8272a62` (fecha fija `DERIVADO:SIGUIENTE_FACTURA` y «VTO» del nombre) está EN REDISEÑO, NO DESPLEGAR: ver la migración 56 en la persistencia de lecturas IA. |
 | Suavinex | Conserva cuota IVA+RE agregada, vencimiento y punto verde documentados. Cualquier regla de albarán único debe ser explícita, nunca inferida. **`suavinex-local` 1.0.0 implementado solo en local** (2026-11-27, FACTURAS-0, `pruebas/auditoria_suavinex/DISENO.md`): facturas y abonos (rectificativas) por número impreso y paginación; punto verde informativo; el importe por albarán no está impreso (suma de líneas, dato derivado); Σ líneas = bruto con el redondeo documental F0-8. Banco de 26 documentos: 26/26 iguales a la verdad escrita a mano y con los cuadres OK; literalidad 24/26 (3 filas partidas por pdfium, explicadas). **`suavinex-local` 1.1.0 (decisión de Pio, 2026-11-28, F0-12):** recoge la «Su Referencia: O-…» de cada albarán (falla cerrado si la etiqueta está y el valor no es legible) y está **registrado en sombra** en `REGISTRO_ADAPTADORES_LOCALES` en lugar de `suavinex-historico-local`, **retirado** con su texto fijo de datos personales; completitud `COBERTURA_PARCIAL_FAIL_CLOSED`. **Sin migración, sin noche y sin autoridad productiva.** Conciliación (decisión de Pio, 2026-11-28, F0-13): primero la referencia `O-…` normalizada (mayúsculas, sin `O`, sin guion y sin ceros a la izquierda, en los dos lados) como número a ±15 días; sin referencia que case, por importe con candidato único entre −3 y +10 días respecto a la factura; 0,05 por línea y R11. La referencia es el pedido de la farmacia y se repite entre facturas: la simulación solo la casa con importe dentro de 0,05 y candidato único (lectura confirmada por Pio el 2026-11-28: nunca da `DIFERENCIA`). `NO IMPLEMENTADO` en la conciliación productiva. |
 | Ecoceutics, Eports, Logista Pharma, L'Oréal, Moretti y Totalcare | Existen adaptadores locales basados en layouts certificados del corpus. Su presencia no autoriza generalizar a layouts no certificados ni inferir naturaleza o sentido solo por proveedor. |
 | HPlus Consumo / Gas Casa / Pierre Fabre | Las clasificaciones y relaciones deben salir del contenido visible y de reglas aprobadas; el proveedor por sí solo no determina naturaleza, conciliación ni sentido. HPlus Consumo se muestra en la web como HEFAME, solo como nombre comercial y solo con el CIF `F30004444`; `B30462451` (ARTICULOS DE CONSUMO INTERHOGAR) con su nombre (decisiones de Pio, 2026-11-22 y 2026-12-14; ver R9 en «Persistencia y conciliación»). **Gas de casa (DECISIÓN DE PIO, 2026-12-22):** es gasto de PIO hasta septiembre de 2026; desde octubre de 2026 ya no hay facturas a nombre de PIO. |
@@ -1109,9 +1131,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     - Idempotente por clave (replay sin escrituras), con provenance e historial
       `FACTURA_ENRIQUECIDA`.
   - **R13:** el nombre del archivo nunca es fuente ni control de ningún dato
-    (tampoco vencimientos). **Excepción expresa (DECISIÓN DE PIO, 2026-12-22):** en los abonos de Dermofarm de la
-    migración 56, el «VTO» del nombre comprueba la fecha derivada de la siguiente factura. El nombre del fichero solo
-    puede bloquear; nunca aporta datos.
+    (tampoco vencimientos). La excepción que preveía la 56 de `8272a62` (el «VTO» del nombre comprobaba la fecha de
+    los abonos de Dermofarm) **no rige**: esa 56 está EN REDISEÑO, NO DESPLEGAR, y la 56B no usa el nombre del fichero
+    (DECISIÓN DE PIO, 2026-12-22, noche).
   - **R14 vencimientos Alliance:** en la hoja de totales de cada factura, con
     exactamente una fecha de vencimiento y el TOTAL FACTURA legible en esa hoja, el
     importe del vencimiento es ese total. Si hay más de una fecha o el total no es
