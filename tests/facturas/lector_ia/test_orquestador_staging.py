@@ -1803,6 +1803,61 @@ def test_regenerar_excel_guarda_antes_las_marcas_y_no_llama_a_la_ia(tmp_path):
         o.regenerar_excel(e.salida, e.dep())
 
 
+def _sustitucion_denegada(monkeypatch, error=PermissionError):
+    """Como Windows con el Excel abierto por Pio: no deja sustituir revision_ia.xlsx (el resto de os.replace, igual)."""
+    real = o.os.replace
+
+    def replace(origen, destino):
+        if Path(destino).name == "revision_ia.xlsx":
+            raise error(13, "Acceso denegado")
+        return real(origen, destino)
+
+    monkeypatch.setattr(o.os, "replace", replace)
+
+
+def test_excel_abierto_la_pasada_lo_dice_no_deja_tmp_y_termina_con_sus_sumas(tmp_path, monkeypatch):
+    """0.12.1 (pasada de las 16:00 del 2026-12-23): con el Excel abierto, el informe decia REESCRITO, quedaba el .tmp
+    y la pasada se caia antes de las sumas. Ahora: NO_REESCRITO:EXCEL_ABIERTO, sin .tmp, Excel anterior intacto,
+    marcas guardadas, informe y sumas escritos; la pasada siguiente, con el Excel cerrado, lo reescribe."""
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SÍ"})
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    e.pdf("C-3.pdf", respuesta=respuesta_ok(factura(numero="C-3")), texto="FACTURA C-3 01/12/2026")
+    with monkeypatch.context() as m:
+        _sustitucion_denegada(m)
+        informe = _otra_pasada(e, 60)
+    assert informe["confirmaciones"]["excel"] == "NO_REESCRITO:EXCEL_ABIERTO"
+    assert informe["confirmaciones"]["nuevas"] == 1 and informe["resultado"] == "PASADA_OK"
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+    assert not (e.salida / "revision_ia.xlsx.tmp").exists()
+    ultima = sorted(e.salida.glob("pasadas/pasada_*.json"))[-1]
+    guardado = json.loads(ultima.read_text(encoding="utf-8"))
+    assert guardado["confirmaciones"]["excel"] == "NO_REESCRITO:EXCEL_ABIERTO"
+    assert f"pasadas/{ultima.name}" in (e.salida / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    siguiente = _otra_pasada(e, 60)["confirmaciones"]
+    assert siguiente["excel"] == "REESCRITO" and siguiente["nuevas"] == 0
+    pares = [(f["Factura"], f[o.COLUMNA_CONFIRMACION]) for f in _hoja(e.salida)[1]]
+    assert len(pares) == 3 and ("A-1", "SÍ") in pares  # la lectura nueva entra; la marca guardada sigue
+
+
+def test_excel_abierto_solo_excel_no_reescribe_ni_deja_tmp(tmp_path, monkeypatch):
+    e = _dos_leidas(tmp_path)
+    _marcar(e.salida, {"A-1": "SÍ"})
+    antes = (e.salida / "revision_ia.xlsx").read_bytes()
+    _sustitucion_denegada(monkeypatch)
+    r = o.regenerar_excel(e.salida, e.dep())
+    assert r["excel"] == "NO_REESCRITO:EXCEL_ABIERTO" and r["confirmaciones"]["nuevas"] == 1
+    assert (e.salida / "revision_ia.xlsx").read_bytes() == antes
+    assert not (e.salida / "revision_ia.xlsx.tmp").exists()
+
+
+def test_otro_error_al_escribir_el_excel_se_anota_con_su_tipo(tmp_path, monkeypatch):
+    e = _dos_leidas(tmp_path)
+    _sustitucion_denegada(monkeypatch, error=FileNotFoundError)
+    assert o.reescribir_excel(e.salida) == "NO_REESCRITO:FileNotFoundError"
+    assert not (e.salida / "revision_ia.xlsx.tmp").exists()
+
+
 def test_solo_excel_va_solo():
     with pytest.raises(SystemExit):
         o.main(["--solo-excel", "--max-pdf", "1"])

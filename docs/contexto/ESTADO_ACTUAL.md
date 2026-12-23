@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA; noche 22→23 PARADA por la puerta git; F1 y pasada
+Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
+decisiones de Pio; lector IA 0.12.1: Excel abierto; noche 22→23 PARADA por la puerta git; F1 y pasada
 IA de la mañana); 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
 aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
 Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
@@ -731,7 +732,20 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `pruebas/auditoria_56` (preflight, `desplegar_56`, postcheck, `promover_abonos` 2.0.0). Ensayo en PG17:
   `test_integracion_pg17_56.py` (33) y `test_integracion_pg17_56_despliegue.py` (44). Ventana: cuando Pio la fije.
   Después, en commits aparte: lectura por `cf_lectura` (diseño B: función en `security invoker` con su RLS), F1 con
-  la vista, aviso en `revisar_noche`, la web y la 55.
+  la vista, aviso en `revisar_noche`, la web y la 55. Commit `dd45237`, subido por Pio el 23/12.
+  **DECISIONES DE PIO del 23/12, tarde (detalle en REGLAS):** ventana única 56B + migración 57 (diseño B aprobado,
+  `cf_abonos_avisos_lista` se borra); en la ventana solo se promueve el abono del 17/07; el del 17/11, cuando el
+  extracto confirme el cargo del 23/12; el del 16/04, cuando estén guardadas las dos facturas de Dermofarm que faltan.
+  Esas dos no están en las lecturas de la IA: la de febrero es anterior al corte (2026-04-01) y la de abril está en
+  `ABRIL 26\1A DESENA`, subcarpeta excluida entera del recorrido (`SUBCARPETAS_EXCLUIDAS`, decisión de Pio del
+  2026-11-23 por la factura de Alliance de 21-31/03). `--sha` solo elige entre los PDF del recorrido, así que hoy
+  tampoco las lee.
+- **Lector IA, orquestador 0.12.1 (orden de Pio, 2026-12-23):** la pasada de las 16:00 del 23/12 encontró el Excel
+  abierto por Pio; su informe decía `REESCRITO`, pero Windows no dejó sustituirlo, quedó `revision_ia.xlsx.tmp` y la
+  pasada se cayó antes de las sumas. Ahora el informe dice `NO_REESCRITO:EXCEL_ABIERTO`, no queda el `.tmp`, el
+  Excel anterior sigue intacto y la pasada termina con su informe y sus sumas (también `--solo-excel`). Tests en
+  `tests/facturas/lector_ia/test_orquestador_staging.py`. Los SÍ de Pio a los 3 abonos no llegaron a esa pasada
+  (estaban en el Excel abierto, sin guardar); Pio lo guardó y cerró el 23/12 por la tarde.
 - **Noche 22→23 PARADA por la puerta git** (cdb3b03, commit de código, aún sin subir a las 22:15; las tareas de Alliance
   y de Cashflow, código 3). Sin documentos reclamados ni facturas; quedan para la noche 23→24 3 documentos
   `PENDIENTE` de DESEMBRE 26/3A y 2 facturas conciliables. Pio subió cdb3b03 el 23/12 por la mañana (hacia las 11:00). F1 del 23/12:

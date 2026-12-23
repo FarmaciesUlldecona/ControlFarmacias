@@ -57,7 +57,7 @@ from typing import Any, Callable
 from src.facturas.certificacion import validadores_ia as v
 from src.facturas.lector_ia import lectura_doble as ld
 
-VERSION = "0.12.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.12.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -110,6 +110,9 @@ VERSION = "0.12.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de
 # sin marcar, y de ellas las CONSENSO. «CONFIRMADO POR PIO» y «COMENTARIO DE PIO» siguen al final y se leen por su
 # cabecera, como antes. ``--solo-excel`` (``regenerar_excel``) reescribe el Excel con lo ya guardado: sin IA, sin abrir
 # ningun PDF y sin Supabase, con el bloqueo y guardando antes las marcas y los comentarios.
+# 0.12.1 (orden de Pio, 2026-12-23): si el Excel no se puede sustituir (Pio lo tiene abierto), el informe lo dice
+# (``NO_REESCRITO:EXCEL_ABIERTO``), no queda ``revision_ia.xlsx.tmp`` a medias y la pasada termina con sus sumas.
+# Antes el informe decia ``REESCRITO`` y la pasada se caia (pasada de las 16:00 del 2026-12-23).
 PROMPT_RUTA = Path(__file__).with_name("prompt_v4.txt")
 PROMPT_VERSION = "v4-2026-12-20"
 MAX_CONDICIONES_PAGO = 200
@@ -571,10 +574,11 @@ def pasada(salida: Path, dep: Dependencias | None = None, *, max_pdf: int = MAX_
             elif _huella(excel) != huella_excel:
                 informe["confirmaciones"]["excel"] = "CAMBIADO_DURANTE_LA_PASADA"
             else:
-                informe["confirmaciones"]["excel"] = "REESCRITO"
+                # 0.12.1: el informe dice lo que paso de verdad (antes decia REESCRITO aunque Windows no dejara
+                # sustituir el Excel abierto, y la pasada se caia antes de las sumas dejando el .tmp).
+                informe["confirmaciones"]["excel"] = reescribir_excel(
+                    salida, Path(informe["raiz_drive"]) if informe.get("raiz_drive") else None)
         _escribir_json(salida / "pasadas" / f"pasada_{inicio.strftime('%Y%m%dT%H%M%S')}.json", informe)
-        if informe["confirmaciones"].get("excel") == "REESCRITO":
-            escribir_excel(salida, Path(informe["raiz_drive"]) if informe.get("raiz_drive") else None)
         escribir_sumas(salida)
     return informe
 
@@ -596,8 +600,7 @@ def regenerar_excel(salida: Path, dep: Dependencias | None = None) -> dict:
         elif not _lectura_doble_legible(salida):
             informe["excel"] = "NO_REESCRITO:LECTURA_DOBLE_NO_LEIDA"
         else:
-            escribir_excel(salida)
-            informe["excel"] = "REESCRITO"
+            informe["excel"] = reescribir_excel(salida)  # 0.12.1
         informe["fin"] = dep.ahora().isoformat()
         sello = dt.datetime.fromisoformat(informe["inicio"]).strftime("%Y%m%dT%H%M%S")
         _escribir_json(salida / "pasadas" / f"solo_excel_{sello}.json", informe)
@@ -1435,9 +1438,26 @@ def escribir_excel(salida: Path, raiz: Path | None = None) -> Path:
         resumen.append((cif, c["seguidos"], c["pdf"], c["noes"], "SÍ" if c["alcanza"] else "NO"))
     ruta = salida / "revision_ia.xlsx"
     tmp = salida / "revision_ia.xlsx.tmp"
-    wb.save(tmp)
-    os.replace(tmp, ruta)
+    try:
+        wb.save(tmp)
+        os.replace(tmp, ruta)
+    except BaseException:  # 0.12.1: sin el .tmp a medias; el Excel anterior queda tal cual
+        tmp.unlink(missing_ok=True)
+        raise
     return ruta
+
+
+def reescribir_excel(salida: Path, raiz: Path | None = None) -> str:
+    """0.12.1: ``REESCRITO`` o, si no se pudo escribir (p. ej. Pio tiene el Excel abierto y Windows no deja
+    sustituirlo), ``NO_REESCRITO:EXCEL_ABIERTO`` u ``NO_REESCRITO:<error>``. Las marcas y los comentarios ya se
+    guardaron al empezar; el Excel anterior queda intacto y la pasada siguiente lo vuelve a intentar."""
+    try:
+        escribir_excel(salida, raiz)
+    except PermissionError:
+        return "NO_REESCRITO:EXCEL_ABIERTO"
+    except OSError as e:
+        return f"NO_REESCRITO:{type(e).__name__}"
+    return "REESCRITO"
 
 
 def escribir_sumas(salida: Path) -> None:

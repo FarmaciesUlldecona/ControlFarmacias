@@ -1,7 +1,8 @@
 # Reglas críticas
 
 Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA: aplicación calculada de los abonos de Dermofarm, con
-sus scripts de la ventana y su ensayo en PG17; decisiones de Pio D56B-1 a D56B-7); 2026-12-22, noche (orquestador 0.12.0: hoja Facturas con ruta completa del PDF, QUÉ MIRAR y lectura
+sus scripts de la ventana y su ensayo en PG17; decisiones de Pio D56B-1 a D56B-7; por la tarde, ventana única con la
+migración 57 del diseño B y abonos que se promueven, decisiones de Pio; orquestador 0.12.1: Excel abierto); 2026-12-22, noche (orquestador 0.12.0: hoja Facturas con ruta completa del PDF, QUÉ MIRAR y lectura
 doble, y `--solo-excel`; decisión de Pio); 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
 calculada de los abonos de Dermofarm, sin excepción a R13; decisiones de Pio); 2026-12-22 (lector IA en sombra, orquestador 0.11.0: solo un lector con autoridad aparta un documento
 de la IA, lectura doble contra el lector local sin autoridad con su contador y `--sha`; gas de casa, gasto de PIO hasta
@@ -384,6 +385,11 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           sin IA, sin abrir ningún PDF y sin Supabase. Lo hace con el bloqueo y guardando antes las marcas y los
           comentarios. Como no llama a la IA, no tiene franja horaria; falla cerrado igual que la pasada. La raíz es
           `C:\GoogleDrive\FACTURES PIO`;
+        - **Excel abierto (orquestador 0.12.1, orden de Pio del 2026-12-23):** si Windows no deja sustituir
+          `revision_ia.xlsx` porque Pio lo tiene abierto, el Excel anterior queda intacto, no queda
+          `revision_ia.xlsx.tmp`, el informe dice `NO_REESCRITO:EXCEL_ABIERTO` (antes decía `REESCRITO` y la pasada se
+          caía antes de las sumas) y la pasada termina con su informe y `SHA256SUMS.txt`. Las marcas ya se guardaron al
+          empezar; la pasada siguiente lo vuelve a intentar. Lo mismo con `--solo-excel`;
         - **sin autoridad:** la autoridad del lector local la concede Pio, proveedor a proveedor, cuando se le
           propone. **Umbral para proponerla (DECISIÓN DE PIO, 2026-12-22):** 10 coincidencias perfectas seguidas con
           la misma versión del lector, de al menos 3 meses distintos y, si el proveedor emite abonos, con al menos un
@@ -851,6 +857,19 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         Ensayo en PG17: `test_integracion_pg17_56.py` y `test_integracion_pg17_56_despliegue.py`. Después, en commits
         aparte: la lectura por `cf_lectura` (diseño B), el F1 lee la vista (`ABONO_NO_DESCONTADO`), la línea de aviso
         en `revisar_noche`, la web y la 55.
+
+        **DECISIONES DE PIO, 2026-12-23, tarde:**
+        - **La 56B no se aplica sola:** una única ventana con la 56B y la **migración 57** (diseño B aprobado):
+          `cf_abonos_aplicacion()` en `security invoker`, comparando `proveedor_cif = 'A08283624'` (ya normalizado desde
+          la 54) sin `cf_normalizar_cif`; `EXECUTE` de esa función y `SELECT` de las tres vistas solo para `cf_lectura`,
+          con su RLS (patrón de la 40); `cf_abonos_avisos` lee directamente `historial_facturas` y
+          **`cf_abonos_avisos_lista()` se borra**; nada a `cf_cashflow_web`, `anon`, `authenticated` ni `cf_lector_ia`;
+          el recálculo, el trigger, la RPC y la tabla de estado siguen solo del propietario. La fecha, Pio.
+        - **Abonos que se promueven:** en la ventana, solo el del 17/07 (2700282621, 109,36; con la base de hoy cae
+          en el cargo del 05/08 de 2001475903, neto 159,60, el cargo del banco). El del 17/11 (2500032637), cuando el
+          extracto confirme el cargo del 23/12. El del 16/04 (2700279906), cuando estén guardadas las dos facturas de
+          Dermofarm que faltan (`FEBRER 26\2A DESENA\DERMOFARM VTO 7.5.26 PIO.pdf` y
+          `ABRIL 26\1A DESENA\DERMOFARM VTO 24.6.26 PIO.pdf`): sin ellas iría al cargo del 04/07, que no es el suyo.
 
         Lo que sigue describe la 56 de `8272a62` y solo queda como referencia de lo que **no** se despliega: abonos de
         Dermofarm sin vencimiento impreso. La 55 es del banco F2. Exige la 52 y la 54. Ventana prevista entonces:
