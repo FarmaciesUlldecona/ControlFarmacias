@@ -1,4 +1,4 @@
-"""Migracion 56 (abonos de Dermofarm con el vencimiento de la siguiente factura; decisiones de Pio del 2026-12-22):
+"""Migracion 56B (abonos de Dermofarm con la aplicacion calculada en cada lectura; decisiones de Pio del 2026-12-22):
 preflight ESTRICTAMENTE READ_ONLY.
 
 Uso (identidad Windows Usuari; conexion como en los de referencia: la da la puerta del 2AT, sin credenciales en este
@@ -8,11 +8,11 @@ codigo y sin leer ningun .env; sin Farmatic):
 Patron de pruebas/auditoria_52/preflight_readonly.py (puerta del 2AT: project ref demostrado, sesion READ_ONLY
 REPEATABLE READ, solo SELECT/WITH, rollback; salida FUERA del repositorio). Comprueba:
 - cadena: la 52 y la 54 aplicadas (sus funciones);
-- la 56 ausente: ninguna de sus funciones;
+- la 56 ausente: ninguna de sus funciones, relaciones ni triggers;
 - puerta del 2AT: estado de la operacion (flags, locks, claims, normalizando, workers) y tareas programadas. Con los
   flags encendidos y todo lo demas en orden: OK_SALVO_FLAGS;
 - evidencia para el postcheck: sha256 del fichero de la 56, recuentos, pg_default_acl y la huella del esquema public
-  sin las funciones de la 56.
+  sin las funciones, relaciones y triggers de la 56.
 """
 from __future__ import annotations
 
@@ -43,8 +43,7 @@ S = _cargar_sql()
 MIGRACION = ROOT / S.RUTA
 
 
-def _en(nombres) -> str:
-    return "(" + ", ".join(f"'{n}'" for n in nombres) + ")"
+_en = S.en
 
 
 SQL_DEFAULT_ACL = (
@@ -52,24 +51,28 @@ SQL_DEFAULT_ACL = (
     "coalesce(d.defaclnamespace::regnamespace::text, ''), d.defaclobjtype::text, d.defaclacl::text) "
     "order by 1, 2, 3), '[]'::jsonb)::text from pg_default_acl d")
 
-# Huella del esquema public sin las funciones de la 56: md5 por componente (para ver cual cambia) y total.
+# Huella del esquema public sin las funciones, relaciones y triggers de la 56: md5 por componente (para ver cual
+# cambia) y total.
 SQL_HUELLA = (
     "with c as (select jsonb_build_object("
     "'columnas', (select md5(coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || "
     "  is_nullable || ':' || coalesce(column_default, ''), '|' order by table_name, ordinal_position), '')) "
-    "  from information_schema.columns where table_schema = 'public'),"
+    "  from information_schema.columns where table_schema = 'public' and table_name not in " + _en(S.RELACIONES) + "),"
     "'relaciones', (select md5(coalesce(string_agg(c.relname || ':' || c.relkind::text || ':' || "
     "  c.relrowsecurity || ':' || coalesce(c.relacl::text, '') || ':' || pg_get_userbyid(c.relowner), '|' order by c.relname), '')) "
-    "  from pg_class c where c.relnamespace = 'public'::regnamespace),"
+    "  from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname not in " + _en(S.RELACIONES) + "),"
     "'restricciones', (select md5(coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || "
     "  pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname), '')) from pg_constraint "
-    "  where connamespace = 'public'::regnamespace),"
+    "  where connamespace = 'public'::regnamespace "
+    "    and conrelid not in (select oid from pg_class where relnamespace = 'public'::regnamespace "
+    "                           and relname in " + _en(S.RELACIONES) + ")),"
     "'politicas', (select md5(coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || "
     "  roles::text || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), '|' order by tablename, policyname), "
     "  '')) from pg_policies where schemaname = 'public'),"
     "'triggers', (select md5(coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ':' || "
     "  pg_get_triggerdef(oid), '|' order by tgrelid::regclass::text, tgname), '')) from pg_trigger "
-    "  where not tgisinternal and tgrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace)),"
+    "  where not tgisinternal and tgname not in " + _en(S.TRIGGERS) + " "
+    "    and tgrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace)),"
     "'funciones', (select md5(coalesce(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)) "
     "  || ':' || coalesce(p.proacl::text, '') || ':' || pg_get_userbyid(p.proowner), '|' "
     "  order by p.oid::regprocedure::text), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace "
@@ -92,6 +95,10 @@ def _sql_precondiciones() -> str:
         "select jsonb_build_object("
         "'requisitos', array[" + ", ".join(f"to_regprocedure('public.{f}') is not null" for f in S.REQUISITOS) + "],"
         "'m56_funciones', array[" + ", ".join(f"to_regprocedure('public.{f}') is not null" for f in S.FIRMAS) + "],"
+        "'m56_relaciones', array[" + ", ".join(f"to_regclass('public.{r}') is not null"
+                                               for r in (S.TABLA,) + S.VISTAS) + "],"
+        "'m56_triggers', (select count(*) from pg_trigger where tgname in " + _en(S.TRIGGERS) + "),"
+        "'m56_antigua', to_regprocedure('public.cf_ia_promover_abono_siguiente_factura(text,uuid[],text)') is not null,"
         "'cf_lectura', exists (select 1 from pg_roles where rolname = 'cf_lectura')"
         ")::text")
 
@@ -114,7 +121,7 @@ def precondiciones(salida: Path) -> int:
     for firma, presente in zip(S.REQUISITOS, p["requisitos"]):
         if not presente:
             fallos.append(f"REQUISITO_AUSENTE:{firma.split('(')[0]}")
-    if any(p["m56_funciones"]):
+    if any(p["m56_funciones"]) or any(p["m56_relaciones"]) or p["m56_triggers"] or p["m56_antigua"]:
         fallos.append("MIGRACION_56_YA_PRESENTE")
     if not p["cf_lectura"]:
         fallos.append("ROL_NO_EXISTE:cf_lectura")

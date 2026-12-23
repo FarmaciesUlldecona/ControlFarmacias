@@ -1,26 +1,29 @@
--- Migracion 56 (abonos de Dermofarm con el vencimiento de la siguiente factura; DECISIONES DE PIO del 2026-12-22:
--- C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_56_ABONOS_DERMOFARM.md). PREPARADA, NO APLICADA.
--- La 55 es del banco F2. Requiere la 52 (cf_ia_promover_documento y sus espejos) y la 54 (cf_normalizar_cif).
--- - Un abono de Dermofarm no tiene vencimiento propio: se resta de la siguiente factura que se paga. Su vencimiento es
---   el PRIMER vencimiento de una factura (FACTURA, importe positivo) de Dermofarm de PIO en la base con fecha igual o
---   posterior a la del abono, con origen DERIVADO:SIGUIENTE_FACTURA. Sin ninguno: SIN_SIGUIENTE_FACTURA.
--- - El «VTO» del nombre del fichero (documentos_facturas.archivo_nombre) SOLO comprueba: con dia, la fecha derivada
---   tiene que ser esa; con solo mes y año, tiene que caer en ese mes. Sin un «VTO» legible y unico, o si no coincide,
---   falla cerrado (VTO_NO_LEGIBLE, VTO_NO_COINCIDE). EXCEPCION EXPRESA A R13 (DECISION DE PIO, 2026-12-22): el
---   nombre del fichero solo puede bloquear; nunca aporta ningun dato.
--- - Neto del cargo de esa fecha: suma de los vencimientos de Dermofarm de PIO de ese dia (los positivos de las
---   facturas y los negativos de los abonos ya guardados) menos este abono. Un solo abono que lo deja negativo se
---   promueve marcado neto_negativo; si ya habia otro abono ese dia y el neto queda negativo, falla cerrado
---   (NETO_NEGATIVO_VARIOS_ABONOS).
--- - RPC cf_ia_promover_abono_siguiente_factura(sha del PDF, confirmaciones, actor): como cf_ia_promover_documento de
---   la 52 (documento de PIO unico, sin claim y sin facturas; SI vigente de Pio sobre el hash de la lectura; CAMPOS,
---   destinatario OK, cuadre fiscal, CIF con fila de cashflow, YA_EXISTE; PDF entero o nada) salvo dos cosas: la
---   lectura esta en REVISION SOLO por VENCIMIENTOS:AUSENTES y sin ningun vencimiento leido, y el vencimiento sale de
---   la base. Solo Dermofarm (A08283624), solo ABONO con abono, devolucion o credito en el literal, y una sola lectura
---   por PDF. Guarda estado_revision VALIDADA_PIO, PENDIENTE_REGLA_CONCILIACION, historial PROMOCION_IA_56 y el
---   documento en NORMALIZADA (historial DOCUMENTO_PROMOVIDO_IA_56).
--- - Privilegios: las funciones nuevas solo para su propietario (patron de la 52). No nombra el rol del sistema ni toca
---   privilegios por defecto. Ningun DML sobre datos existentes.
+-- Migracion 56B (abonos de Dermofarm con la aplicacion calculada en cada lectura; DECISIONES DE PIO del 2026-12-22,
+-- D56B-1 a D56B-7: C:\ControlFarmacias\estrategia_facturas\ia_promocion\diseno_56b\
+-- DISENO_56B_APLICACION_ABONOS_DERMOFARM.md). PREPARADA, NO APLICADA. Sustituye a la 56 de 8272a62 (nunca aplicada).
+-- Requiere la 52 (cf_ia_promover_documento y sus espejos) y la 54 (cf_normalizar_cif). La 55 (banco F2) fijara la
+-- aplicacion con PAGADO_BANCO; hasta entonces todas las facturas cuentan como pendientes de pago (D56B-2).
+-- - El abono se guarda con su fecha impresa y su importe, SIN vencimiento propio (ninguna fila en
+--   facturas_vencimientos). El nombre del fichero no se usa (R13 sin excepcion).
+-- - cf_abonos_aplicacion() calcula en cada lectura de que cargo se resta cada abono: el primer dia con un vencimiento
+--   de una factura (FACTURA o FACTURA_DUPLICADO, importe positivo) de Dermofarm de PIO con fecha igual o posterior a
+--   la del abono. El cargo es la suma de los vencimientos de Dermofarm de PIO de ese dia de los documentos con sentido
+--   (FACTURA, FACTURA_DUPLICADO y ABONO) (D56B-3). El tipo sale SIEMPRE de datos_extraidos.tipo_documento.valor,
+--   nunca de la columna tipo_documento (regla de Pio del 2026-11-08): una rectificativa no cuenta. Los abonos se recorren por fecha
+--   (desempate por numero): el que cabe resta (CALCULADA); el primero de un cargo que lo supera el solo queda
+--   NETO_NEGATIVO y cierra el cargo; el que ya no cabe y los posteriores del mismo cargo van a REVISION (D56B-5); sin
+--   cargo, SIN_FACTURA_PENDIENTE. Los de REVISION y SIN_FACTURA_PENDIENTE no restan (D56B-4).
+-- - cf_abonos_aplicacion_estado guarda la ultima aplicacion conocida; un trigger de sentencia sobre facturas y
+--   facturas_vencimientos la recalcula y deja en historial_facturas ABONO_APLICACION_CALCULADA (la primera) y
+--   ABONO_REASIGNADO (cuando cambia el cargo, las facturas o el estado: «abono reasignado de X a Y»; D56B-6).
+-- - Vistas: cf_vencimientos_con_abonos (los vencimientos de siempre mas cada abono aplicado como fila negativa en el
+--   dia del cargo), cf_abonos_aplicacion_pendiente y cf_abonos_avisos. El F1 y la web las leeran en un commit aparte.
+-- - RPC cf_ia_promover_abono_dermofarm(sha del PDF, confirmaciones, actor): como cf_ia_promover_documento de la 52
+--   salvo el vencimiento: lectura en REVISION SOLO por VENCIMIENTOS:AUSENTES y sin ningun vencimiento leido; solo
+--   Dermofarm (A08283624), solo ABONO con abono, devolucion o credito en el literal.
+-- - Privilegios: funciones, tabla de estado y vistas solo para su propietario (patron de la 52); ningun lector, ni
+--   cf_lectura ni cf_cashflow_web (DECISION DE PIO, 2026-12-23: sin excepcion a la regla del 2BN). No nombra el rol
+--   del sistema ni toca privilegios por defecto. Ningun DML sobre datos existentes.
 -- Idempotente.
 begin;
 
@@ -36,69 +39,225 @@ begin
 end
 $requisitos$;
 
--- 1. El «VTO» del nombre del fichero: {"tipo": "DIA", "fecha"} o {"tipo": "MES", "anio", "mes"}; null si no hay
--- exactamente un «VTO» o no se entiende lo que sigue. Meses en castellano y en catalan.
-create or replace function public.cf_ia_vto_del_nombre(p_nombre text)
-returns jsonb
+-- Lo de la 56 de 8272a62 (nunca aplicada), por si estuviera en una base de ensayo.
+drop function if exists public.cf_ia_promover_abono_siguiente_factura(text, uuid[], text);
+drop function if exists public.cf_ia_vto_del_nombre(text);
+
+-- 1. Ultima aplicacion conocida de cada abono (solo la escriben el trigger y cf_abonos_recalcular).
+create table if not exists public.cf_abonos_aplicacion_estado (
+    abono_factura_id uuid primary key references public.facturas(id) on delete cascade,
+    estado text not null
+        check (estado in ('CALCULADA', 'NETO_NEGATIVO', 'REVISION', 'SIN_FACTURA_PENDIENTE', 'FIJADA')),
+    fecha_aplicacion date,
+    facturas_destino jsonb not null default '[]'::jsonb,
+    neto_cargo numeric(14,2),
+    actualizado_at timestamptz not null default now()
+);
+alter table public.cf_abonos_aplicacion_estado enable row level security;
+
+-- 2. Aplicacion calculada, en cada lectura.
+create or replace function public.cf_abonos_aplicacion()
+returns table (
+    abono_factura_id uuid,
+    numero_abono text,
+    fecha_abono date,
+    importe_abono numeric,
+    fecha_aplicacion date,
+    facturas_destino jsonb,
+    neto_cargo numeric,
+    estado text
+)
 language plpgsql
-immutable
+stable
+security definer
 set search_path = public, pg_temp
 as $$
 declare
-    t text := upper(translate(coalesce(p_nombre, ''), 'àáèéíïòóúüçñÀÁÈÉÍÏÒÓÚÜÇÑ', 'aaeeiioouucnAAEEIIOOUUCN'));
-    n integer;
-    m text[];
-    v_mes integer;
-    v_anio integer;
+    c_cif constant text := 'A08283624';  -- Dermofarm: unico proveedor (DECISION DE PIO, 2026-12-22)
+    a record;
+    v_dia date;
+    v_k text;
+    v_cargos jsonb := '{}'::jsonb;  -- por dia: restante, n (abonos aplicados), bloqueado, facturas
+    v_c jsonb;
+    v_restante numeric;
+    v_imp numeric;
 begin
-    -- Con lookaround: dos «VTO» separados por un solo caracter cuentan como dos.
-    select count(*) into n from regexp_matches(t, '(?<![A-Z])VTO(?![A-Z])', 'g');
-    if n <> 1 then
-        return null;
-    end if;
-    m := regexp_match(t, 'VTO[^0-9A-Z]*([0-9]{1,2})[./-]([0-9]{1,2})[./-]([0-9]{2,4})([^0-9]|$)');
-    if m is not null then
-        v_anio := m[3]::integer;
-        if v_anio < 100 then
-            v_anio := v_anio + 2000;
+    for a in
+        select f.id, f.numero_factura, f.fecha_factura, abs(f.importe_total) as importe
+          from public.facturas f
+         where f.farmacia = 'PIO' and f.datos_extraidos #>> '{tipo_documento,valor}' = 'ABONO'
+           and f.provenance->>'migracion' = '56'
+           and public.cf_normalizar_cif(f.proveedor_cif) = c_cif
+         order by f.fecha_factura, f.numero_factura, f.id
+    loop
+        abono_factura_id := a.id;
+        numero_abono := a.numero_factura;
+        fecha_abono := a.fecha_factura;
+        importe_abono := -a.importe;
+        v_imp := a.importe;
+        select min(v.fecha_vencimiento) into v_dia
+          from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
+         where f.farmacia = 'PIO' and public.cf_normalizar_cif(f.proveedor_cif) = c_cif
+           and f.datos_extraidos #>> '{tipo_documento,valor}' in ('FACTURA', 'FACTURA_DUPLICADO')
+           and v.importe > 0 and v.fecha_vencimiento >= a.fecha_factura;
+        if v_dia is null then
+            fecha_aplicacion := null;
+            facturas_destino := '[]'::jsonb;
+            neto_cargo := null;
+            estado := 'SIN_FACTURA_PENDIENTE';
+            return next;
+            continue;
         end if;
-        begin
-            return jsonb_build_object('tipo', 'DIA', 'fecha', make_date(v_anio, m[2]::integer, m[1]::integer));
-        exception when others then
-            return null;
-        end;
-    end if;
-    m := regexp_match(t, 'VTO[^0-9A-Z]*([A-Z]+)[^0-9A-Z]+([0-9]{2}|[0-9]{4})([^0-9]|$)');
-    if m is null then
-        return null;
-    end if;
-    v_mes := case m[1]
-        when 'ENERO' then 1 when 'GENER' then 1
-        when 'FEBRERO' then 2 when 'FEBRER' then 2
-        when 'MARZO' then 3 when 'MARC' then 3
-        when 'ABRIL' then 4
-        when 'MAYO' then 5 when 'MAIG' then 5
-        when 'JUNIO' then 6 when 'JUNY' then 6
-        when 'JULIO' then 7 when 'JULIOL' then 7
-        when 'AGOSTO' then 8 when 'AGOST' then 8
-        when 'SEPTIEMBRE' then 9 when 'SETIEMBRE' then 9 when 'SETEMBRE' then 9
-        when 'OCTUBRE' then 10
-        when 'NOVIEMBRE' then 11 when 'NOVEMBRE' then 11
-        when 'DICIEMBRE' then 12 when 'DESEMBRE' then 12
-    end;
-    if v_mes is null then
-        return null;
-    end if;
-    v_anio := m[2]::integer;
-    if v_anio < 100 then
-        v_anio := v_anio + 2000;
-    end if;
-    return jsonb_build_object('tipo', 'MES', 'anio', v_anio, 'mes', v_mes);
+        v_k := v_dia::text;
+        if not v_cargos ? v_k then
+            select coalesce(sum(v.importe), 0) into v_restante
+              from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
+             where f.farmacia = 'PIO' and public.cf_normalizar_cif(f.proveedor_cif) = c_cif
+               and f.datos_extraidos #>> '{tipo_documento,valor}' in ('FACTURA', 'FACTURA_DUPLICADO', 'ABONO')
+               and v.fecha_vencimiento = v_dia;
+            v_cargos := v_cargos || jsonb_build_object(v_k, jsonb_build_object(
+                'restante', v_restante, 'n', 0, 'bloqueado', false,
+                'facturas', (select coalesce(jsonb_agg(jsonb_build_object('factura_id', x.id, 'numero', x.numero_factura)
+                                                       order by x.numero_factura, x.id), '[]'::jsonb)
+                               from (select distinct f.id, f.numero_factura
+                                       from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
+                                      where f.farmacia = 'PIO'
+                                        and f.datos_extraidos #>> '{tipo_documento,valor}'
+                                            in ('FACTURA', 'FACTURA_DUPLICADO')
+                                        and public.cf_normalizar_cif(f.proveedor_cif) = c_cif
+                                        and v.importe > 0 and v.fecha_vencimiento = v_dia) x)));
+        end if;
+        v_c := v_cargos->v_k;
+        v_restante := (v_c->>'restante')::numeric;
+        fecha_aplicacion := v_dia;
+        facturas_destino := v_c->'facturas';
+        if (v_c->>'bloqueado')::boolean then
+            neto_cargo := null;
+            estado := 'REVISION';
+        elsif round(v_restante - v_imp, 2) >= 0 then
+            v_restante := round(v_restante - v_imp, 2);
+            v_c := v_c || jsonb_build_object('restante', v_restante, 'n', (v_c->>'n')::integer + 1);
+            neto_cargo := v_restante;
+            estado := 'CALCULADA';
+        elsif (v_c->>'n')::integer = 0 then
+            v_restante := round(v_restante - v_imp, 2);
+            v_c := v_c || jsonb_build_object('restante', v_restante, 'n', 1, 'bloqueado', true);
+            neto_cargo := v_restante;
+            estado := 'NETO_NEGATIVO';
+        else
+            v_c := v_c || jsonb_build_object('bloqueado', true);
+            neto_cargo := null;
+            estado := 'REVISION';
+        end if;
+        v_cargos := v_cargos || jsonb_build_object(v_k, v_c);
+        return next;
+    end loop;
 end;
 $$;
 
--- 2. Promocion de un abono de Dermofarm confirmado por Pio, con el vencimiento de la siguiente factura.
-create or replace function public.cf_ia_promover_abono_siguiente_factura(
+-- 3. Avisos de reasignacion (lectura del historial limitada a estos eventos).
+create or replace function public.cf_abonos_avisos_lista()
+returns table (
+    historial_id bigint,
+    abono_factura_id uuid,
+    created_at timestamptz,
+    estado_anterior jsonb,
+    estado_nuevo jsonb,
+    mensaje text
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+    select h.id, h.factura_id, h.created_at, h.estado_anterior, h.estado_nuevo, h.detalle->>'mensaje'
+      from public.historial_facturas h
+     where h.evento = 'ABONO_REASIGNADO'
+     order by h.id;
+$$;
+
+-- 4. Recalculo: compara con la ultima aplicacion conocida y deja el historial.
+create or replace function public.cf_abonos_recalcular(p_origen text)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    r record;
+    e public.cf_abonos_aplicacion_estado%rowtype;
+    v_cambios integer := 0;
+    v_ant jsonb;
+    v_nue jsonb;
+begin
+    for r in select * from public.cf_abonos_aplicacion() loop
+        v_nue := jsonb_build_object('estado', r.estado, 'fecha_aplicacion', r.fecha_aplicacion,
+                                    'facturas_destino', r.facturas_destino);
+        select * into e from public.cf_abonos_aplicacion_estado s where s.abono_factura_id = r.abono_factura_id
+           for update;
+        if not found then
+            insert into public.cf_abonos_aplicacion_estado
+                (abono_factura_id, estado, fecha_aplicacion, facturas_destino, neto_cargo)
+            values (r.abono_factura_id, r.estado, r.fecha_aplicacion, r.facturas_destino, r.neto_cargo);
+            insert into public.historial_facturas (factura_id, evento, origen, actor, estado_nuevo, detalle)
+            values (r.abono_factura_id, 'ABONO_APLICACION_CALCULADA', coalesce(p_origen, 'RECALCULO'), null, v_nue,
+                    jsonb_build_object('neto_cargo', r.neto_cargo, 'numero_abono', r.numero_abono));
+            v_cambios := v_cambios + 1;
+        elsif e.estado is distinct from r.estado or e.fecha_aplicacion is distinct from r.fecha_aplicacion
+              or e.facturas_destino is distinct from r.facturas_destino then
+            v_ant := jsonb_build_object('estado', e.estado, 'fecha_aplicacion', e.fecha_aplicacion,
+                                        'facturas_destino', e.facturas_destino);
+            update public.cf_abonos_aplicacion_estado s
+               set estado = r.estado, fecha_aplicacion = r.fecha_aplicacion, facturas_destino = r.facturas_destino,
+                   neto_cargo = r.neto_cargo, actualizado_at = now()
+             where s.abono_factura_id = r.abono_factura_id;
+            insert into public.historial_facturas
+                (factura_id, evento, origen, actor, estado_anterior, estado_nuevo, detalle)
+            values (r.abono_factura_id, 'ABONO_REASIGNADO', coalesce(p_origen, 'RECALCULO'), null, v_ant, v_nue,
+                    jsonb_build_object(
+                        'numero_abono', r.numero_abono, 'neto_cargo', r.neto_cargo,
+                        'mensaje', format('abono %s reasignado de %s a %s', r.numero_abono,
+                            coalesce((select string_agg(x->>'numero', '+') from jsonb_array_elements(e.facturas_destino) x)
+                                     || ' (' || e.fecha_aplicacion || ', ' || e.estado || ')', e.estado),
+                            coalesce((select string_agg(x->>'numero', '+') from jsonb_array_elements(r.facturas_destino) x)
+                                     || ' (' || r.fecha_aplicacion || ', ' || r.estado || ')', r.estado))));
+            v_cambios := v_cambios + 1;
+        elsif e.neto_cargo is distinct from r.neto_cargo then
+            update public.cf_abonos_aplicacion_estado s
+               set neto_cargo = r.neto_cargo, actualizado_at = now()
+             where s.abono_factura_id = r.abono_factura_id;
+        end if;
+    end loop;
+    return v_cambios;
+end;
+$$;
+
+create or replace function public.cf_abonos_recalcular_trigger()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+    perform public.cf_abonos_recalcular('TRIGGER:' || tg_table_name);
+    return null;
+end;
+$$;
+
+drop trigger if exists cf_abonos_recalcular_vencimientos on public.facturas_vencimientos;
+create trigger cf_abonos_recalcular_vencimientos
+    after insert or update or delete on public.facturas_vencimientos
+    for each statement execute function public.cf_abonos_recalcular_trigger();
+drop trigger if exists cf_abonos_recalcular_facturas on public.facturas;
+create trigger cf_abonos_recalcular_facturas
+    after insert or delete
+       or update of proveedor_cif, tipo_documento, datos_extraidos, farmacia, importe_total, fecha_factura,
+                    numero_factura, provenance
+    on public.facturas
+    for each statement execute function public.cf_abonos_recalcular_trigger();
+
+-- 5. Promocion de un abono de Dermofarm confirmado por Pio, sin vencimiento propio.
+create or replace function public.cf_ia_promover_abono_dermofarm(
     p_pdf_sha256 text,
     p_confirmaciones uuid[],
     p_actor text
@@ -123,15 +282,8 @@ declare
     v_total numeric;
     v_cif text;
     v_lit text;
-    v_origen_tipo text;
-    v_vencimiento date;
-    v_siguientes jsonb;
-    v_vto jsonb;
-    v_cargos numeric;
-    v_abonos numeric;
-    v_neto numeric;
-    v_neto_negativo boolean;
     v_factura_id uuid;
+    v_aplicacion record;
     v_n integer;
 begin
     if nullif(btrim(p_actor), '') is null then
@@ -242,7 +394,6 @@ begin
     if public.cf_ia_sentido(v_f) is distinct from 'COBRO' or v_lit !~ '(abon|devoluci|credit)' then
         raise exception 'TIPO_NO_ABONO:%', v_numero;
     end if;
-    v_origen_tipo := 'DERIVADO:SENTIDO_IA';
     if exists (select 1 from public.facturas f
                 where f.farmacia = 'PIO' and public.cf_normalizar_cif(f.proveedor_cif) = v_cif
                   and regexp_replace(upper(coalesce(f.numero_factura, '')), '[^0-9A-Z]', '', 'g')
@@ -250,41 +401,7 @@ begin
         raise exception 'YA_EXISTE:%', v_numero;
     end if;
 
-    -- Vencimiento: el primero de una factura de Dermofarm de PIO con fecha igual o posterior a la del abono.
-    select min(v.fecha_vencimiento) into v_vencimiento
-      from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
-     where f.farmacia = 'PIO' and f.tipo_documento = 'FACTURA' and public.cf_normalizar_cif(f.proveedor_cif) = v_cif
-       and v.importe > 0 and v.fecha_vencimiento >= v_fecha;
-    if v_vencimiento is null then
-        raise exception 'SIN_SIGUIENTE_FACTURA:%', v_numero;
-    end if;
-    select jsonb_agg(distinct f.id), coalesce(sum(v.importe), 0) into v_siguientes, v_cargos
-      from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
-     where f.farmacia = 'PIO' and f.tipo_documento = 'FACTURA' and public.cf_normalizar_cif(f.proveedor_cif) = v_cif
-       and v.importe > 0 and v.fecha_vencimiento = v_vencimiento;
-
-    -- Comprobacion con el «VTO» del nombre (excepcion expresa a R13: solo bloquea).
-    v_vto := public.cf_ia_vto_del_nombre(v_doc.archivo_nombre);
-    if v_vto is null then
-        raise exception 'VTO_NO_LEGIBLE:%', v_numero;
-    end if;
-    if (v_vto->>'tipo' = 'DIA' and (v_vto->>'fecha')::date <> v_vencimiento)
-       or (v_vto->>'tipo' = 'MES' and ((v_vto->>'anio')::integer <> extract(year from v_vencimiento)::integer
-                                       or (v_vto->>'mes')::integer <> extract(month from v_vencimiento)::integer)) then
-        raise exception 'VTO_NO_COINCIDE:%', v_numero;
-    end if;
-
-    -- Neto del cargo de ese dia: un solo abono puede dejarlo negativo (marcado); varios, no.
-    select coalesce(sum(v.importe), 0) into v_abonos
-      from public.facturas_vencimientos v join public.facturas f on f.id = v.factura_id
-     where f.farmacia = 'PIO' and public.cf_normalizar_cif(f.proveedor_cif) = v_cif
-       and v.importe < 0 and v.fecha_vencimiento = v_vencimiento;
-    v_neto := round(v_cargos + v_abonos - abs(v_total), 2);
-    v_neto_negativo := v_neto < 0;
-    if v_neto_negativo and v_abonos < 0 then
-        raise exception 'NETO_NEGATIVO_VARIOS_ABONOS:%', v_numero;
-    end if;
-
+    -- Sin vencimiento propio: la aplicacion la calcula cf_abonos_aplicacion() en cada lectura (el trigger la guarda).
     insert into public.facturas (
         documento_id, proyeccion_clave, farmacia, tipo_documento, categoria, requiere_conciliacion_albaranes,
         proveedor_literal, proveedor_cif, numero_factura, fecha_factura, moneda, importe_total,
@@ -297,30 +414,26 @@ begin
         false, 'NORMALIZADA', 'VALIDADA_PIO', 'PENDIENTE_REGLA_CONCILIACION',
         true, v_conf.actor, v_conf.confirmado_at,
         jsonb_build_object('fuente', 'LECTOR_IA', 'migracion', '56', 'origen_autoridad', 'DECISION_FUNCIONAL_PIO',
-                           'regla', 'CONFIRMADO_POR_PIO', 'vencimiento', 'DERIVADO:SIGUIENTE_FACTURA',
-                           'neto_negativo', v_neto_negativo, 'lectura_id', v_lectura.id,
+                           'regla', 'CONFIRMADO_POR_PIO', 'aplicacion', 'CALCULADA_SIGUIENTE_FACTURA',
+                           'lectura_id', v_lectura.id,
                            'lectura_sha256', v_lectura.lectura_sha256, 'confirmacion_id', v_conf.id,
                            'pdf_sha256', p_pdf_sha256, 'orquestador', v_lectura.orquestador,
                            'prompt', v_lectura.prompt, 'validadores', v_lectura.validadores),
-        v_f || jsonb_build_object('tipo_documento', jsonb_build_object('valor', 'ABONO', 'origen', v_origen_tipo)),
+        v_f || jsonb_build_object('tipo_documento', jsonb_build_object('valor', 'ABONO', 'origen', 'DERIVADO:SENTIDO_IA')),
         now(), now()
     ) returning id into v_factura_id;
 
-    insert into public.facturas_vencimientos (factura_id, fecha_vencimiento, importe, orden, provenance)
-    values (v_factura_id, v_vencimiento, -abs(v_total), 1,
-            jsonb_build_object('origen_importe', 'DERIVADO:SIGUIENTE_FACTURA',
-                               'origen_fecha', 'DERIVADO:SIGUIENTE_FACTURA', 'fuente', 'LECTOR_IA',
-                               'lectura_id', v_lectura.id, 'migracion', '56', 'facturas_siguientes', v_siguientes,
-                               'vto_del_nombre', v_vto->>'tipo', 'neto_negativo', v_neto_negativo));
+    select * into v_aplicacion from public.cf_abonos_aplicacion() a where a.abono_factura_id = v_factura_id;
 
     insert into public.historial_facturas
         (documento_id, factura_id, evento, origen, actor, estado_nuevo, detalle)
     values (v_doc.id, v_factura_id, 'PROMOCION_IA_56', 'RPC', p_actor,
             jsonb_build_object('estado_conciliacion_cf', 'PENDIENTE_REGLA_CONCILIACION',
                                'estado_revision', 'VALIDADA_PIO', 'tipo_documento', 'ABONO'),
-            jsonb_build_object('regla', 'CONFIRMADO_POR_PIO', 'vencimiento', 'DERIVADO:SIGUIENTE_FACTURA',
-                               'fecha_vencimiento', v_vencimiento, 'facturas_siguientes', v_siguientes,
-                               'neto', v_neto, 'neto_negativo', v_neto_negativo, 'vto_del_nombre', v_vto,
+            jsonb_build_object('regla', 'CONFIRMADO_POR_PIO', 'aplicacion', 'CALCULADA_SIGUIENTE_FACTURA',
+                               'estado_aplicacion', v_aplicacion.estado,
+                               'fecha_aplicacion', v_aplicacion.fecha_aplicacion,
+                               'facturas_destino', v_aplicacion.facturas_destino,
                                'lectura_id', v_lectura.id, 'lectura_sha256', v_lectura.lectura_sha256,
                                'confirmacion_id', v_conf.id, 'pdf_sha256', p_pdf_sha256));
 
@@ -341,18 +454,49 @@ begin
                                'confirmaciones', to_jsonb(p_confirmaciones)));
 
     return jsonb_build_object('documento_id', v_doc.id, 'facturas', jsonb_build_array(v_factura_id),
-                              'fecha_vencimiento', v_vencimiento, 'neto_negativo', v_neto_negativo);
+                              'estado_aplicacion', v_aplicacion.estado,
+                              'fecha_aplicacion', v_aplicacion.fecha_aplicacion,
+                              'facturas_destino', v_aplicacion.facturas_destino);
 end;
 $$;
 
--- Privilegios: las funciones nuevas solo para su propietario (patron de la 52), sin nombrar ningun rol.
+-- 6. Vistas (con los permisos de quien lee; de momento, solo el propietario).
+create or replace view public.cf_vencimientos_con_abonos
+with (security_invoker = true) as
+select v.id as vencimiento_id, v.factura_id, v.fecha_vencimiento, v.importe::numeric as importe, v.orden,
+       'VENCIMIENTO'::text as origen, null::text as estado_aplicacion, null::jsonb as facturas_destino
+  from public.facturas_vencimientos v
+union all
+select null::uuid, a.abono_factura_id, a.fecha_aplicacion, a.importe_abono, 1,
+       'APLICACION_ABONO'::text, a.estado, a.facturas_destino
+  from public.cf_abonos_aplicacion() a
+ where a.estado in ('CALCULADA', 'NETO_NEGATIVO', 'FIJADA');
+
+create or replace view public.cf_abonos_aplicacion_pendiente
+with (security_invoker = true) as
+select a.abono_factura_id, a.numero_abono, a.fecha_abono, a.importe_abono, a.fecha_aplicacion, a.facturas_destino,
+       a.estado
+  from public.cf_abonos_aplicacion() a
+ where a.estado in ('REVISION', 'SIN_FACTURA_PENDIENTE');
+
+create or replace view public.cf_abonos_avisos
+with (security_invoker = true) as
+select * from public.cf_abonos_avisos_lista();
+
+-- 7. Privilegios: todo solo para su propietario (patron de la 52), sin nombrar ningun rol. Ningun lector
+-- (DECISION DE PIO, 2026-12-23, M1 opcion A): ni cf_lectura ni cf_cashflow_web, sin excepcion a la regla del 2BN.
+-- Como lee la aplicacion el F1 y la web se decide en su propio commit.
 do $$
 declare
     v_funcion regprocedure;
+    v_rel regclass;
     r record;
 begin
-    foreach v_funcion in array array['public.cf_ia_vto_del_nombre(text)'::regprocedure,
-                                     'public.cf_ia_promover_abono_siguiente_factura(text,uuid[],text)'::regprocedure] loop
+    foreach v_funcion in array array['public.cf_abonos_aplicacion()'::regprocedure,
+                                     'public.cf_abonos_avisos_lista()'::regprocedure,
+                                     'public.cf_abonos_recalcular(text)'::regprocedure,
+                                     'public.cf_abonos_recalcular_trigger()'::regprocedure,
+                                     'public.cf_ia_promover_abono_dermofarm(text,uuid[],text)'::regprocedure] loop
         execute format('revoke all on function %s from public', v_funcion);
         for r in select distinct a.grantee from pg_proc p
                    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -360,12 +504,28 @@ begin
             execute format('revoke all on function %s from %I', v_funcion, pg_get_userbyid(r.grantee));
         end loop;
     end loop;
+    foreach v_rel in array array['public.cf_abonos_aplicacion_estado'::regclass,
+                                 'public.cf_vencimientos_con_abonos'::regclass,
+                                 'public.cf_abonos_aplicacion_pendiente'::regclass,
+                                 'public.cf_abonos_avisos'::regclass] loop
+        execute format('revoke all on table %s from public', v_rel);
+        for r in select distinct a.grantee from pg_class c
+                   cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                  where c.oid = v_rel and a.grantee <> c.relowner and a.grantee <> 0 loop
+            execute format('revoke all on table %s from %I', v_rel, pg_get_userbyid(r.grantee));
+        end loop;
+    end loop;
 end;
 $$;
 
-comment on function public.cf_ia_promover_abono_siguiente_factura(text, uuid[], text) is
-    'Migracion 56 (decisiones de Pio del 2026-12-22): promueve un abono de Dermofarm confirmado SI por Pio con el '
-    'vencimiento de la siguiente factura de Dermofarm en la base (DERIVADO:SIGUIENTE_FACTURA); el VTO del nombre solo '
-    'comprueba; falla cerrada.';
+comment on function public.cf_ia_promover_abono_dermofarm(text, uuid[], text) is
+    'Migracion 56B (decisiones de Pio del 2026-12-22): promueve un abono de Dermofarm confirmado SI por Pio sin '
+    'vencimiento propio; la aplicacion la calcula cf_abonos_aplicacion(); falla cerrada.';
+comment on function public.cf_abonos_aplicacion() is
+    'Migracion 56B: de que cargo de Dermofarm de PIO se resta cada abono, calculado en cada lectura '
+    '(CALCULADA, NETO_NEGATIVO, REVISION, SIN_FACTURA_PENDIENTE).';
+
+-- 8. Primera foto de la aplicacion (sin abonos de la 56 en la base no escribe nada).
+select public.cf_abonos_recalcular('MIGRACION_56');
 
 commit;

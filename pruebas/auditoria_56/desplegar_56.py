@@ -1,6 +1,7 @@
-"""Despliega EXCLUSIVAMENTE la migracion 56 (abonos de Dermofarm con el vencimiento de la siguiente factura:
-cf_ia_vto_del_nombre y la RPC cf_ia_promover_abono_siguiente_factura), una vez, en una transaccion, y despues ejecuta el
-postcheck READ_ONLY con el json del preflight de la misma ventana. Decisiones de Pio del 2026-12-22.
+"""Despliega EXCLUSIVAMENTE la migracion 56B (abonos de Dermofarm con la aplicacion calculada en cada lectura: tabla
+de estado, cf_abonos_aplicacion, avisos, recalculo con sus triggers, vistas y la RPC cf_ia_promover_abono_dermofarm),
+una vez, en una transaccion, y despues ejecuta el postcheck READ_ONLY con el json del preflight de la misma ventana.
+Decisiones de Pio del 2026-12-22 (D56B-1 a D56B-7).
 
 NO se ejecuta en el hito: solo se ensaya en local, con el rol que imita al postgres de Supabase. El despliegue lo hace
 Pio en la ventana, con los flags apagados y su confirmacion expresa. No invoca la RPC (no promueve nada: eso es
@@ -10,9 +11,10 @@ promover_abonos.py, despues). Patron de pruebas/auditoria_52/desplegar_52.py:
 - exige el json del preflight de la ventana: PRECONDICIONES_OK, el mismo proyecto, el mismo sha256 y capturado hace
   menos de 3 horas;
 - revalida las precondiciones dentro de la misma transaccion; error -> rollback y parada; nunca reintenta;
-- postcondiciones dentro de la transaccion: funciones (propietario, solo la RPC con security definer, sin ningun
-  beneficiario: la 56 revoca tambien lo que den los privilegios por defecto), cf_ia_vto_del_nombre en sus ejemplos y
-  nada mas cambiado (datos, el resto de funciones y privilegios por defecto);
+- postcondiciones dentro de la transaccion: funciones (propietario, security definer, sin ningun beneficiario: la 56
+  revoca tambien lo que den los privilegios por defecto), tabla de estado con RLS y vistas con security_invoker, sin
+  beneficiarios (ningun lector, ni cf_lectura ni cf_cashflow_web: DECISION DE PIO, 2026-12-23, M1 opcion A), los dos
+  triggers, la aplicacion vacia y nada mas cambiado (datos, el resto de funciones y privilegios por defecto);
 - tras el commit, el postcheck (``postcheck_readonly.postcheck``); su salida va a ``<salida>_postcheck.json``.
 
 La 56 no nombra el rol del sistema ni toca privilegios por defecto; este script tampoco.
@@ -57,8 +59,11 @@ def _huella(tabla: str) -> str:
 
 
 PRECONDICIONES = (
-    # 1. 56 no aplicada.
-    "select " + " and ".join(f"to_regprocedure('public.{f}') is null" for f in S.FIRMAS) + ","
+    # 1. 56 no aplicada (ni la antigua de 8272a62).
+    "select " + " and ".join(f"to_regprocedure('public.{f}') is null" for f in S.FIRMAS) + " and "
+    + " and ".join(f"to_regclass('public.{r}') is null" for r in (S.TABLA,) + S.VISTAS) + " and "
+    "to_regprocedure('public.cf_ia_promover_abono_siguiente_factura(text,uuid[],text)') is null and "
+    f"(select count(*) = 0 from pg_trigger where tgname in {S.en(S.TRIGGERS)}),"
     # 2. 52 y 54 aplicadas.
     + " and ".join(f"to_regprocedure('public.{f}') is not null" for f in S.REQUISITOS) + ","
     # 3. cf_lectura presente (29).
@@ -112,16 +117,27 @@ N_DATOS = 2 + len(_TABLAS_HUELLA) + 2
 
 POSTCONDICIONES = (
     DATOS + ", "
-    # 1. Funciones: las dos, del que despliega, solo la RPC con security definer y sin ningun beneficiario.
-    f"(select count(*) = {len(S.FIRMAS)} and bool_and(p.prosecdef = (p.proname = '{S.RPC}') "
+    # 1. Funciones: las cinco, del que despliega, security definer y sin ningun beneficiario (DECISION DE PIO,
+    #    2026-12-23, M1 opcion A: ningun lector, sin excepcion a la regla del 2BN).
+    f"(select count(*) = {len(S.FIRMAS)} and bool_and(p.prosecdef "
     "   and pg_get_userbyid(p.proowner) = current_user "
     "   and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a "
     "                   where a.grantee <> p.proowner)) "
     f"  from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any({_lista(S.FUNCIONES)})), "
-    # 2. cf_ia_vto_del_nombre en sus ejemplos.
-    + S.casos_sql())
-N_POST = 2
-NOMBRES_POST = ("funciones_solo_propietario", "vto_del_nombre_en_sus_ejemplos")
+    # 2. Tabla con RLS y vistas security_invoker, todas sin ningun beneficiario.
+    f"(select count(*) = {1 + len(S.VISTAS)} and bool_and(pg_get_userbyid(c.relowner) = current_user "
+    f"   and (case when c.relname = '{S.TABLA}' then c.relrowsecurity "
+    "         else c.reloptions = array['security_invoker=true'] end) "
+    "   and not exists (select 1 from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a "
+    "                   where a.grantee <> c.relowner)) "
+    "  from pg_class c where c.relnamespace = 'public'::regnamespace "
+    f"   and c.relname = any({_lista((S.TABLA,) + S.VISTAS)})), "
+    # 3. Los dos triggers.
+    f"(select count(*) = {len(S.TRIGGERS)} from pg_trigger where tgname in {S.en(S.TRIGGERS)}), "
+    # 4. Aplicacion vacia: al desplegar no hay abonos de la 56.
+    + S.APLICACION_VACIA)
+N_POST = 4
+NOMBRES_POST = ("funciones_privilegios", "tabla_y_vistas_privilegios", "triggers", "aplicacion_vacia")
 
 
 def sql_lf(commit: str) -> str:

@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
+Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA; noche 22→23 PARADA por la puerta git; F1 y pasada
+IA de la mañana); 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
 aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
 Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
 gas de casa; migración 56 de los abonos de Dermofarm en `8272a62`, después EN REDISEÑO, NO DESPLEGAR: 56B en
@@ -722,15 +723,29 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   - `C:\GoogleDrive\FACTURES PIO\NOVEMBRE 26\2A DESENA\DERMOFARM ABONO VTO 25.12.26 PIO.pdf` (31,50): es el que Pio
     comprueba a mano, por la `DISCREPANCIA` del lector local.
 
-  El código de la 56B (migración, ensayo en PG17 con 32 tests pasados y scripts de la ventana) está aparcado fuera del
-  repo, en `estrategia_facturas\ia_promocion\diseno_56b\codigo_56b_sin_commit_2212*`.
+  El código de la 56B quedó aparcado fuera del repo la noche del 22/12 y volvió al repo el 23/12 (abajo).
+- **Migración 56B: PREPARADA, NO APLICADA (2026-12-23).** Abonos de Dermofarm sin vencimiento propio, con la
+  aplicación calculada en cada lectura (`cf_abonos_aplicacion()`), tabla de estado, recálculo con triggers e historial
+  `ABONO_REASIGNADO`, vistas y la RPC `cf_ia_promover_abono_dermofarm`; todo solo para su propietario, sin ningún
+  lector (DECISIÓN DE PIO, 2026-12-23, M1 opción A). El tipo, de `datos_extraidos` (regla del 2026-11-08). Scripts de la ventana en
+  `pruebas/auditoria_56` (preflight, `desplegar_56`, postcheck, `promover_abonos` 2.0.0). Ensayo en PG17:
+  `test_integracion_pg17_56.py` (33) y `test_integracion_pg17_56_despliegue.py` (44). Ventana: cuando Pio la fije.
+  Después, en commits aparte: lectura por `cf_lectura` (diseño B: función en `security invoker` con su RLS), F1 con
+  la vista, aviso en `revisar_noche`, la web y la 55.
+- **Noche 22→23 PARADA por la puerta git** (cdb3b03, commit de código, aún sin subir a las 22:15; las tareas de Alliance
+  y de Cashflow, código 3). Sin documentos reclamados ni facturas; quedan para la noche 23→24 3 documentos
+  `PENDIENTE` de DESEMBRE 26/3A y 2 facturas conciliables. Pio subió cdb3b03 el 23/12 por la mañana (hacia las 11:00). F1 del 23/12:
+  extracto UNIDO, saldo 12.421,62 € a 21/12, 10 huellas cambiadas (ninguna de proveedor); `ATENCIÓN` por 4 vencidos sin
+  cargo y 3 cargos de HEFAME sin vencimiento. Pasada IA de las 10:30 con la 0.12.0: 20 relecturas (14 `AUTO_OK`, 6
+  `REVISION`; 13 `CONSENSO`, 7 `DISCREPANCIA`) y el Excel reescrito con las columnas nuevas.
 - **Abonos de Dermofarm: la migración 56 de `8272a62` está EN REDISEÑO, NO DESPLEGAR (DECISIÓN DE PIO, 2026-12-22,
   noche).** Ventana del 23/12 aplazada. Esa 56 fijaba el vencimiento al promover (`DERIVADO:SIGUIENTE_FACTURA`) y
   comprobaba el «VTO» del nombre; sus scripts (`pruebas/auditoria_56`) y su ensayo en PG17 siguen en el repo, pero no
   se ejecutan contra producción. La sustituye la **56B**, con diseño sin código y decisiones D56B-1 a D56B-7 de Pio
   en `C:\ControlFarmacias\estrategia_facturas\ia_promocion\diseno_56b\DISENO_56B_APLICACION_ABONOS_DERMOFARM.md`:
   abono sin vencimiento propio y aplicación calculada en cada lectura, fijada con el banco (55). Va antes que la 55.
-  Siguiente: código de la 56B con su ensayo en PG17, sin prisa; la web se coordina después. Ver REGLAS, migración 56.
+  El código de la 56B con su ensayo en PG17 está hecho (23/12, arriba); la web se coordina después. Ver REGLAS,
+  migración 56.
 - **Lectura de los tres abonos con `--sha` (Pio, 22/12 a mediodía):** los tres `LEIDO` por la IA, tipo ABONO, total
   positivo impreso, sin vencimiento ni condiciones de pago, `REVISION` solo por `VENCIMIENTOS:AUSENTES`. Lectura doble:
   `CONSENSO` en `1cae18e21037` y `1337762f4e6c` (`dermofarm-historico-local` 1.0.0); `DISCREPANCIA` en

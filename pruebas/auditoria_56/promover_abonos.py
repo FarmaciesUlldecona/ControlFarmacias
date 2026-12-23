@@ -1,6 +1,6 @@
-"""Promocion de abonos de Dermofarm confirmados por Pio (migracion 56; decisiones de Pio del 2026-12-22): el
-vencimiento es el de la siguiente factura de Dermofarm en la base (DERIVADO:SIGUIENTE_FACTURA) y el «VTO» del nombre
-del fichero solo comprueba (excepcion expresa a R13: solo bloquea, nunca aporta datos).
+"""Promocion de abonos de Dermofarm confirmados por Pio (migracion 56B; decisiones de Pio del 2026-12-22, D56B-1 a
+D56B-7): el abono se guarda sin vencimiento propio y cf_abonos_aplicacion() calcula en cada lectura de que cargo se
+resta. El nombre del fichero no se usa.
 
 Dos pasos (sin Farmatic; ninguna credencial en este codigo; salidas FUERA del repositorio). Los dos, desde la linea de
 ordenes, solo con la puerta git abierta (arbol limpio y HEAD = main del remoto; ``cli``):
@@ -8,20 +8,22 @@ ordenes, solo con la puerta git abierta (arbol limpio y HEAD = main del remoto; 
   plan <numeros separados por comas> <plan.json>
       READ_ONLY por la puerta del 2AT (pruebas/auditoria_2at/auditoria_readonly.py). PLAN_OK solo si cada numero es
       la unica lectura vigente de su PDF, confirmada SI sobre su hash, en REVISION solo por VENCIMIENTOS:AUSENTES y sin
-      ningun vencimiento leido, de Dermofarm, ABONO explicito, con su documento de PIO en PROVEEDOR_NO_SOPORTADO o
-      REVISION, con siguiente factura en la base y con el «VTO» del nombre legible y coincidente; y si el neto de cada
-      cargo no queda negativo con mas de un abono (contando los de la propia tanda). Como mucho 5. El plan dice la
-      fecha derivada, el importe y si el abono queda marcado neto negativo; no lleva nombres de fichero.
+      ningun vencimiento leido, de Dermofarm, ABONO explicito y con su documento de PIO en PROVEEDOR_NO_SOPORTADO o
+      REVISION. Como mucho 5. El plan simula la aplicacion con los abonos ya promovidos y los de la tanda (mismo
+      algoritmo que cf_abonos_aplicacion) y dice, por abono, el cargo del que se resta (fecha de vencimiento), las
+      facturas de ese cargo, el neto y el estado (CALCULADA, NETO_NEGATIVO, REVISION o SIN_FACTURA_PENDIENTE); y los
+      abonos ya promovidos cuya aplicacion cambiaria con la tanda. Sin nombres de fichero.
 
   aplicar <plan.json> <salida.json>
       Lo ejecuta Pio en la ventana, con los flags apagados (CONTROLFARMACIAS_SUPABASE_DB_URL como en los
       despliegues). Exige un plan PLAN_OK del mismo proyecto y de hace menos de 3 horas. En UNA transaccion: revalida
-      (56 aplicada, flags apagados, sin claims), llama a cf_ia_promover_abono_siguiente_factura por PDF (en el orden
-      del plan) y comprueba que solo se crearon los abonos de la tanda con la fecha del plan; cualquier error ->
-      rollback de toda la tanda. Despues, un postcheck READ_ONLY por abono (``<salida>_postcheck.json``).
+      (56 aplicada, flags apagados, sin claims), llama a cf_ia_promover_abono_dermofarm por PDF (en el orden del plan),
+      comprueba que solo se crearon los abonos de la tanda, sin vencimientos, y que la aplicacion de la base (de la tanda
+      y de los ya promovidos) es la del plan; cualquier diferencia o error -> rollback de toda la tanda. Despues, un
+      postcheck READ_ONLY por abono (``<salida>_postcheck.json``).
 
-La RPC es la autoridad: repite todas las comprobaciones y falla cerrada. Sin datos personales: numeros de abono,
-fechas, importes y sha de PDF.
+La RPC es la autoridad: repite todas las comprobaciones y falla cerrada. Sin datos personales: numeros de abono y de
+factura, fechas, importes y sha de PDF.
 """
 from __future__ import annotations
 
@@ -41,11 +43,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "pruebas/auditoria_2at"))
 import auditoria_readonly as ar  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 PROJECT_REF = "vklaiuytvegkelgyspxc"
 TANDA_MAXIMA = 5
 ANTIGUEDAD_MAXIMA_PLAN = timedelta(hours=3)
 ACTOR = "Pio"
+CENT = Decimal("0.01")
 
 
 def _cargar(nombre: str, fichero: str):
@@ -57,10 +60,10 @@ def _cargar(nombre: str, fichero: str):
 
 S = _cargar("sql_56_promover", "sql_56.py")
 
-_SIGUIENTES = ("from public.facturas_vencimientos fv join public.facturas fa on fa.id = fv.factura_id "
-               f"where fa.farmacia = 'PIO' and public.cf_normalizar_cif(fa.proveedor_cif) = '{S.DERMOFARM}' ")
+_DERMO = ("from public.facturas_vencimientos fv join public.facturas fa on fa.id = fv.factura_id "
+          f"where fa.farmacia = 'PIO' and public.cf_normalizar_cif(fa.proveedor_cif) = '{S.DERMOFARM}' ")
 
-# Una fila por lectura vigente con ese numero (de cualquier PDF de PIO). Sin nombres de fichero: solo el VTO leido.
+# Una fila por lectura vigente con ese numero (de cualquier PDF de PIO). Sin nombres de fichero.
 SQL_PLAN = (
     "with vig as (select l.* from public.cf_lecturas_ia l "
     "  where l.farmacia = 'PIO' and l.numero_factura = any(%s) "
@@ -80,32 +83,50 @@ SQL_PLAN = (
     "                  order by c.registrado_at desc, c.confirmado_at desc, c.id desc limit 1), "
     "  'cif', public.cf_normalizar_cif(v.lectura->>'emisor_cif'), "
     "  'sentido', public.cf_ia_sentido(v.lectura), 'literal', v.lectura->>'tipo_documento_literal', "
-    "  'fecha', f.fecha, 'total', abs(public.cf_ia_num(v.lectura->>'total_factura')), "
-    "  'documentos', (select coalesce(jsonb_agg(jsonb_build_object('estado', d.estado_lectura, "
-    "                   'vto', public.cf_ia_vto_del_nombre(d.archivo_nombre))), '[]'::jsonb) "
+    "  'fecha', public.cf_ia_fecha(v.lectura->>'fecha'), 'total', abs(public.cf_ia_num(v.lectura->>'total_factura')), "
+    "  'documentos', (select coalesce(jsonb_agg(d.estado_lectura), '[]'::jsonb) "
     "                 from public.documentos_facturas d where d.archivo_hash = v.pdf_sha256 and d.farmacia = 'PIO'), "
-    "  'siguiente', s.siguiente, "
-    "  'cargos', (select coalesce(sum(fv.importe), 0) " + _SIGUIENTES +
-    "             and fa.tipo_documento = 'FACTURA' and fv.importe > 0 and fv.fecha_vencimiento = s.siguiente), "
-    "  'abonos', (select coalesce(sum(fv.importe), 0) " + _SIGUIENTES +
-    "             and fv.importe < 0 and fv.fecha_vencimiento = s.siguiente), "
     "  'ya_existe', exists (select 1 from public.facturas fa where fa.farmacia = 'PIO' "
     f"    and public.cf_normalizar_cif(fa.proveedor_cif) = '{S.DERMOFARM}' "
     "    and regexp_replace(upper(coalesce(fa.numero_factura, '')), '[^0-9A-Z]', '', 'g') "
     "        = regexp_replace(upper(v.numero_factura), '[^0-9A-Z]', '', 'g'))"
     ") order by v.numero_factura), '[]'::jsonb)::text "
-    "from vig v "
-    "cross join lateral (select public.cf_ia_fecha(v.lectura->>'fecha') as fecha) f "
-    "cross join lateral (select min(fv.fecha_vencimiento) as siguiente " + _SIGUIENTES +
-    "  and fa.tipo_documento = 'FACTURA' and fv.importe > 0 and fv.fecha_vencimiento >= f.fecha) s")
+    "from vig v")
+
+# Tipo del documento: SIEMPRE de datos_extraidos.tipo_documento.valor, nunca de la columna (regla de Pio del
+# 2026-11-08). Cargo = FACTURA o FACTURA_DUPLICADO; en el total del dia cuentan tambien los ABONO (no las
+# rectificativas, vacios u OTRO).
+_TIPO = "fa.datos_extraidos #>> '{tipo_documento,valor}'"
+_CARGO = f" and {_TIPO} in ('FACTURA', 'FACTURA_DUPLICADO') "
+_CON_SENTIDO = f" and {_TIPO} in ('FACTURA', 'FACTURA_DUPLICADO', 'ABONO') "
+
+# Cargos de Dermofarm de PIO: cada dia con algun vencimiento positivo de una factura; total = lo de ese dia.
+SQL_CARGOS = (
+    "select coalesce(jsonb_agg(jsonb_build_object('fecha', d.dia, "
+    "  'total', (select sum(fv.importe) " + _DERMO + _CON_SENTIDO + " and fv.fecha_vencimiento = d.dia), "
+    "  'facturas', (select jsonb_agg(jsonb_build_object('factura_id', x.id, 'numero', x.numero_factura) "
+    "                                order by x.numero_factura, x.id) "
+    "                 from (select distinct fa.id, fa.numero_factura " + _DERMO + _CARGO +
+    "                        and fv.importe > 0 and fv.fecha_vencimiento = d.dia) x)"
+    ") order by d.dia), '[]'::jsonb)::text "
+    "from (select distinct fv.fecha_vencimiento as dia " + _DERMO + _CARGO +
+    "      and fv.importe > 0) d")
+
+# Abonos ya promovidos por la 56, con su aplicacion de ahora.
+SQL_PROMOVIDOS = (
+    "select coalesce(jsonb_agg(jsonb_build_object('numero', a.numero_abono, 'fecha', a.fecha_abono, "
+    "  'total', abs(a.importe_abono), 'estado', a.estado, 'fecha_aplicacion', a.fecha_aplicacion, "
+    "  'facturas_destino', a.facturas_destino, 'neto_cargo', a.neto_cargo)), '[]'::jsonb)::text "
+    "from public.cf_abonos_aplicacion() a")
 
 
 # --------------------------------------------------------------------------- plan (READ_ONLY)
 
 def _leer(numeros: list[str]):
     def leer(l) -> dict:
-        d = {"m56": l.valor(f"select to_regprocedure('public.{S.FIRMAS[-1]}') is not null")}
-        d["filas"] = l.json(SQL_PLAN, (numeros,)) if d["m56"] else []
+        d = {"m56": l.valor(f"select to_regprocedure('public.{S.FIRMAS[0]}') is not null")}
+        if d["m56"]:
+            d.update(filas=l.json(SQL_PLAN, (numeros,)), cargos=l.json(SQL_CARGOS), promovidos=l.json(SQL_PROMOVIDOS))
         return d
     return leer
 
@@ -116,14 +137,6 @@ def _literal_abono(literal) -> bool:
     return re.search(r"(abon|devoluci|credit)", t) is not None
 
 
-def vto_coincide(vto: dict | None, fecha: str) -> bool:
-    if not vto:
-        return False
-    if vto.get("tipo") == "DIA":
-        return vto.get("fecha") == fecha
-    return vto.get("tipo") == "MES" and f"{vto.get('anio'):04d}-{vto.get('mes'):02d}" == fecha[:7]
-
-
 def motivos(r: dict) -> list[str]:
     """Por que un abono no entra en la tanda (vacio si entra). Mismo orden que la RPC."""
     docs = r.get("documentos") or []
@@ -132,8 +145,8 @@ def motivos(r: dict) -> list[str]:
         return ["SIN_DOCUMENTO"]
     if len(docs) > 1:
         return ["DOCUMENTO_NO_UNICO"]
-    if docs[0]["estado"] not in ("PROVEEDOR_NO_SOPORTADO", "REVISION"):
-        return [f"DOCUMENTO_EN_{docs[0]['estado']}"]
+    if docs[0] not in ("PROVEEDOR_NO_SOPORTADO", "REVISION"):
+        return [f"DOCUMENTO_EN_{docs[0]}"]
     if r.get("lecturas_del_pdf") != 1:
         return ["PDF_CON_VARIAS_LECTURAS"]
     if conf.get("valor") != "SI" or not conf.get("mismo_sha"):
@@ -151,13 +164,48 @@ def motivos(r: dict) -> list[str]:
         return ["TIPO_NO_ABONO"]
     if r.get("ya_existe"):
         return ["YA_EXISTE"]
-    if r.get("siguiente") is None:
-        return ["SIN_SIGUIENTE_FACTURA"]
-    if not docs[0].get("vto"):
-        return ["VTO_NO_LEGIBLE"]
-    if not vto_coincide(docs[0]["vto"], r["siguiente"]):
-        return ["VTO_NO_COINCIDE"]
     return []
+
+
+def simular(abonos: list[dict], cargos: list[dict]) -> dict[str, dict]:
+    """El algoritmo de cf_abonos_aplicacion() (D56B-3 a D56B-5) sobre abonos {numero, fecha, total} y cargos
+    {fecha, total, facturas}. Devuelve numero -> {estado, fecha_aplicacion, facturas_destino, neto_cargo}. El orden
+    de desempate por numero es el de Python; aplicar compara con la base y revierte si difiere."""
+    por_dia = {c["fecha"]: {"restante": Decimal(str(c["total"])), "n": 0, "bloqueado": False,
+                            "facturas": c["facturas"]} for c in cargos}
+    dias = sorted(por_dia)
+    salida: dict[str, dict] = {}
+    for a in sorted(abonos, key=lambda x: (x["fecha"], x["numero"])):
+        imp = Decimal(str(a["total"])).quantize(CENT)
+        dia = next((d for d in dias if d >= a["fecha"]), None)
+        if dia is None:
+            salida[a["numero"]] = {"estado": "SIN_FACTURA_PENDIENTE", "fecha_aplicacion": None,
+                                   "facturas_destino": [], "neto_cargo": None}
+            continue
+        c = por_dia[dia]
+        neto = None
+        if c["bloqueado"]:
+            estado = "REVISION"
+        elif (c["restante"] - imp).quantize(CENT) >= 0:
+            c["restante"] = (c["restante"] - imp).quantize(CENT)
+            c["n"] += 1
+            estado, neto = "CALCULADA", c["restante"]
+        elif c["n"] == 0:
+            c["restante"] = (c["restante"] - imp).quantize(CENT)
+            c["n"], c["bloqueado"] = 1, True
+            estado, neto = "NETO_NEGATIVO", c["restante"]
+        else:
+            c["bloqueado"] = True
+            estado = "REVISION"
+        salida[a["numero"]] = {"estado": estado, "fecha_aplicacion": dia, "facturas_destino": c["facturas"],
+                               "neto_cargo": None if neto is None else str(neto)}
+    return salida
+
+
+def _resumen(ap: dict) -> dict:
+    """Lo que se compara con la base: estado, cargo y numeros de las facturas destino."""
+    return {"estado": ap["estado"], "fecha_aplicacion": ap["fecha_aplicacion"],
+            "facturas": [f["numero"] for f in ap.get("facturas_destino") or []]}
 
 
 def planificar(numeros: list[str], d: dict) -> dict:
@@ -183,22 +231,17 @@ def planificar(numeros: list[str], d: dict) -> dict:
             fallos.append(f"NO_PASA:{numero}:{','.join(m)}")
             continue
         abonos.append({"numero": numero, "pdf_sha256": r["pdf_sha256"], "confirmaciones": [r["confirmacion"]["id"]],
-                       "fecha": r["fecha"], "total": str(Decimal(str(r["total"])).quantize(Decimal("0.01"))),
-                       "fecha_vencimiento": r["siguiente"], "vto_del_nombre": r["documentos"][0]["vto"]["tipo"],
-                       "cargos": str(r["cargos"]), "abonos_previos": str(r["abonos"])})
-    # Neto de cada cargo con los abonos de la tanda en orden: un solo abono puede dejarlo negativo (marcado); varios, no.
-    por_fecha: dict[str, list[dict]] = {}
+                       "fecha": r["fecha"], "total": str(Decimal(str(r["total"])).quantize(CENT))})
+    promovidos = d.get("promovidos") or []
+    despues = simular([{k: p[k] for k in ("numero", "fecha", "total")} for p in promovidos] + abonos,
+                      d.get("cargos") or [])
     for a in abonos:
-        por_fecha.setdefault(a["fecha_vencimiento"], []).append(a)
-    for fecha, lista in por_fecha.items():
-        cargos, previos = Decimal(lista[0]["cargos"]), Decimal(lista[0]["abonos_previos"])
-        for a in lista:
-            neto = cargos + previos - Decimal(a["total"])
-            if neto < 0 and previos < 0:
-                fallos.append(f"NETO_NEGATIVO_VARIOS_ABONOS:{a['numero']}")
-            a["neto"], a["neto_negativo"] = str(neto), neto < 0
-            previos -= Decimal(a["total"])
+        a.update(despues[a["numero"]])
+    cambian = [{"numero": p["numero"], "ahora": _resumen(p), "despues": _resumen(despues[p["numero"]])}
+               for p in promovidos if _resumen(p) != _resumen(despues[p["numero"]])]
     return {"version": VERSION, "numeros": pedidos, "abonos": abonos, "n_abonos": len(abonos), "fallos": fallos,
+            "promovidos_que_cambian": cambian,
+            "aplicacion_esperada": {n: _resumen(v) for n, v in sorted(despues.items())},
             "veredicto": "PLAN_OK" if not fallos else "PLAN_NO_OK"}
 
 
@@ -212,8 +255,12 @@ def plan(numeros: str, salida: Path) -> int:
     sha = ar._escribir(salida, p)
     print(json.dumps({k: p[k] for k in ("veredicto", "fallos", "n_abonos")}, ensure_ascii=False))
     for a in p["abonos"]:
-        print(json.dumps({k: a[k] for k in ("numero", "fecha", "total", "fecha_vencimiento", "vto_del_nombre",
-                                            "neto", "neto_negativo")}, ensure_ascii=False))
+        print(json.dumps({"numero": a["numero"], "fecha": a["fecha"], "total": a["total"], "estado": a["estado"],
+                          "se_resta_el": a["fecha_aplicacion"],
+                          "de_las_facturas": [f["numero"] for f in a["facturas_destino"]],
+                          "neto_del_cargo": a["neto_cargo"]}, ensure_ascii=False))
+    for c in p["promovidos_que_cambian"]:
+        print(json.dumps({"ya_promovido_que_cambia": c}, ensure_ascii=False))
     print("plan sha256", sha)
     return 0 if p["veredicto"] == "PLAN_OK" else 3
 
@@ -247,7 +294,7 @@ def comprobar_plan(ruta: Path, ahora: datetime | None = None) -> dict:
 
 
 PRECONDICIONES = (
-    f"select to_regprocedure('public.{S.FIRMAS[-1]}') is not null, "
+    f"select to_regprocedure('public.{S.RPC}(text,uuid[],text)') is not null, "
     "(select normalizacion_automatica=false and conciliacion_automatica=false and luna_habilitada=false "
     "  and farmacias_habilitadas=array['PIO']::text[] from public.cf_configuracion where id), "
     "(select count(*)=0 from public.facturas where conciliacion_bloqueado_por is not null "
@@ -256,6 +303,10 @@ PRECONDICIONES = (
     "  or bloqueado_hasta>now() or estado_lectura='NORMALIZANDO')")
 CONTEOS = ("select (select count(*) from public.facturas), (select count(*) from public.facturas_vencimientos), "
            "(select count(*) from public.facturas where provenance->>'migracion' = '56')")
+APLICACION = ("select coalesce(jsonb_object_agg(a.numero_abono, jsonb_build_object('estado', a.estado, "
+              "'fecha_aplicacion', a.fecha_aplicacion, 'facturas', (select coalesce(jsonb_agg(x->>'numero'), "
+              "'[]'::jsonb) from jsonb_array_elements(a.facturas_destino) x))), '{}'::jsonb)::text "
+              "from public.cf_abonos_aplicacion() a")
 
 
 def _conectar():
@@ -280,10 +331,11 @@ def postcheck_sql(ids: list[str]) -> str:
     return ("select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'numero', f.numero_factura, "
             "'estado_conciliacion_cf', f.estado_conciliacion_cf, 'estado_revision', f.estado_revision, "
             "'tipo', f.tipo_documento, 'importe_total', f.importe_total, 'regla', f.provenance->>'regla', "
-            "'neto_negativo', (f.provenance->>'neto_negativo')::boolean, "
-            "'vencimientos', (select coalesce(jsonb_agg(jsonb_build_object('fecha', v.fecha_vencimiento, "
-            "  'importe', v.importe, 'origen', v.provenance->>'origen_fecha')), '[]'::jsonb) "
-            "  from public.facturas_vencimientos v where v.factura_id = f.id), "
+            "'vencimientos', (select count(*) from public.facturas_vencimientos v where v.factura_id = f.id), "
+            "'aplicacion', (select jsonb_build_object('estado', s.estado, 'fecha_aplicacion', s.fecha_aplicacion, "
+            "  'facturas', (select coalesce(jsonb_agg(x->>'numero'), '[]'::jsonb) "
+            "               from jsonb_array_elements(s.facturas_destino) x)) "
+            "  from public.cf_abonos_aplicacion_estado s where s.abono_factura_id = f.id), "
             "'documento', (select d.estado_lectura from public.documentos_facturas d where d.id = f.documento_id), "
             "'historial', (select count(*) from public.historial_facturas h where h.factura_id = f.id "
             "  and h.evento = 'PROMOCION_IA_56')) order by f.numero_factura), '[]'::jsonb)::text "
@@ -300,15 +352,12 @@ def problemas_postcheck(p: dict, filas: list[dict]) -> list[str]:
         if (f["estado_conciliacion_cf"], f["estado_revision"], f["regla"], f["documento"], f["historial"], f["tipo"]) \
                 != (S.ESTADO, "VALIDADA_PIO", "CONFIRMADO_POR_PIO", "NORMALIZADA", 1, "ABONO"):
             problemas.append(f"ESTADO_INESPERADO:{f['numero']}")
-        total = Decimal(e.get("total") or "0")
-        if Decimal(str(f["importe_total"])) != -total:
+        if Decimal(str(f["importe_total"])) != -Decimal(e.get("total") or "0"):
             problemas.append(f"IMPORTE_INESPERADO:{f['numero']}")
-        v = f["vencimientos"]
-        if len(v) != 1 or v[0]["fecha"] != e.get("fecha_vencimiento") or Decimal(str(v[0]["importe"])) != -total \
-                or v[0]["origen"] != S.ORIGEN:
-            problemas.append(f"VENCIMIENTO_INESPERADO:{f['numero']}")
-        if f["neto_negativo"] is not e.get("neto_negativo"):
-            problemas.append(f"NETO_NEGATIVO_INESPERADO:{f['numero']}")
+        if f["vencimientos"] != 0:
+            problemas.append(f"CON_VENCIMIENTO_PROPIO:{f['numero']}")
+        if f["aplicacion"] != (p.get("aplicacion_esperada") or {}).get(f["numero"]):
+            problemas.append(f"APLICACION_DISTINTA_DEL_PLAN:{f['numero']}")
     return problemas
 
 
@@ -332,16 +381,20 @@ def aplicar(plan_json: Path, salida: Path) -> int:
             for a in p["abonos"]:
                 cur.execute(f"select public.{S.RPC}(%s, %s::uuid[], %s)::text",
                             (a["pdf_sha256"], a["confirmaciones"], ACTOR))
-                r = json.loads(cur.fetchone()[0])
-                if r.get("fecha_vencimiento") != a["fecha_vencimiento"]:
-                    raise RuntimeError(f"FECHA_DISTINTA_DEL_PLAN:{a['numero']}")
-                ids += r["facturas"]
+                ids += json.loads(cur.fetchone()[0])["facturas"]
             cur.execute(CONTEOS)
             despues = list(cur.fetchone())
             n = p["n_abonos"]
             registro["conteos"] = {"antes": antes, "despues": despues}
-            if despues != [antes[0] + n, antes[1] + n, antes[2] + n] or len(ids) != n:
+            if despues != [antes[0] + n, antes[1], antes[2] + n] or len(ids) != n:
                 raise RuntimeError(f"CONTEOS_INESPERADOS:{antes}->{despues}")
+            cur.execute(APLICACION)
+            real = json.loads(cur.fetchone()[0])
+            registro["aplicacion"] = real
+            if real != p.get("aplicacion_esperada"):
+                distintos = sorted(k for k in set(real) | set(p.get("aplicacion_esperada") or {})
+                                   if real.get(k) != (p.get("aplicacion_esperada") or {}).get(k))
+                raise RuntimeError(f"APLICACION_DISTINTA_DEL_PLAN:{','.join(distintos)}")
         conn.commit()
         registro.update({"resultado": "PROMOVIDA", "facturas": ids})
     except Exception as exc:
