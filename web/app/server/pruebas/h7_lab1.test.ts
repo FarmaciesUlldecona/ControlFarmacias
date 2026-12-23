@@ -10,7 +10,7 @@ import {
 import {
   CIF_FILA_FIXTURES, MOTIVO_AMBIGUO, MOTIVO_SIN_FILA, NOTA_AMBIGUOS, NOTA_SIN_FILA, TEXTO_AMBIGUOS, textoAvisoExclusion, PATRON_CIF_FILA, SQL_CIF_FILA, TEXTO_CIF_FILA_NO_DISPONIBLE, asignacionDesdeFilas,
   leerAsignacionCifFila, nifEspanolValido, normalizarCifComparable, totalVencimientos, type AsignacionCifFila, type FilaCifCashflow,
-  MENSAJE_CIF_NO_VALIDO, cifParaGuardar, textoCifNormalizado,
+  MENSAJE_CIF_NO_VALIDO, cifEscritoParaGuardar, cifParaGuardar, textoCifNormalizado,
 } from '../cashflow/cif_fila.ts';
 import { CIF_CONCEPTO, validarAlta } from '../cashflow/apuntes.ts';
 import { traducirErrorCashflow } from '../cashflow/errores_bd.ts';
@@ -424,12 +424,27 @@ describe('H7-LAB-1c: CIF que guarda la web (formato del CHECK de la 54)', () => 
     for (const [v, esperado] of [
       ['A50004324', 'A50004324'], ['es a-50004324', 'A50004324'], ['ESA50004324', 'A50004324'], ['B 12.345.678', 'B12345678'],
       ['12345678z', '12345678Z'], ['x1234567l', 'X1234567L'], ['ES-Q2826000H', 'Q2826000H'], ['K1234567S', 'K1234567S'],
-      // Formato de la 54 sin exigir el dígito de control (como la BD): se guarda tal cual.
+      // Formato de la 54 sin exigir el dígito de control (como la BD; forma de pago de un proveedor de las facturas).
       ['A61674348', 'A61674348'],
       // No cumplen el formato: ni la BD los aceptaría.
       ['Z99999999', null], ['ESA61674348', null], ['I1234567A', null], ['A1234567K', null], ['1234567Z', null], ['B-1', null],
       ['', null], ['   ', null], [null, null],
     ] as const) assert.equal(cifParaGuardar(v), esperado, String(v));
+  });
+  test('cifEscritoParaGuardar (CIF tecleado): además, el dígito o la letra de control; si no, null', () => {
+    for (const [v, esperado] of [
+      ['A50004324', 'A50004324'], ['es a-50004324', 'A50004324'], ['B 12.345.674', 'B12345674'], ['12345678z', '12345678Z'],
+      ['x1234567l', 'X1234567L'], ['ES-Q2826000H', 'Q2826000H'], ['K1234567L', 'K1234567L'], ['F30004444', 'F30004444'],
+      // Formato de la 54 con el control mal: la BD los aceptaría; la web no los guarda.
+      ['A61674348', null], ['B12345678', null], ['12345678A', null], ['X1234567A', null], ['K1234567S', null], ['Q28260008', null],
+      ['A00000001', null],
+      // Sin el formato, tampoco.
+      ['Z99999999', null], ['ESA61674348', null], ['B-1', null], ['', null], [null, null],
+    ] as const) assert.equal(cifEscritoParaGuardar(v), esperado, String(v));
+    // Todo lo que admite cumple también cifParaGuardar (y por tanto el CHECK de la 54).
+    for (const v of ['B12345674', 'X1234567L', 'Q2826000H']) assert.equal(cifParaGuardar(v), cifEscritoParaGuardar(v));
+    // El ejemplo del mensaje es válido.
+    assert.ok(MENSAJE_CIF_NO_VALIDO.includes('B12345674') && nifEspanolValido('B12345674'));
   });
   test('en pantalla: cómo se guardará; nada que avisar si ya está normalizado o no vale', () => {
     assert.equal(textoCifNormalizado('es a-50004324'), 'Se guardará como A50004324');

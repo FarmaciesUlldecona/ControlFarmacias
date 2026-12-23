@@ -176,11 +176,40 @@ export function normalizarCifPago(v: string): string | null {
   return cifParaGuardar(v);
 }
 
-/** H7-LAB-1c: formas vigentes por CIF normalizado (normalizarCifComparable); si dos coinciden, la primera. */
+/** H7-LAB-1c: formas vigentes por CIF normalizado (normalizarCifComparable); si dos coinciden, la primera (con aviso:
+ *  cifDuplicadosFormas). */
 export function formasPorCifNormalizado(formas: ReadonlyMap<string, FormaPago>): Map<string, FormaPago> {
   const m = new Map<string, FormaPago>();
   for (const [k, f] of formas) { const c = normalizarCifComparable(k); if (c !== null && !m.has(c)) m.set(c, f); }
   return m;
+}
+
+/** Dos o más formas vigentes con el mismo CIF normalizado (p. ej. «A50004324» y «ESA50004324»). */
+export interface CifDuplicadoForma {
+  /** CIF normalizado común. */
+  cif: string;
+  /** CIF tal como están guardados, en el orden de lectura. */
+  guardados: string[];
+  /** Forma de cada guardado (mismo orden). */
+  formas: FormaPago[];
+  /** La que se aplica (la primera, formasPorCifNormalizado). */
+  aplicada: FormaPago;
+  /** true si no todas son la misma forma (la elección cambia el estado de los vencimientos). */
+  distintas: boolean;
+}
+/** Aviso de CIF duplicado: formas vigentes que dan el mismo CIF normalizado. Vacío si no hay ninguno. */
+export function cifDuplicadosFormas(formas: ReadonlyMap<string, FormaPago>): CifDuplicadoForma[] {
+  const g = new Map<string, [string, FormaPago][]>();
+  for (const [k, f] of formas) { const c = normalizarCifComparable(k); if (c !== null) g.set(c, [...(g.get(c) ?? []), [k, f]]); }
+  return [...g.entries()].filter(([, xs]) => xs.length > 1).map(([cif, xs]) => ({
+    cif, guardados: xs.map(([k]) => k), formas: xs.map(([, f]) => f), aplicada: xs[0][1], distintas: new Set(xs.map(([, f]) => f)).size > 1,
+  })).sort((a, b) => a.cif.localeCompare(b.cif));
+}
+/** Texto del aviso de un CIF duplicado. */
+export function textoCifDuplicado(d: CifDuplicadoForma): string {
+  const lista = d.guardados.map((k, i) => `${k} (${TEXTO_FORMA[d.formas[i]].toLowerCase()})`).join(', ');
+  return `CIF ${d.cif} configurado ${d.guardados.length} veces: ${lista}. `
+    + (d.distintas ? `Se aplica ${TEXTO_FORMA[d.aplicada].toLowerCase()}; revisa cuál es la buena.` : 'Misma forma de pago; conviene dejar solo una.');
 }
 
 export interface FormaResuelta { forma: FormaEfectiva; por_defecto: boolean; sin_cif: boolean }
@@ -558,6 +587,8 @@ export interface PantallaVencimientosDTO {
   a_revisar: number;
   proveedores: ProveedorPagoVista[];
   sin_cif: { vencimientos: number };
+  /** Formas vigentes con el mismo CIF normalizado: aviso (se aplica la primera). Vacío si no hay. */
+  cif_duplicados: CifDuplicadoForma[];
   historial: EventoPagoVista[];
   /** Banco: sin datos bancarios en esta fase (gris). */
   pago: EstadoPago;
@@ -633,7 +664,8 @@ export function construirPantalla(dto: VencimientosDTO, f: FuentePagos | null,
     farmacia: dto.farmacia, generado_at: dto.generado_at, hoy, modo: opciones.modo,
     marcas_disponibles: mensaje === null, mensaje_escritura: mensaje,
     filas, marcas_huerfanas, a_revisar: filas.filter((f) => f.estado_pago === 'A_REVISAR').length + marcas_huerfanas.length,
-    proveedores, sin_cif: { vencimientos: filas.filter((f) => f.sin_cif).length }, historial, pago: dto.pago,
+    proveedores, sin_cif: { vencimientos: filas.filter((f) => f.sin_cif).length },
+    cif_duplicados: cifDuplicadosFormas(fuente.formas), historial, pago: dto.pago,
   };
 }
 

@@ -61,6 +61,29 @@ export const COLOR_FARMACIA_GUARDIA: Readonly<Record<FarmaciaGuardia, string>> =
  */
 export const COLOR_FESTIVA_GUARDIA: Readonly<Record<FarmaciaGuardia, string>> = { PIO: '#a86aa6', RITA: '#a3ad4a', OTRA: '#8e978f' };
 /**
+ * TA-GUARDIAS-2: colores por defecto del calendario anual de guardias (hoja A4), los del calendario oficial de
+ * guardias: PIO naranja, RITA amarillo, OTRA verde; la guardia festiva, en el color de su farmacia (el festivo se
+ * distingue por el borde grueso). Solo para esa hoja: el resto de la aplicación sigue con COLOR_FARMACIA_GUARDIA (sus
+ * colores no pueden confundirse con los de estado). Lo guardado en «Cambiar colores» manda sobre estos.
+ */
+export const COLOR_GUARDIA_OFICIAL: Readonly<Record<FarmaciaGuardia, string>> = { PIO: '#f07d2c', RITA: '#f9c84a', OTRA: '#8dbf7f' };
+export const TEXTO_OSCURO_GUARDIA = '#18211e';
+const linealSrgb = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+/** Luminancia relativa (WCAG) de un color #rrggbb. */
+export function luminanciaHex(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => linealSrgb(parseInt(hex.slice(i, i + 2), 16) / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** Contraste WCAG entre dos colores #rrggbb (1–21). */
+export function contrasteHex(a: string, b: string): number {
+  const [x, y] = [luminanciaHex(a), luminanciaHex(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+/** TA-GUARDIAS-2: texto del día en oscuro; blanco solo si el oscuro no llega a contraste 4,5 sobre el color. */
+export function textoDiaGuardia(hex: string): string {
+  return contrasteHex(hex, TEXTO_OSCURO_GUARDIA) >= 4.5 ? TEXTO_OSCURO_GUARDIA : '#ffffff';
+}
+/**
  * TA4: nombre del festivo que se crea con la herramienta «Guardia festiva» si no se escribe ninguno: la BD exige
  * festivos.descripcion (1–100) y la guardia de festivo exige un festivo común ese día (migración 34).
  */

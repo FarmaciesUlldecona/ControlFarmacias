@@ -22,7 +22,7 @@ import {
 } from '../server/pagos/lista.ts';
 import {
   DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, FORMAS_PAGO, PERIODOS, TEXTO_CARGO_NEGATIVO, TEXTO_FORMA, TEXTO_NO_MARCABLE, TEXTO_NO_MARCABLE_PLURAL, TEXTO_SENTIDO,
-  cumplePeriodo, esFechaIso, formaPorDefectoMarca, textoEstadoPago, totalGeneral,
+  cumplePeriodo, esFechaIso, formaPorDefectoMarca, textoCifDuplicado, textoEstadoPago, totalGeneral,
   type BloqueTotal, type ColorEstadoPago, type EventoPagoVista, type FilaVencimientoPago, type MarcaHuerfana, type MarcaVista,
   type FormaEfectiva, type FormaPago, type MotivoNoMarcable, type PantallaVencimientosDTO, type ProveedorPagoVista, type TotalPeriodo,
 } from '../server/pagos/pagos.ts';
@@ -398,6 +398,11 @@ function FormasProveedor({ d, onHecho, onFallo }: { d: PantallaVencimientosDTO; 
         <span className="tenue">Por CIF. Sin configurar: domiciliación.</span>
       </div>
       {!d.marcas_disponibles && <p className="ve-barra-pendiente gris" data-formas-pendiente>{d.mensaje_escritura}: la forma de pago no se puede cambiar (solo lectura).</p>}
+      {d.cif_duplicados.map((x) => (
+        <p key={x.cif} className="ve-formas-cif-duplicado" role="status" data-cif-duplicado={x.cif} data-cif-duplicado-distintas={x.distintas}>
+          {textoCifDuplicado(x)}
+        </p>
+      ))}
       <ul className="ve-formas-lista">
         {d.proveedores.map((p) => <FilaForma key={p.cif} p={p} disponible={d.marcas_disponibles} motivo={d.mensaje_escritura} onHecho={onHecho} onFallo={onFallo} />)}
       </ul>

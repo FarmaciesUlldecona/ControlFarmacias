@@ -37,10 +37,10 @@ const colorDe = (page: Page, sel: string) => page.locator(sel).first().evaluate(
   const s = getComputedStyle(el);
   return { fondo: s.backgroundColor, texto: s.color };
 });
-/** TA-GUARDIAS-1: borde de una casilla de día: color, estilo y grosor en px. */
+/** TA-GUARDIAS-2: borde grueso del festivo (contorno interior): color, estilo y grosor en px. */
 const marcoDe = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => {
   const s = getComputedStyle(el);
-  return { color: s.borderTopColor, estilo: s.borderTopStyle, grosor: parseFloat(s.borderTopWidth) };
+  return { color: s.outlineColor, estilo: s.outlineStyle, grosor: parseFloat(s.outlineWidth) };
 });
 
 test.describe('TA4 PC 1440', () => {
@@ -110,7 +110,7 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-columna="2027-01-06"][data-festivo-columna]')).toHaveCount(0);
   });
 
-  test('Colores de guardia: semanal (claro → texto oscuro) y festiva (oscuro → texto blanco) en Año e impresión; restaurar por defecto', async ({ page }) => {
+  test('Colores de guardia: semanal (claro → texto oscuro) y festiva (oscuro → texto blanco) en Año; la hoja anual siempre con la paleta oficial; restaurar por defecto', async ({ page }) => {
     await abrir(page, '?vista=anio&fecha=2026-01-01');
     await page.locator('[data-editar-colores]').click();
     await expect(page.locator('[data-colores-guardia] [data-color-guardia]')).toHaveCount(6);
@@ -124,14 +124,34 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-dia="2026-12-08"] [data-marca-festiva]')).toHaveText('CR');
     await expect(page.locator('[data-muestra-guardia="semanal|PIO"]')).toHaveCSS('color', rgb('#18211e'));
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_colores_guardia.png'), fullPage: true });
-    // Impresión: los mismos colores (mismo almacenamiento).
+    // TA-GUARDIAS-2 (corrección Pío 22/12): la hoja anual usa SIEMPRE la paleta oficial, aunque haya colores guardados.
+    // Se guardan colores distintos para las tres farmacias (semanal y festiva) y la hoja no los usa.
+    await page.locator('[data-color-guardia="semanal|RITA"]').fill('#3a0ca3');
+    await page.locator('[data-color-guardia="semanal|OTRA"]').fill('#7a1f1f');
+    await page.locator('[data-color-guardia="festiva|RITA"]').fill('#000080');
+    await page.locator('[data-color-guardia="festiva|OTRA"]').fill('#2d2d2d');
+    expect((await colorDe(page, '[data-banda-farmacia="RITA"]')).fondo).toBe(rgb('#3a0ca3'));
     await page.goto('/trabajadores/guardias/imprimir?anio=2026');
     await expect(page.locator('[data-hoja-a4]')).toBeVisible();
-    expect(await colorDe(page, '[data-imp-farmacia="PIO"]')).toEqual({ fondo: rgb('#ffe066'), texto: rgb('#18211e') });
-    // TA-GUARDIAS-1: la casilla del festivo, entera con el color de su guardia festiva (texto por contraste).
-    expect(await colorDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ fondo: rgb('#102a43'), texto: rgb('#ffffff') });
-    // TA4-3: la línea del festivo en la lista, resaltada con el color personalizado (texto blanco por contraste).
-    expect(await colorDe(page, '[data-imp-festivo-linea="2026-12-08"] [data-imp-resalte]')).toEqual({ fondo: rgb('#102a43'), texto: rgb('#ffffff') });
+    const guardado = await page.evaluate(() => localStorage.getItem('cf.rrhh.calendario.colores.v1') ?? '');
+    for (const c of ['#ffe066', '#102a43', '#3a0ca3', '#7a1f1f', '#000080', '#2d2d2d']) expect(guardado).toContain(c);
+    const OFICIAL = { PIO: '#f07d2c', RITA: '#f9c84a', OTRA: '#8dbf7f' } as const;
+    for (const [f, hex] of Object.entries(OFICIAL)) {
+      // Todas las casillas de semana de cada farmacia, con su color oficial y texto oscuro.
+      const fondos = await page.locator(`[data-imp-dia-farmacia="${f}"].con-semana`).evaluateAll((els) => [...new Set(els.map((e) => getComputedStyle(e).backgroundColor))]);
+      expect(fondos, f).toEqual([rgb(hex)]);
+      expect(await colorDe(page, `[data-imp-dia-farmacia="${f}"].con-semana`)).toEqual({ fondo: rgb(hex), texto: rgb('#18211e') });
+      expect((await colorDe(page, `[data-imp-muestra="semanal|${f}"]`)).fondo).toBe(rgb(hex));
+    }
+    // Festivos con guardia: color oficial de su farmacia (PIO 8/12, OTRA 6/1), también en la muestra de la lista.
+    expect(await colorDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ fondo: rgb('#f07d2c'), texto: rgb('#18211e') });
+    expect((await colorDe(page, '[data-imp-festivo="2026-01-06"]')).fondo).toBe(rgb('#8dbf7f'));
+    expect((await colorDe(page, '[data-imp-festivo-linea="2026-12-08"] [data-imp-resalte]')).fondo).toBe(rgb('#f07d2c'));
+    await expect(page.locator('[data-imp-leyenda="festiva"]')).toHaveCount(0);
+    await page.screenshot({ path: join(CAPTURAS, 'guardias_calendario_con_colores_guardados.png'), fullPage: true });
+    // Las vistas del calendario siguen con los colores guardados.
+    await page.goto('/trabajadores/calendario?vista=anio&fecha=2026-01-01');
+    expect((await colorDe(page, '[data-banda-farmacia="PIO"]')).fondo).toBe(rgb('#ffe066'));
     // Restaurar colores por defecto.
     await page.goto('/trabajadores/calendario?vista=anio&fecha=2026-01-01');
     await page.locator('[data-editar-colores]').click();
@@ -139,8 +159,9 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-restablecer-colores]')).toHaveText('Restaurar colores por defecto');
     expect(await colorDe(page, '[data-banda-farmacia="PIO"]')).toEqual({ fondo: rgb('#6d2e6b'), texto: rgb('#ffffff') });
     expect((await colorDe(page, '[data-dia="2026-12-08"] [data-marca-festiva]')).fondo).toBe(rgb('#a86aa6'));
+    // La hoja vuelve a los colores oficiales (PIO naranja, texto oscuro).
     await page.goto('/trabajadores/guardias/imprimir?anio=2026');
-    expect((await colorDe(page, '[data-imp-farmacia="PIO"]')).fondo).toBe(rgb('#6d2e6b'));
+    expect(await colorDe(page, '[data-imp-dia-farmacia="PIO"].con-semana')).toEqual({ fondo: rgb('#f07d2c'), texto: rgb('#18211e') });
   });
 
   test('Imprimir / PDF: botón en la vista Año; hoja A4 vertical en una sola página (emulación print); festivos con los tres casos; leyenda; PDF de ejemplo', async ({ page }) => {
@@ -161,20 +182,21 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-imp-festivo-linea="2026-12-08"]')).toHaveText('8/12 La Inmaculada → Farmacia PIO (Clara Roig Pujol)');
     await expect(page.locator('[data-imp-festivo-linea="2026-01-06"]')).toHaveText('6/1 Reyes → Otra farmacia');
     await expect(page.locator('[data-imp-festivo-linea="2026-08-31"]')).toHaveText('31/8 Fiesta mayor (ejemplo) → sin asignar');
-    // TA4-3: subrayador con el color de la guardia festiva (por defecto): PIO y OTRA con fondo y el mismo texto
-    // (blanco/negro) que la marca del día; sin asignar, sin fondo. Fondos forzados al imprimir.
+    // TA-GUARDIAS-2: cada festivo de la lista con una muestra del color de su guardia festiva (por defecto, el oficial de
+    // su farmacia), el mismo que la casilla del día; sin asignar, muestra en blanco. Fondos forzados al imprimir.
     const resalte = (f: string) => `[data-imp-festivo-linea="${f}"] [data-imp-resalte]`;
-    expect(await colorDe(page, resalte('2026-12-08'))).toEqual(await colorDe(page, '[data-imp-festivo="2026-12-08"]'));
-    expect((await colorDe(page, resalte('2026-12-08'))).fondo).toBe(rgb('#a86aa6'));
-    expect(await colorDe(page, resalte('2026-01-06'))).toEqual(await colorDe(page, '[data-imp-festivo="2026-01-06"]'));
-    expect((await colorDe(page, resalte('2026-01-06'))).fondo).toBe(rgb('#8e978f'));
+    expect((await colorDe(page, resalte('2026-12-08'))).fondo).toBe((await colorDe(page, '[data-imp-festivo="2026-12-08"]')).fondo);
+    expect((await colorDe(page, resalte('2026-12-08'))).fondo).toBe(rgb('#f07d2c'));
+    expect((await colorDe(page, resalte('2026-01-06'))).fondo).toBe((await colorDe(page, '[data-imp-festivo="2026-01-06"]')).fondo);
+    expect((await colorDe(page, resalte('2026-01-06'))).fondo).toBe(rgb('#8dbf7f'));
     await expect(page.locator(resalte('2026-08-31'))).toHaveAttribute('data-imp-resalte', '');
-    expect((await colorDe(page, resalte('2026-08-31'))).fondo).toBe('rgba(0, 0, 0, 0)');
+    expect((await colorDe(page, resalte('2026-08-31'))).fondo).toBe(rgb('#ffffff'));
     for (const sel of [resalte('2026-12-08'), '[data-imp-festivo="2026-12-08"]', '[data-imp-farmacia="PIO"]']) {
       expect(await page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue('print-color-adjust'))).toBe('exact');
     }
+    // Pastillas de farmacias en la cabecera; sin fila aparte de guardia festiva (mismo color oficial que su farmacia).
     await expect(page.locator('[data-imp-leyenda="semanal"] [data-imp-muestra]')).toHaveText(['PIO', 'RITA', 'OTRA']);
-    await expect(page.locator('[data-imp-leyenda="festiva"] [data-imp-muestra]')).toHaveText(['PIO', 'RITA', 'OTRA']);
+    await expect(page.locator('[data-imp-leyenda="festiva"]')).toHaveCount(0);
     await expect(page.locator('[data-imp-personas]')).toContainText('Clara Roig Pujol (PIO)');
 
     // Emulación de impresión: la barra de botones desaparece y la hoja cabe en el A4 (279 mm de alto ≤ 281 mm útiles).
@@ -183,12 +205,13 @@ test.describe('TA4 PC 1440', () => {
     const alto = await hoja.evaluate((el) => el.getBoundingClientRect().height);
     const UTIL = (281 / 25.4) * 96; // alto útil del A4 con márgenes de 8 mm, en px CSS
     expect(alto).toBeLessThanOrEqual(UTIL + 0.5);
-    // TA4-2: la rejilla de 12 meses ocupa al menos el 70 % del alto útil; letra: días ≥ 9 pt, barra ≥ 7,5 pt, mes ≥ 10 pt.
+    // TA4-2: la rejilla de 12 meses ocupa al menos el 70 % del alto útil; letra: días ≥ 9 pt, mes ≥ 10 pt; TA-GUARDIAS-2:
+    // franja de quién trabaja fina, de 6,5 pt.
     const rejilla = await page.locator('[data-imp-rejilla]').evaluate((el) => el.getBoundingClientRect().height);
     expect(rejilla / UTIL).toBeGreaterThanOrEqual(0.7);
     const pt = async (sel: string) => Math.round(Number((await page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontSize)).replace('px', '')) * 0.75 * 100) / 100;
     expect(await pt('.imp-dia')).toBeGreaterThanOrEqual(9);
-    expect(await pt('.imp-barra-semana')).toBeGreaterThanOrEqual(7.5);
+    expect(await pt('.imp-barra-semana')).toBe(6.5);
     expect(await pt('.imp-mes h2')).toBeGreaterThanOrEqual(10);
     // Ningún mes se corta (seis semanas incluidas) y la barra no recorta su texto.
     expect(await page.locator('.imp-mes').evaluateAll((els) => els.every((el) => el.scrollHeight <= el.clientHeight + 1))).toBe(true);
@@ -219,63 +242,88 @@ test.describe('TA4 PC 1440', () => {
     await expect(page.locator('[data-imp-leyenda="semanal"] [data-imp-muestra]')).toHaveText(['PIO', 'OTRA']);
   });
 
-  test('TA-GUARDIAS-1: calendario anual con el aspecto del oficial: casillas con el color de su semana y su franja debajo, semana partida en dos meses, festivo con recuadro; capturas', async ({ page }) => {
+  test('TA-GUARDIAS-2: diseño del calendario oficial: colores oficiales, pastillas en la cabecera, meses en tarjeta, casillas con el color de su semana y franja fina de quién trabaja, semana partida, festivo con borde grueso; capturas', async ({ page }) => {
     await page.goto('/trabajadores/guardias/imprimir?anio=2026');
     await expect(page.locator('[data-hoja-a4]')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    await expect(page.locator('[data-imp-mes="2026-03"] .imp-dsem span')).toHaveText(['L', 'M', 'X', 'J', 'V', 'S', 'D']);
-    // Cada casilla del mes que no es festivo tiene el mismo fondo y texto que la franja de su semana (que va justo debajo);
-    // el festivo con guardia, el color de su guardia festiva (el de la leyenda). Todas con borde negro: 1 px; festivo, 2 px.
+    // Cabecera: título y, debajo, las farmacias en pastillas redondeadas con su color oficial.
+    const pastillas = page.locator('[data-imp-leyenda="semanal"] [data-imp-muestra]');
+    await expect(pastillas).toHaveText(['PIO', 'RITA', 'OTRA']);
+    expect(await pastillas.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))).toEqual([rgb('#f07d2c'), rgb('#f9c84a'), rgb('#8dbf7f')]);
+    expect(parseFloat(await pastillas.first().evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThan(5);
+    const [yTitulo, yPastillas] = await Promise.all(['[data-imp-titulo]', '[data-imp-leyenda="semanal"]'].map((s) => page.locator(s).evaluate((el) => el.getBoundingClientRect().top)));
+    expect(yPastillas).toBeGreaterThan(yTitulo);
+    // Mes: tarjeta redondeada; nombre en mayúsculas, centrado, sobre gris azulado; L–D en blanco.
+    const mes = page.locator('[data-imp-mes="2026-03"]');
+    expect(parseFloat(await mes.evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThan(3);
+    await expect(mes.locator('h2')).toHaveText('MARZO');
+    await expect(mes.locator('h2')).toHaveCSS('text-align', 'center');
+    await expect(mes.locator('h2')).toHaveCSS('background-color', rgb('#dfe6ee'));
+    await expect(mes.locator('.imp-dsem span')).toHaveText(['L', 'M', 'X', 'J', 'V', 'S', 'D']);
+    await expect(mes.locator('.imp-dsem')).toHaveCSS('background-color', rgb('#ffffff'));
+    // Casillas: color oficial de la farmacia de su semana (el de la pastilla), texto oscuro con contraste ≥ 4,5; festivo
+    // con guardia, el color de su guardia festiva; líneas finas oscuras entre casillas y filas (1 px).
     const r = await page.locator('[data-imp-mes]').evaluateAll((meses) => {
+      // rgb(r, g, b) en 0–255; color(srgb r g b) (lo que devuelve color-mix) en 0–1.
       const lum = (c: string) => {
-        const v = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map((x) => Number(x) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+        const escala = c.startsWith('color(srgb') ? 1 : 255;
+        const v = (c.replace('color(srgb', '').match(/[\d.]+/g) ?? []).slice(0, 3).map((x) => Number(x) / escala).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
         return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
       };
-      const muestra = (f: string) => getComputedStyle(document.querySelector(`[data-imp-muestra="festiva|${f}"]`)!);
-      let dias = 0; let distintos = 0; let festivas = 0; let festivasMal = 0; let contrasteMin = 99; let franjaDebajo = true;
-      let casillas = 0; let bordeMal = 0;
-      for (const d of document.querySelectorAll('.imp-dia')) {
-        const s = getComputedStyle(d);
-        casillas++;
-        const grueso = d.classList.contains('festivo');
-        if (s.borderTopColor !== 'rgb(0, 0, 0)' || s.borderLeftColor !== 'rgb(0, 0, 0)' || parseFloat(s.borderTopWidth) !== (grueso ? 2 : 1)) bordeMal++;
-      }
+      const pastilla = (f: string) => getComputedStyle(document.querySelector(`[data-imp-muestra="semanal|${f}"]`)!).backgroundColor;
+      let dias = 0; let distintos = 0; let festivas = 0; let festivasMal = 0; let contrasteMin = 99; let textoClaro = 0;
+      let franjas = 0; let franjaMal = 0; let lineasMal = 0;
       for (const mes of meses) {
         for (const sem of mes.querySelectorAll('.imp-semana')) {
-          const barra = sem.querySelector('.imp-barra-semana');
-          if (!barra) continue;
-          const b = getComputedStyle(barra);
-          const fila = sem.querySelector('.imp-dias')!.getBoundingClientRect();
-          if (barra.getBoundingClientRect().top < fila.bottom - 0.5) franjaDebajo = false;
-          for (const d of sem.querySelectorAll('.imp-dia[data-imp-dia]')) {
+          const fila = sem.querySelector('.imp-dias')!;
+          const sf = getComputedStyle(fila);
+          if (sf.borderTopStyle !== 'solid' || sf.borderTopWidth !== '1px' || lum(sf.borderTopColor) > 0.05) lineasMal++;
+          const celdas = [...fila.children];
+          celdas.forEach((c, i) => {
+            const s = getComputedStyle(c);
+            if (i > 0 && (s.borderLeftStyle !== 'solid' || s.borderLeftWidth !== '1px' || lum(s.borderLeftColor) > 0.05)) lineasMal++;
+          });
+          for (const d of fila.querySelectorAll('.imp-dia[data-imp-dia]')) {
             const s = getComputedStyle(d);
             const festiva = d.getAttribute('data-imp-festiva-farmacia');
+            const semana = d.getAttribute('data-imp-dia-farmacia');
+            if (s.backgroundImage !== 'none') continue; // planificada: trama
             if (festiva) {
               festivas++;
-              const m = muestra(festiva);
-              if (s.backgroundColor !== m.backgroundColor || s.color !== m.color) festivasMal++;
-            } else if (!d.hasAttribute('data-imp-festivo')) {
+              if (s.backgroundColor !== pastilla(festiva)) festivasMal++;
+            } else if (!d.hasAttribute('data-imp-festivo') && semana) {
               dias++;
-              if (s.backgroundColor !== b.backgroundColor || s.backgroundImage !== b.backgroundImage || s.color !== b.color) distintos++;
-            }
-            if (s.backgroundImage === 'none') {
-              const [l1, l2] = [lum(s.backgroundColor), lum(s.color)].sort((x, y) => y - x);
-              contrasteMin = Math.min(contrasteMin, (l1 + 0.05) / (l2 + 0.05));
-            }
+              if (s.backgroundColor !== pastilla(semana)) distintos++;
+            } else continue;
+            if (s.color !== 'rgb(24, 33, 30)') textoClaro++;
+            const [l1, l2] = [lum(s.backgroundColor), lum(s.color)].sort((x, y) => y - x);
+            contrasteMin = Math.min(contrasteMin, (l1 + 0.05) / (l2 + 0.05));
           }
+          // Franja fina (≈ 9 px) justo debajo de la fila, con el color de la semana más claro y texto entero.
+          const barra = sem.querySelector('.imp-barra-semana');
+          if (!barra) continue;
+          franjas++;
+          const rb = barra.getBoundingClientRect();
+          const sb = getComputedStyle(barra);
+          const debajo = Math.abs(rb.top - fila.getBoundingClientRect().bottom) <= 1.5;
+          const semanaF = barra.getAttribute('data-imp-farmacia')!;
+          const masClaro = barra.classList.contains('planificado') || lum(sb.backgroundColor) > lum(pastilla(semanaF));
+          if (!debajo || rb.height < 8 || rb.height > 10 || !masClaro || barra.scrollWidth > barra.clientWidth + 1) franjaMal++;
         }
       }
-      return { dias, distintos, festivas, festivasMal, contrasteMin, franjaDebajo, casillas, bordeMal };
+      return { dias, distintos, festivas, festivasMal, contrasteMin, textoClaro, franjas, franjaMal, lineasMal };
     });
     expect(r.dias).toBeGreaterThan(300);
     expect(r.distintos).toBe(0);
     expect(r.festivas).toBeGreaterThan(5);
     expect(r.festivasMal).toBe(0);
-    expect(r.franjaDebajo).toBe(true);
-    expect(r.contrasteMin).toBeGreaterThanOrEqual(3);
-    // Cuadrícula: todas las casillas (también las vacías del principio y el final del mes) con borde negro.
-    expect(r.casillas).toBeGreaterThan(400);
-    expect(r.bordeMal).toBe(0);
+    expect(r.textoClaro).toBe(0);
+    expect(r.contrasteMin).toBeGreaterThanOrEqual(4.5);
+    expect(r.franjas).toBeGreaterThan(60);
+    expect(r.franjaMal).toBe(0);
+    expect(r.lineasMal).toBe(0);
+    // Casillas vacías del principio y el final del mes, en blanco.
+    expect(await page.locator('.imp-dia.fuera').evaluateAll((els) => els.length > 20 && els.every((e) => getComputedStyle(e).backgroundColor === 'rgb(255, 255, 255)'))).toBe(true);
     // Una semana que cruza dos meses se pinta en los dos, con su franja en cada uno.
     const partidas = await page.locator('[data-imp-semana]').evaluateAll((els) => {
       const meses = new Map<string, Set<string>>();
@@ -286,26 +334,20 @@ test.describe('TA4 PC 1440', () => {
       return [...meses.values()].filter((m) => m.size === 2).length;
     });
     expect(partidas).toBeGreaterThan(0);
-    // Festivo con guardia: casilla entera del color de la guardia festiva (PIO por defecto), borde negro de 2 px, número
-    // en negrita y subrayado. Sin guardia: en blanco con borde negro grueso discontinuo.
+    // Festivo con guardia: casilla entera del color de la guardia festiva (PIO oficial por defecto), borde oscuro grueso
+    // (2 px) redondeado y número en negrita. Sin guardia: en blanco con borde grueso discontinuo.
     const fe = page.locator('[data-imp-festivo="2026-12-08"]');
-    expect((await colorDe(page, '[data-imp-festivo="2026-12-08"]')).fondo).toBe(rgb('#a86aa6'));
-    expect(await marcoDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ color: 'rgb(0, 0, 0)', estilo: 'solid', grosor: 2 });
+    expect(await colorDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ fondo: rgb('#f07d2c'), texto: rgb('#18211e') });
+    expect(await marcoDe(page, '[data-imp-festivo="2026-12-08"]')).toEqual({ color: rgb('#18211e'), estilo: 'solid', grosor: 2 });
+    expect(parseFloat(await fe.evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThan(1);
     await expect(fe).toHaveCSS('font-weight', '900');
-    await expect(fe).toHaveCSS('text-decoration-line', 'underline');
     expect(await colorDe(page, '[data-imp-festivo="2026-08-31"]')).toEqual({ fondo: rgb('#ffffff'), texto: rgb('#18211e') });
-    expect(await marcoDe(page, '[data-imp-festivo="2026-08-31"]')).toEqual({ color: 'rgb(0, 0, 0)', estilo: 'dashed', grosor: 2 });
-    // Semanas OTRA (confirmadas): sin discontinuo; casillas con borde negro fino continuo y franja sin contorno.
-    const otra = await page.locator('[data-imp-farmacia="OTRA"][data-imp-estado="CONFIRMADO"]').evaluateAll((barras) => barras.map((b) => {
-      const sb = getComputedStyle(b);
-      const dias = [...b.closest('.imp-semana')!.querySelectorAll('.imp-dia[data-imp-dia]:not([data-imp-festivo])')].map((d) => getComputedStyle(d));
-      return { franja: [sb.borderTopStyle, sb.outlineStyle], dias: dias.map((s) => `${s.borderTopStyle} ${s.borderTopWidth} ${s.borderTopColor}`) };
-    }));
+    expect(await marcoDe(page, '[data-imp-festivo="2026-08-31"]')).toEqual({ color: rgb('#18211e'), estilo: 'dashed', grosor: 2 });
+    // Las casillas que no son festivo no llevan borde grueso; las semanas OTRA confirmadas, sin discontinuo.
+    expect(await page.locator('.imp-dia[data-imp-dia]:not([data-imp-festivo])').evaluateAll((els) => els.every((e) => getComputedStyle(e).outlineStyle === 'none'))).toBe(true);
+    const otra = await page.locator('[data-imp-farmacia="OTRA"][data-imp-estado="CONFIRMADO"]').evaluateAll((barras) => barras.map((b) => getComputedStyle(b).outlineStyle));
     expect(otra.length).toBeGreaterThan(5);
-    for (const o of otra) {
-      expect(o.franja).toEqual(['none', 'none']);
-      for (const d of o.dias) expect(d).toBe('solid 1px rgb(0, 0, 0)');
-    }
+    expect(otra.every((o) => o === 'none')).toBe(true);
     await expect(page.locator('[data-imp-festivos] li')).toHaveCount(15);
     await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_pantalla.png') });
     await page.locator('[data-imp-mes="2026-12"]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_mes_detalle.png') });

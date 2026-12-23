@@ -152,8 +152,11 @@ describe('H7-AP1: reglas del alta (mismos códigos que la BD)', () => {
     assert.ok(!v.ok && ['importe', 'nota', 'proveedor_cif'].every((k) => k in v.errores), JSON.stringify(!v.ok && v.errores));
     const ambos = validarAlta({ ...alta(), concepto_nuevo: { nombre: 'Agua' } });
     assert.ok(!ambos.ok && 'concepto' in ambos.errores);
-    const ok = validarAlta({ ...alta(), nota: '  hola  ', concepto: null, concepto_nuevo: { nombre: '  Agua   fría ', proveedor_cif: 'b12345678' } });
-    assert.ok(ok.ok && ok.datos.nota === 'hola' && ok.datos.concepto_nuevo?.nombre === 'Agua fría' && ok.datos.concepto_nuevo.proveedor_cif === 'B12345678');
+    const ok = validarAlta({ ...alta(), nota: '  hola  ', concepto: null, concepto_nuevo: { nombre: '  Agua   fría ', proveedor_cif: 'b12345674' } });
+    assert.ok(ok.ok && ok.datos.nota === 'hola' && ok.datos.concepto_nuevo?.nombre === 'Agua fría' && ok.datos.concepto_nuevo.proveedor_cif === 'B12345674');
+    // Dígito de control incorrecto: formato válido para la BD, pero no se guarda.
+    const control = validarAlta({ ...alta(), concepto: null, concepto_nuevo: { nombre: 'Agua', proveedor_cif: 'b12345678' } });
+    assert.ok(!control.ok && 'proveedor_cif' in control.errores);
     assert.deepEqual(validarMotivo({ motivo: '   ' }), { ok: false, codigo: 'MOTIVO_ANULACION_AUSENTE' });
     assert.deepEqual(validarMotivo({}), { ok: false, codigo: 'MOTIVO_ANULACION_AUSENTE' });
     assert.deepEqual(validarMotivo({ motivo: ' Duplicado ' }), { ok: true, motivo: 'Duplicado' });

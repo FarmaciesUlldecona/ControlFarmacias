@@ -29,7 +29,7 @@ import {
   type ApunteManualCashflow, type CuentaCashflow, type DatosCashflow, type ImportacionCashflow, type SaldoCashflow, type VencimientoCashflow,
 } from './cashflow.ts';
 import type { CodigoErrorCashflow } from './errores_bd.ts';
-import { MENSAJE_CIF_NO_VALIDO, PATRON_CIF_FILA, cifParaGuardar, normalizarCifComparable } from './cif_fila.ts';
+import { MENSAJE_CIF_NO_VALIDO, PATRON_CIF_FILA, cifEscritoParaGuardar, normalizarCifComparable } from './cif_fila.ts';
 
 // ---------------------------------------------------------------------------
 // Configuración (único punto)
@@ -286,8 +286,9 @@ export function validarAlta(body: unknown): Validacion<AltaApunte> {
     const nombre = typeof n?.nombre === 'string' ? limpiarNombre(n.nombre) : '';
     const cif = textoONull(n?.proveedor_cif);
     if (nombre === '' || nombre.length > LARGO.nombre) errores.concepto_nuevo = `Nombre del concepto nuevo de 1 a ${LARGO.nombre} caracteres`;
-    // H7-LAB-1c: se guarda normalizado (sin ES ni signos) y con el formato del CHECK de la 54.
-    const guardado = typeof cif === 'string' ? cifParaGuardar(cif) : null;
+    // H7-LAB-1c: se guarda normalizado (sin ES ni signos) y con el formato del CHECK de la 54; tecleado a mano, también
+    // con el dígito o la letra de control correctos (cifEscritoParaGuardar).
+    const guardado = typeof cif === 'string' ? cifEscritoParaGuardar(cif) : null;
     if (cif === undefined || (cif !== null && guardado === null)) errores.proveedor_cif = MENSAJE_CIF_NO_VALIDO;
     conceptoNuevo = { nombre, proveedor_cif: guardado };
   }

@@ -125,19 +125,29 @@ export function normalizarCifComparable(v: string | null | undefined): string | 
 /**
  * H7-LAB-1c: CIF que la web guarda (proveedores_forma_pago.cif y cf_cashflow_conceptos.proveedor_cif): el normalizado
  * (normalizarCifComparable) que cumple el formato del CHECK de la migración 54, el mismo que la 51 (PATRON_CIF_FILA).
- * Solo formato, como la BD: el dígito de control no se exige (solo decide si se quita el «ES»). No cumple → null.
+ * Solo formato, como la BD. Es el de la forma de pago por proveedor: ese CIF no se teclea, sale de las facturas y
+ * tiene que existir (404 si no), y exigir el control impediría configurar un proveedor con el CIF extraído mal.
+ * No cumple → null.
  */
 export function cifParaGuardar(v: string | null | undefined): string | null {
   const c = normalizarCifComparable(v);
   return c !== null && PATRON_CIF_FILA.test(c) ? c : null;
 }
+/**
+ * CIF tecleado a mano (proveedor de un concepto nuevo de Cashflow): cifParaGuardar y, además, el dígito o la letra de
+ * control (nifEspanolValido; pendiente de Pío del 18/12). La BD lo aceptaría, pero no puede existir. No cumple → null.
+ */
+export function cifEscritoParaGuardar(v: string | null | undefined): string | null {
+  const c = cifParaGuardar(v);
+  return c !== null && nifEspanolValido(c) ? c : null;
+}
 /** H7-LAB-1c: mensaje llano de un CIF que no cumple cifParaGuardar. */
-export const MENSAJE_CIF_NO_VALIDO = 'CIF no válido: escribe un NIF, CIF o NIE español (por ejemplo B12345678). '
-  + 'Se admiten espacios, guiones, puntos y el prefijo ES; se guarda sin ellos.';
+export const MENSAJE_CIF_NO_VALIDO = 'CIF no válido: escribe un NIF, CIF o NIE español con su letra o dígito de control '
+  + '(por ejemplo B12345674). Se admiten espacios, guiones, puntos y el prefijo ES; se guarda sin ellos.';
 /** H7-LAB-1c: texto en pantalla de cómo se guardará el CIF escrito (null si no hay nada que avisar). */
 export function textoCifNormalizado(v: string): string | null {
   if (v.trim() === '') return null;
-  const c = cifParaGuardar(v);
+  const c = cifEscritoParaGuardar(v);
   return c === null || c === v.trim() ? null : `Se guardará como ${c}`;
 }
 

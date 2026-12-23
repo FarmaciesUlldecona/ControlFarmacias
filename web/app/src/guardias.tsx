@@ -58,6 +58,7 @@ export function guardarAlmacenColores(cambios: Record<string, string | null>): v
     localStorage.setItem(CLAVE_COLORES, JSON.stringify(g));
   } catch { /* sin almacenamiento: dura la visita */ }
 }
+/** Colores guardados sobre los de por defecto de la aplicación (vistas Semana, Mes y Año; la hoja anual no los usa). */
 export function leerColoresGuardia(): ColoresGuardia {
   const g = leerAlmacenColores();
   const c: ColoresGuardia = { semanal: { ...COLOR_FARMACIA_GUARDIA }, festiva: { ...COLOR_FESTIVA_GUARDIA } };
@@ -97,10 +98,10 @@ const varGuardia = (t: TipoColorGuardia, f: FarmaciaGuardia) => `--gu${t === 'se
  * Variables CSS de los colores de guardia (fondo y texto con contraste) para el contenedor (calendario, impresión).
  * Fuera de un contenedor con ellas (pestaña de consulta), las marcas usan los colores por defecto.
  */
-export function varsColoresGuardia(c: ColoresGuardia): CSSProperties {
+export function varsColoresGuardia(c: ColoresGuardia, texto: (hex: string) => string = textoSobre): CSSProperties {
   const v: Record<string, string> = {};
   for (const t of ['semanal', 'festiva'] as const) {
-    for (const f of FARMACIAS) { v[varGuardia(t, f)] = c[t][f]; v[`${varGuardia(t, f)}-t`] = textoSobre(c[t][f]); }
+    for (const f of FARMACIAS) { v[varGuardia(t, f)] = c[t][f]; v[`${varGuardia(t, f)}-t`] = texto(c[t][f]); }
   }
   return v as CSSProperties;
 }

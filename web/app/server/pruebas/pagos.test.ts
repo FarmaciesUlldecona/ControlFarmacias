@@ -13,11 +13,11 @@ import { DIR_DTO } from '../adaptador_fixtures.ts';
 import type { VencimientosDTO } from '../contrato.ts';
 import { crearServidor } from '../index.ts';
 import { vencimientoCashflow } from '../cashflow/rutas.ts';
-import { MENSAJE_CIF_NO_VALIDO } from '../cashflow/cif_fila.ts';
+import { MENSAJE_CIF_NO_VALIDO, normalizarCifComparable } from '../cashflow/cif_fila.ts';
 import {
   BLOQUE_DE_ESTADO, DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, ESTADOS_PAGO, MAX_VENCIMIENTOS_PETICION,
-  claveVencimiento, construirPantalla, crearAlmacenPagos, cumpleBusquedaPago, cumplePeriodo, diferenciasMarca, esCargoNegativo, estadoPago,
-  filasPagos, formaEfectiva, formaPorDefectoMarca, hoyMadrid, motivoNoMarcable, prepararDomiciliados, prepararMarcas, textoEstadoPago,
+  cifDuplicadosFormas, claveVencimiento, construirPantalla, crearAlmacenPagos, cumpleBusquedaPago, cumplePeriodo, diferenciasMarca, esCargoNegativo, estadoPago,
+  filasPagos, formaEfectiva, formaPorDefectoMarca, hoyMadrid, motivoNoMarcable, prepararDomiciliados, prepararMarcas, textoCifDuplicado, textoEstadoPago,
   totalGeneral, totalesPorPeriodo, validarConfirmacion, validarDomiciliados, validarFormaProveedor, validarMarcar,
   type FilaTotal, type FilaVencimientoPago, type FormaPago, type MarcaPago, type SemillaPagos,
 } from '../pagos/pagos.ts';
@@ -85,6 +85,33 @@ describe('estados de pago', () => {
     // H7-LAB-1c: por CIF normalizado en los dos lados (con o sin ES, signos o minúsculas es el mismo proveedor).
     assert.deepEqual(formaEfectiva('ES A-50004324', formas), { forma: 'TRANSFERENCIA', por_defecto: false, sin_cif: false });
     assert.deepEqual(formaEfectiva('a50004324', new Map([['ESA50004324', 'EFECTIVO' as FormaPago]])), { forma: 'EFECTIVO', por_defecto: false, sin_cif: false });
+  });
+  test('aviso de CIF duplicado: dos formas vigentes con el mismo CIF normalizado; se aplica la primera', () => {
+    assert.deepEqual(cifDuplicadosFormas(new Map<string, FormaPago>([['A50004324', 'TRANSFERENCIA'], ['F30004444', 'EFECTIVO']])), []);
+    const formas = new Map<string, FormaPago>([
+      ['ESA50004324', 'TRANSFERENCIA'], ['F30004444', 'EFECTIVO'], ['A50004324', 'EFECTIVO'], ['es f-30004444', 'EFECTIVO'],
+    ]);
+    const d = cifDuplicadosFormas(formas);
+    assert.deepEqual(d, [
+      { cif: 'A50004324', guardados: ['ESA50004324', 'A50004324'], formas: ['TRANSFERENCIA', 'EFECTIVO'], aplicada: 'TRANSFERENCIA', distintas: true },
+      { cif: 'F30004444', guardados: ['F30004444', 'es f-30004444'], formas: ['EFECTIVO', 'EFECTIVO'], aplicada: 'EFECTIVO', distintas: false },
+    ]);
+    // La forma que se aplica es la del aviso (formasPorCifNormalizado: la primera).
+    assert.equal(formaEfectiva('A50004324', formas).forma, d[0].aplicada);
+    assert.equal(textoCifDuplicado(d[0]), 'CIF A50004324 configurado 2 veces: ESA50004324 (transferencia), A50004324 (efectivo). '
+      + 'Se aplica transferencia; revisa cuál es la buena.');
+    assert.equal(textoCifDuplicado(d[1]), 'CIF F30004444 configurado 2 veces: F30004444 (efectivo), es f-30004444 (efectivo). '
+      + 'Misma forma de pago; conviene dejar solo una.');
+    // En la pantalla: vacío con los fixtures; con un duplicado, el aviso (sin cambiar ninguna fila).
+    const fuente = crearAlmacenPagos(leerSemillaPagos()).fuente();
+    assert.ok(fuente.formas.size > 0);
+    const p0 = construirPantalla(dto(), fuente, { modo: 'FIXTURES' });
+    assert.deepEqual(p0.cif_duplicados, []);
+    const [[k, f]] = [...fuente.formas];
+    const dup = { ...fuente, formas: new Map([...fuente.formas, [`ES ${k}`, f === 'EFECTIVO' ? 'TRANSFERENCIA' : 'EFECTIVO' as FormaPago]]) };
+    const p1 = construirPantalla(dto(), dup, { modo: 'FIXTURES' });
+    assert.deepEqual(p1.cif_duplicados.map((x) => [x.cif, x.aplicada, x.distintas]), [[normalizarCifComparable(k), f, true]]);
+    assert.deepEqual(p1.filas, p0.filas);
   });
   test('diccionario: A_REVISAR naranja («a revisar», nunca pagado); PAGADO_BANCO reservado; domiciliado con color propio', () => {
     // H7-S4: FUERA_DEL_BANCO («No pasa por banco», gris) al final.

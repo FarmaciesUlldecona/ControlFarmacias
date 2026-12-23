@@ -62,4 +62,17 @@ test.describe('PC 1440', () => {
     await page.screenshot({ path: join(CAPTURAS, 'pc1440_lab1c_cif_no_valido.png') });
     expect(enviado).toBe(false);
   });
+
+  test('CIF con el formato de la 54 pero el dígito de control mal (B12345678): no se envía; mismo mensaje', async ({ page }) => {
+    const f = await conceptoNuevo(page, 'Laboratorio CIF control (e2e)');
+    await f.locator('[data-ap-campo="proveedor_cif"]').fill('es b-12345678');
+    await expect(f.locator('[data-ap-cif-normalizado]')).toHaveCount(0);
+    await f.locator('[data-ap-campo="importe"]').fill('45');
+    await f.locator('[data-ap-campo="fecha"]').fill('2027-02-19');
+    let enviado = false;
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/cashflow/apuntes')) enviado = true; });
+    await f.locator('[data-ap-guardar]').click();
+    await expect(f.locator('[data-ap-error-campo="proveedor_cif"]')).toHaveText(MENSAJE_CIF_NO_VALIDO);
+    expect(enviado).toBe(false);
+  });
 });

@@ -167,6 +167,9 @@
 }
 .ve-forma-botones { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .ve-formas-sin-cif { margin: 0; font-size: 13px; }
+/* Aviso de CIF configurado más de una vez (revisión: naranja). */
+.ve-formas-cif-duplicado { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600;
+  background: var(--naranja-fondo); color: var(--naranja-texto); border-left: 3px solid var(--naranja); }
 
 /* Historial */
 .ve-historial { padding: 0; }
