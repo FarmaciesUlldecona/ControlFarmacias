@@ -139,6 +139,122 @@ SUITE_HISTORICA = {
         "test_ensayo_completo_despliegue_41_y_segundo_intento_revierte",
         "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_41_es_de_solo_lectura",
         "test_postcondiciones_en_la_plantilla_41"),
+    # 42-D (2026-11-28): contrato minimo y aviso de proveedor sin lector (FACTURAS-0, Paso 0b) desplegados en produccion.
+    "test_integracion_pg17_42_contrato.py": (
+        "test_rollback_42_devuelve_exactamente_el_esquema_41",
+        "test_rollback_quita_el_origen_de_los_vencimientos_persistidos_con_la_42",
+        "test_ensayo_completo_despliegue_42_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_42_es_de_solo_lectura",
+        "test_postcondiciones_en_la_plantilla_42"),
+    # 45-D (2026-12-01): paginas que no son factura y OTRA_FARMACIA desplegadas en produccion. El commit de la 45-D
+    # (f70ebe0, solo docs) no los paso a la historica; entran con el 46-D.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_45_paginas_otra_farmacia.py
+    "test_integracion_pg17_45_paginas_otra_farmacia.py": (
+        "test_rollback_45_devuelve_exactamente_el_esquema_42",
+        "test_la_45_marca_c3522aac_con_su_motivo_y_el_rollback_lo_devuelve",
+        "test_la_45_no_marca_c3522aac_si_tiene_facturas_falla_cerrada",
+        "test_ensayo_completo_despliegue_45_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_45_es_de_solo_lectura",
+        "test_postcondiciones_en_una_base_con_la_45"),
+    # 46-D (2026-12-07): claim que salta las apartadas y opcion C de 08014334 desplegadas en produccion.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_46.py
+    "test_integracion_pg17_46.py": (
+        "test_rollback_46_devuelve_exactamente_el_esquema_45",
+        "test_rollback_deshace_la_opcion_c_y_falla_cerrado_si_ya_esta_conciliada",
+        "test_ensayo_completo_despliegue_46_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_46_es_de_solo_lectura",
+        "test_precondicion_falla_sin_la_factura", "test_postcondiciones_en_una_base_con_la_46"),
+    # 47-D (2026-12-10): R14 para los 8 vencimientos sin importe y 5460017198 como FACTURA, desplegada en produccion.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_47.py
+    "test_integracion_pg17_47.py": (
+        "test_rollback_47_devuelve_exactamente_el_esquema_46",
+        "test_rollback_deshace_y_es_idempotente_y_falla_cerrado_si_cambio",
+        "test_ensayo_completo_despliegue_47_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_47_es_de_solo_lectura",
+        "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_47"),
+    # 48-D (2026-12-12): FACTURA DE SERVICIO sin conciliacion, desplegada en produccion (APLICADA desde 4047528).
+    # Entran en un commit de codigo posterior al de docs que registro el despliegue (ae8fbc4), como con la 45.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_48.py
+    "test_integracion_pg17_48.py": (
+        "test_rollback_48_devuelve_exactamente_el_esquema_47",
+        "test_rollback_falla_cerrado_con_facturas_de_servicio",
+        "test_ensayo_completo_despliegue_48_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_48_es_de_solo_lectura",
+        "test_prosrc_vigente_es_el_de_la_plantilla_47", "test_precondicion_exige_la_47",
+        "test_postcondiciones_en_una_base_con_la_48"),
+    # 49-D (2026-12-14): tablas de lecturas IA y confirmaciones de Pio, desplegada en produccion (APLICADA desde
+    # 5ea28cb, 13:57:45-13:57:54 UTC). Las pruebas de comportamiento (hash, checks, solo insercion, privilegios) se
+    # quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_49.py
+    "test_integracion_pg17_49.py": (
+        "test_rollback_49_devuelve_exactamente_el_esquema_48", "test_rollback_falla_cerrado_con_datos",
+        "test_ensayo_completo_despliegue_49_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_49_es_de_solo_lectura",
+        "test_precondicion_exige_la_48", "test_postcondiciones_en_una_base_con_la_49",
+        "test_postcondiciones_detectan_una_tabla_con_datos"),
+    # 50-D (2026-12-15): rol cf_lector_ia y sus dos funciones de registro, desplegada en produccion (APLICADA desde
+    # 0b0577c, 16:19:54-16:20:03 UTC). Las pruebas de comportamiento (rol, funciones, escritor) se quedan en la suite
+    # principal, igual que el ensayo de fijar_contrasena_cf_lector_ia.py (sirve para cambiar la contrasena).
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_50.py
+    "test_integracion_pg17_50.py": (
+        "test_rollback_50_devuelve_exactamente_el_esquema_49",
+        "test_ensayo_completo_despliegue_50_y_segundo_intento_revierte",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_50_es_de_solo_lectura",
+        "test_precondicion_exige_la_49", "test_postcondiciones_en_una_base_con_la_50",
+        "test_postcondiciones_detectan_un_privilegio_de_mas"),
+    # 51-D (2026-12-18): cf_cashflow_cif_fila de la web, desplegada en produccion (APLICADA desde 342dfa1,
+    # 10:59:47-11:00:01 UTC; POSTCHECK_OK de la web, 35 vigentes). Las pruebas de comportamiento de la tabla (carga,
+    # solo alta y baja, privilegios, lectura por el modulo) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_51.py
+    "test_integracion_pg17_51.py": (
+        "test_rollback_51_con_la_carga_intacta_devuelve_exactamente_el_esquema_50", "test_rollback_51_es_idempotente",
+        "test_rollback_51_con_datos_posteriores_falla_cerrado", "test_51_exige_la_50",
+        "test_sql_de_precondiciones_51_es_de_solo_lectura", "test_precondicion_exige_la_50",
+        "test_postcondiciones_detectan_un_privilegio_de_mas", "test_el_despliegue_exige_el_preflight_de_la_ventana",
+        "test_el_preflight_de_la_ventana_valido_pasa", "test_sha_del_preflight_es_el_lf_del_despliegue",
+        "test_preflight_y_postcheck_de_la_web_en_pg17", "test_preflight_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_51_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_no_conecta_sin_un_preflight_valido", "test_el_despliegue_rechaza_un_sql_distinto_del_commit",
+        "test_el_despliegue_rechaza_otro_sha"),
+    # 53-D (2026-12-18): proveedor_cif de las 95 facturas de PIO anteriores a la 42, desplegada en produccion (APLICADA
+    # desde e2bba36 entre las 09:31 y las 09:43 UTC; POSTCHECK_OK). Las pruebas de comportamiento (lista, regla del
+    # NIF, fallos cerrados, CHECK de la 51, preflight que falla cerrado) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_53.py
+    "test_integracion_pg17_53.py": (
+        "test_rollback_53_devuelve_exactamente_el_esquema",
+        "test_rollback_deshace_y_es_idempotente_y_falla_cerrado_si_cambio",
+        "test_ensayo_completo_despliegue_53_y_segundo_intento_revierte",
+        "test_preflight_despliegue_y_postcheck_53_en_pg17",
+        "test_el_despliegue_rechaza_un_sql_distinto_del_commit", "test_sql_de_precondiciones_53_es_de_solo_lectura",
+        "test_precondicion_falla_sin_las_facturas", "test_postcondiciones_en_una_base_con_la_53"),
+    # 54-D (2026-12-19): CIF normalizado al grabar (trigger de facturas.proveedor_cif) y CHECK del patron de la 51 en
+    # las tablas de la web, desplegada en produccion (APLICADA desde bc6eb33, 11:18:46-11:18:58 UTC; POSTCHECK_OK y
+    # FLAGS_OK). Las pruebas de comportamiento (funcion y regla de la web, trigger, CHECK, fallo cerrado de la 54,
+    # conteos y preflight que falla cerrado con ES) se quedan en la suite principal.
+    # Modulo: tests/facturas/runtime_supabase/test_integracion_pg17_54.py
+    "test_integracion_pg17_54.py": (
+        "test_rollback_54_devuelve_exactamente_el_esquema_51", "test_rollback_54_es_idempotente",
+        "test_54_exige_la_51", "test_sql_de_precondiciones_54_es_de_solo_lectura",
+        "test_precondiciones_exigen_la_51_y_ningun_cif_que_impida_la_54", "test_postcondiciones_en_una_base_con_la_54",
+        "test_postcondiciones_detectan_un_cambio", "test_el_despliegue_exige_el_preflight_de_la_ventana",
+        "test_el_preflight_de_la_ventana_valido_pasa", "test_preflight_y_postcheck_54_en_pg17",
+        "test_preflight_54_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_54_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_no_conecta_sin_un_preflight_valido", "test_el_despliegue_rechaza_un_sql_distinto_del_commit",
+        "test_el_despliegue_rechaza_otro_sha"),
+    # 52-D (2026-12-21): promocion de lecturas IA confirmadas por Pio (RPC cf_ia_promover_documento), desplegada en
+    # produccion (APLICADA desde 0ac9662, 11:39:01-11:39:11 UTC; POSTCHECK_OK). Las pruebas de comportamiento (espejos
+    # cf_ia_*, RPC, motivos que fallan cerrado, privilegios) y las de promover_ia.py (sigue en uso para las tandas) se
+    # quedan en la suite principal.
+    # Modulos: tests/facturas/runtime_supabase/test_integracion_pg17_52.py y
+    # tests/facturas/runtime_supabase/test_integracion_pg17_52_despliegue.py
+    "test_integracion_pg17_52.py": ("test_rollback_sin_promovidas_y_bloqueado_con_promovidas",),
+    "test_integracion_pg17_52_despliegue.py": (
+        "test_preflight_y_postcheck_52_en_pg17", "test_preflight_52_con_flags_encendidos_es_ok_salvo_flags",
+        "test_ensayo_completo_despliegue_52_con_postcheck_y_segundo_intento_revierte",
+        "test_el_despliegue_52_no_conecta_sin_un_preflight_valido",
+        "test_el_despliegue_52_rechaza_otro_sha_y_un_sql_distinto_del_commit",
+        "test_el_despliegue_52_exige_el_preflight_de_la_ventana"),
 }
 
 # Modulo pg17_local -> familia (grupo xdist_group). Los modulos sin entrada forman su propia familia. Medicion del
@@ -200,6 +316,7 @@ def pg17_contenedor():
         yield nombre
     finally:
         pgl.cerrar_sesiones(nombre)
+        pgl.cerrar_admin(nombre)
         pgl._docker("rm", "-f", nombre, comprobar=False)
 
 
@@ -231,6 +348,7 @@ def pg17_contenedor_tcp():
         yield nombre, puerto
     finally:
         pgl.cerrar_sesiones(nombre)
+        pgl.cerrar_admin(nombre)
         pgl._docker("rm", "-f", nombre, comprobar=False)
 
 
@@ -269,4 +387,4 @@ def pg17_nueva_base(pg17_contenedor, pg17_plantilla):
     yield crear
     pgl.cerrar_sesiones()
     for db in creadas:
-        pgl._docker("exec", pg17_contenedor, "dropdb", "-U", "postgres", "--force", "--if-exists", db)
+        pgl.borrar_base(pg17_contenedor, db)  # P1: DROP DATABASE IF EXISTS ... WITH (FORCE) por la sesion larga

@@ -24,6 +24,7 @@ from .conciliacion import (
     AjusteDocumentalTrabajo,
     AlbaranDocumentalTrabajo,
     CandidatoAlbaranSupabase,
+    FORMATO_COFARES_HABILITADO,
     MovimientoDocumentalTrabajo,
     VENTANA_FECHA_DIAS,
     aplicar_r22,
@@ -34,6 +35,11 @@ from .conciliacion import (
 )
 
 PAGINA_LECTURA = 1000
+
+
+class ContratoMinimoNoDeterminable(RuntimeError):
+    """Con el contrato minimo BLOQUEANTE configurado, su modo no se pudo leer o no coincide (migracion 42, decision de
+    Pio del 2026-11-28): la noche para; nunca se sigue con el contrato apagado en silencio."""
 
 
 def _ahora_iso() -> str:
@@ -93,6 +99,8 @@ class RepositorioConciliacion(Protocol):
 
     def reclamar_factura_manual_one_shot(self, worker_id: str) -> FacturaTrabajo | None: ...
 
+    def reclamar_factura_apartando(self, worker_id: str, apartadas: tuple[str, ...]) -> FacturaTrabajo | None: ...
+
     def construir_detalles(
         self,
         factura: FacturaTrabajo,
@@ -130,8 +138,27 @@ class RepositorioRuntimeSupabase:
         r20_habilitada: Callable[[], bool] | None = None,
         defectos_37: Callable[[], bool] | None = None,
         r21_habilitada: Callable[[], bool] | None = None,
+        contrato_minimo: Callable[[], str] | None = None,
+        contrato_configurado: str | None = None,
+        servicio_48: Callable[[], bool] | None = None,
     ) -> None:
         self._cliente = cliente
+        # Migracion 48 (FACTURA DE SERVICIO, DECISIONES DE PIO del 2026-12-11): quien construye el repositorio detecta
+        # la 48 con una sesion de solo lectura (``lectura_readonly.servicio_48_en_bd``). Sin ella, o si falla, ninguna
+        # factura se marca (como antes de la 48). ``ultimo_servicio``: las facturas de servicio marcadas en la ultima
+        # persistencia, para el informe de la noche; nunca se escribe en la BD.
+        self._servicio_48 = servicio_48
+        self.ultimo_servicio: dict | None = None
+        # Fallo cerrado (decision de Pio del 2026-11-28): el modo que la noche leyo en sus puertas. Con BLOQUEANTE, la
+        # deteccion nunca vuelve a APAGADO en silencio (``modo_contrato``).
+        self.contrato_configurado = contrato_configurado
+        self.contrato_no_determinable = False
+        # Contrato minimo (FACTURAS-0, migracion 42): el modo lo detecta quien construye el repositorio con una sesion
+        # de solo lectura (``lectura_readonly.modo_contrato_minimo``). Sin deteccion, o si falla, APAGADO (como antes de
+        # la 42). ``ultimo_contrato``: el resultado de la ultima persistencia automatica (SOMBRA o BLOQUEANTE), para el
+        # informe de la noche; nunca se escribe en la BD.
+        self._contrato_minimo = contrato_minimo
+        self.ultimo_contrato: dict | None = None
         # R20 (migracion 36): quien construye el repositorio con una sesion de solo lectura aporta la deteccion
         # (``lectura_readonly.r20_habilitada``: information_schema y, solo si existe, la columna). Sin ella, o si
         # falla, R20 queda desactivada (falla cerrado: la linea sigue SIN_COINCIDENCIA, como sin la 36).
@@ -152,6 +179,14 @@ class RepositorioRuntimeSupabase:
         except Exception:  # noqa: BLE001 - deteccion fallida = R20 desactivada
             return False
 
+    def servicio_48_activa(self) -> bool:
+        if self._servicio_48 is None:
+            return False
+        try:
+            return self._servicio_48() is True
+        except Exception:  # noqa: BLE001 - deteccion fallida = sin marca (como antes de la 48)
+            return False
+
     def r21_habilitada(self) -> bool:
         if self._r21_habilitada is None:
             return False
@@ -159,6 +194,30 @@ class RepositorioRuntimeSupabase:
             return self._r21_habilitada() is True
         except Exception:  # noqa: BLE001 - deteccion fallida = R21 desactivada
             return False
+
+    def modo_contrato(self) -> str:
+        """Modo del contrato minimo. Sin BLOQUEANTE configurado, una deteccion ausente, fallida o desconocida es
+        APAGADO (como antes de la 42). Con BLOQUEANTE configurado (``contrato_configurado``, leido por la noche en su
+        sesion de puertas), cualquiera de esas, o un modo detectado distinto, levanta ``ContratoMinimoNoDeterminable``
+        y deja ``contrato_no_determinable`` a True: la noche para (decision de Pio del 2026-11-28)."""
+        from src.facturas.certificacion.contrato import APAGADO, BLOQUEANTE, MODOS
+
+        exigido = self.contrato_configurado == BLOQUEANTE
+        motivo = None
+        if self._contrato_minimo is None:
+            modo, motivo = APAGADO, "SIN_DETECCION"
+        else:
+            try:
+                modo = self._contrato_minimo()
+            except Exception as exc:  # noqa: BLE001 - sin BLOQUEANTE: contrato apagado (como antes de la 42)
+                modo, motivo = APAGADO, f"DETECCION_FALLIDA:{type(exc).__name__}"
+            if modo not in MODOS:
+                modo, motivo = APAGADO, motivo or f"MODO_DESCONOCIDO:{modo!r}"
+        if exigido and (motivo is not None or modo != BLOQUEANTE):
+            self.contrato_no_determinable = True
+            raise ContratoMinimoNoDeterminable(
+                f"CONTRATO_MINIMO_NO_DETERMINABLE: configurado BLOQUEANTE; {motivo or 'detectado ' + modo}")
+        return modo
 
     def defectos_37(self) -> bool:
         if self._defectos_37 is None:
@@ -320,6 +379,8 @@ class RepositorioRuntimeSupabase:
                 segmentos.append(factura["provenance"]["segment_id"])
         if not segmentos:
             raise ValueError("NINGUNA_FACTURA_AUTORIZABLE_AUTOMATICAMENTE")
+        self._aplicar_contrato(inventario, segmentos)
+        self._marcar_servicio(inventario, segmentos)
         self._cliente.rpc("cf_persistir_documento_multifactura", {
             "p_documento_id": documento.documento_id,
             "p_worker_id": worker_id,
@@ -329,6 +390,62 @@ class RepositorioRuntimeSupabase:
             "p_segmentos_autorizados": segmentos,
             "p_disparador": disparador,
         }).execute()
+
+    def _marcar_servicio(self, inventario: dict, segmentos: list[str]) -> None:
+        """Regla FACTURA DE SERVICIO (servicio_pio 1.1.0) con la 48 detectada, en las dos rutas (noche y tandas
+        manuales; decision 6 de Pio, 2026-12-11), despues del contrato y antes de la RPC.
+
+        Cada factura del documento se clasifica: SERVICIO -> marca ``servicio`` (solo en las autorizadas; el servidor
+        la valida, V1-V8, y la guarda NO_REQUIERE_CONCILIACION); REVISION -> ``ValueError(<motivo>)`` y el documento
+        entero a REVISION (defecto del documento, sin reintentos); CONCILIACION o SIN_REGLA -> nada, como hoy. Sin la
+        48, nada."""
+        from decimal import Decimal, InvalidOperation
+
+        from src.facturas.certificacion import servicio_pio
+
+        self.ultimo_servicio = None
+        if not self.servicio_48_activa():
+            return
+        autorizados = set(segmentos)
+        marcadas: list[dict] = []
+        for factura in inventario["facturas"]:
+            resultado, motivo, conceptos = servicio_pio.clasificar_factura(factura)
+            if resultado == servicio_pio.REVISION:
+                raise ValueError(motivo)
+            if resultado == servicio_pio.SERVICIO and factura["provenance"]["segment_id"] in autorizados:
+                factura["servicio"] = servicio_pio.marca(factura, conceptos)
+                total = ((factura.get("totales") or {}).get("total") or {}).get("valor")
+                marcadas.append({"numero_factura": (factura.get("numero_factura") or {}).get("valor"),
+                                 "total": None if total is None else str(total), "conceptos": list(conceptos)})
+        try:
+            importe = str(sum((Decimal(m["total"]) for m in marcadas), Decimal("0")))
+        except (InvalidOperation, TypeError):
+            importe = None
+        self.ultimo_servicio = {"version": servicio_pio.VERSION, "facturas": len(marcadas), "importe": importe,
+                                "detalle": marcadas}
+
+    def _aplicar_contrato(self, inventario: dict, segmentos: list[str]) -> None:
+        """Contrato minimo (FACTURAS-0, migracion 42) sobre las facturas autorizadas, antes de la RPC.
+
+        APAGADO: no se evalua. SOMBRA: se evalua y se guarda en ``ultimo_contrato`` (informe de la noche), sin bloquear
+        ni cambiar el payload. BLOQUEANTE: ademas, con un fallo no se llama a la RPC y el documento pasa a REVISION
+        (``<CODIGO>: ...``, clase DEFECTO_DOCUMENTO de la 37, sin reintentos). D-A (DECISION DE PIO, 2026-12-08): un
+        documento de Cofares (``LECTORES_CONTRATO_BLOQUEANTE``) siempre en BLOQUEANTE, tambien en la ruta manual.
+        """
+        from src.facturas.certificacion.contrato import (
+            APAGADO, BLOQUEANTE, VERSION, evaluar_documento, lector_del_documento, modo_por_lector, motivo_bloqueo)
+
+        self.ultimo_contrato = None
+        modo = modo_por_lector(lector_del_documento(inventario), self.modo_contrato)
+        if modo == APAGADO:
+            return
+        informes = evaluar_documento(inventario, set(segmentos))
+        self.ultimo_contrato = {"modo": modo, "version": VERSION, "cumple": all(i.cumple for i in informes),
+                                "facturas": [i.to_dict() for i in informes]}
+        if modo == BLOQUEANTE:
+            motivo = motivo_bloqueo(informes)
+            if motivo is not None:
+                raise ValueError(motivo)
 
     def fallar_ejecucion(
         self,
@@ -361,10 +478,19 @@ class RepositorioRuntimeSupabase:
         """Claim MANUAL_ONE_SHOT (R5, migracion 18): selector oficial, sin preseleccion."""
         return self._reclamar_factura("cf_reclamar_factura_conciliacion_manual_one_shot", worker_id)
 
-    def _reclamar_factura(self, rpc: str, worker_id: str) -> FacturaTrabajo | None:
+    def reclamar_factura_apartando(self, worker_id: str, apartadas: tuple[str, ...]) -> FacturaTrabajo | None:
+        """Claim AUTOMATICO que salta las facturas que la noche ya aparto (migracion 46; pieza 2 de Cofares, en
+        sombra). Fuera de la funcion SQL tambien falla cerrado: entre 1 y 20 ids, sin repetir."""
+        apartadas = tuple(str(a) for a in apartadas)
+        if not apartadas or len(apartadas) > 20 or len(set(apartadas)) != len(apartadas):
+            raise ValueError("APARTADAS_INVALIDAS")
+        return self._reclamar_factura("cf_reclamar_factura_conciliacion_apartando", worker_id,
+                                      p_apartadas=list(apartadas))
+
+    def _reclamar_factura(self, rpc: str, worker_id: str, **extra: Any) -> FacturaTrabajo | None:
         respuesta = self._cliente.rpc(
             rpc,
-            {"p_worker_id": worker_id, "p_bloqueo_segundos": 300},
+            {"p_worker_id": worker_id, "p_bloqueo_segundos": 300, **extra},
         ).execute()
         filas = respuesta.data or []
         if not filas:
@@ -517,6 +643,9 @@ class RepositorioRuntimeSupabase:
             numeros_otras_facturas=numeros_otras_facturas,
             r20_habilitada=self.r20_habilitada(),
             r21_habilitada=self.r21_habilitada(),
+            # DECISION DE PIO (2026-12-08): FORMATO_COFARES encendida con la autoridad manual de Cofares; solo actua
+            # si el proveedor canonico es COFARES.
+            formato_cofares_habilitado=FORMATO_COFARES_HABILITADO,
         )
         # R17 (2BE, migracion 24) y R20 (migracion 36): una linea puede dar dos detalles UNO_A_VARIOS; R21 (39), de
         # dos a cuatro.

@@ -46,8 +46,10 @@ from typing import Any, Callable, ContextManager
 ROOT = Path(__file__).resolve().parents[2]
 CARPETA_EXCEL = Path(r"C:\GoogleDrive\CASHFLOW")
 DIRECTORIO_CASHFLOW = Path(r"C:\ControlFarmacias\cashflow")
-PREFIJO_FICHERO = "CASHFLOW"
-EXTENSION = ".xlsm"
+# C1 revisada (DECISION DE PIO, 2026-12-08): el nombre del Excel puede cambiar. Se importa el UNICO Excel de la carpeta
+# (.xlsm o .xlsx, sin contar los temporales ~$), se llame como se llame; las hojas PIO, RITA y SL las exige la lectura
+# (HOJA_AUSENTE). Con 0 o con 2 o mas no se importa nada: ERROR con un aviso que nombra lo que hay.
+EXTENSIONES = (".xlsm", ".xlsx")
 ORIGENES = ("NOCHE", "MANUAL")
 MODOS = ("SIMULAR", "REAL")
 OPCION_ACEPTAR = "--aceptar-categorias-nuevas"
@@ -386,15 +388,37 @@ def leer_excel(ruta: Path) -> Lectura:
 # --------------------------------------------------------------------------- fichero y copia
 
 
+def excels_de_la_carpeta(carpeta: Path) -> list[Path]:
+    """Los Excel (.xlsm o .xlsx) de la carpeta, sin contar los temporales ~$ (C1 revisada, Pio, 2026-12-08)."""
+    return sorted(p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() in EXTENSIONES
+                  and not p.name.startswith("~$"))
+
+
 def seleccionar_fichero(carpeta: Path) -> Path:
-    """C1: el unico .xlsm de la carpeta cuyo nombre empieza por CASHFLOW, sin contar los temporales ~$."""
-    candidatos = sorted(p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() == EXTENSION
-                        and p.name.upper().startswith(PREFIJO_FICHERO) and not p.name.startswith("~$"))
+    """C1 revisada (DECISION DE PIO, 2026-12-08): el unico Excel de la carpeta, se llame como se llame. Con 0 o con 2
+    o mas, ErrorExcel (EXCEL_NO_ENCONTRADO / EXCEL_AMBIGUO:<n>) y no se importa nada."""
+    candidatos = excels_de_la_carpeta(carpeta)
     if not candidatos:
         raise ErrorExcel("EXCEL_NO_ENCONTRADO")
     if len(candidatos) > 1:
         raise ErrorExcel(f"EXCEL_AMBIGUO:{len(candidatos)}")
     return candidatos[0]
+
+
+def aviso_seleccion(detalle: str, carpeta: Path) -> str | None:
+    """Aviso claro para el informe y resumen.txt cuando la seleccion falla (solo nombres de fichero)."""
+    hojas = ", ".join(HOJAS)
+    if detalle == "EXCEL_NO_ENCONTRADO":
+        return (f"No se ha importado nada: no hay ningun Excel (.xlsm o .xlsx) en {carpeta}. Debe haber exactamente "
+                f"uno, con las hojas {hojas}.")
+    if detalle.startswith("EXCEL_AMBIGUO:"):
+        try:
+            nombres = ", ".join(p.name for p in excels_de_la_carpeta(carpeta))
+        except OSError:
+            nombres = "?"
+        return (f"No se ha importado nada: hay {detalle.split(':', 1)[1]} Excel en {carpeta} ({nombres}). Debe quedar "
+                f"uno solo, con las hojas {hojas}.")
+    return None
 
 
 def _sha256(ruta: Path) -> str:
@@ -406,7 +430,7 @@ def copiar_estable(original: Path, copias: Path, fecha: dt.date) -> tuple[Path, 
     try:
         antes = _sha256(original)
         copias.mkdir(parents=True, exist_ok=True)
-        destino = copias / f"{fecha.isoformat()}_{antes[:8]}{EXTENSION}"
+        destino = copias / f"{fecha.isoformat()}_{antes[:8]}{original.suffix.lower()}"
         shutil.copyfile(original, destino)
         despues, copia = _sha256(original), _sha256(destino)
     except OSError as exc:
@@ -594,6 +618,9 @@ def _importar(origen: str, modo: str, aceptar: bool, entorno: Entorno, informe: 
                                     entorno.reloj().astimezone().date())
     except ErrorExcel as exc:
         informe["resultado"], informe["detalle_error"] = "ERROR", str(exc)
+        aviso = aviso_seleccion(str(exc), Path(entorno.carpeta_excel))
+        if aviso:
+            informe["aviso"] = aviso
         return CODIGO_ERROR
     informe["archivo_hash"], informe["copia"] = sha, str(copia)
     if sha == previas["ultimo_hash"]:
@@ -705,6 +732,7 @@ def _escribir_informe(entorno: Entorno, informe: dict, inicio: dt.datetime) -> s
         + (f" - {informe['motivo']}" if informe.get("motivo") else ""),
         f"Fichero: {informe.get('archivo_nombre', '-')} ({(informe.get('archivo_hash') or '-')[:12]})",
         f"Detalle: {informe.get('detalle_error') or '-'}",
+        *([f"AVISO: {informe['aviso']}"] if informe.get("aviso") else []),
         *([f"Error de tareas: {informe['tareas_error']}"] if informe.get("tareas_error") else []),
         f"Importes: {lectura.get('importes', 0)}; saldos: {lectura.get('saldos', 0)}; "
         f"avisos de redondeo: {len(lectura.get('avisos_redondeo', []))}; "

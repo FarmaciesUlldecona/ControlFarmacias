@@ -15,6 +15,18 @@ lo aprobado y el albarán no está reservado. ``registrar`` y ``aplicar`` requie
 confirmación expresa de Pio en chat y configuración f|f|f|{PIO}; ``aplicar`` además que no exista
 el guard de esa aprobación (se crea en exclusiva antes de escribir y no se borra). Sin reintentos.
 Salidas fuera del repositorio.
+
+Protección contra aplicar dos veces (incidente de la R18 del 2026-12-16, decisión de Pio: dos órdenes pegadas en
+una línea dejaron la salida de ``aplicar 29`` en una carpeta con otro nombre y la repetición, con otra carpeta de
+salida, volvió a llamar a la RPC, que no escribió nada):
+- exactamente tres argumentos; una línea con dos órdenes pegadas falla con ``USO`` sin conectar;
+- la salida tiene que terminar en ``.json`` y no puede ser una carpeta;
+- el guard vive en una carpeta fija (``CARPETA_GUARDS``), sea cual sea la carpeta de salida; el de la carpeta de
+  salida (forma anterior) también se respeta;
+- antes de la RPC se lee ``albaranes_aprobaciones_aplicadas``: una aprobación ya aplicada no se vuelve a enviar
+  (``NO_EJECUTADO_YA_APLICADA``);
+- la salida se escribe (``EN_CURSO``) antes de crear el guard y llamar a la RPC: si no se puede escribir, no se
+  escribe nada en la base.
 """
 from __future__ import annotations
 
@@ -32,6 +44,8 @@ from src.supabase_client import resincronizacion_albaranes as resync  # noqa: E4
 from src.supabase_client.conexion_supabase import obtener_cliente_supabase  # noqa: E402
 
 CLAVES_APROBACION = {"farmacia", "id_contador", "cambio", "aprobado_por", "aprobado_at", "referencia"}
+CARPETA_GUARDS = Path(r"C:\ControlFarmacias\guards_aprobaciones_2bf")
+MODOS = ("informe", "registrar", "aplicar")
 
 
 def obtener_albaranes_por_contadores(contadores: list[int]):
@@ -168,11 +182,19 @@ def main(modo: str, argumento: str, salida: Path) -> int:
         return 0
 
     aprobacion_id = int(argumento)
-    guard = salida.parent / f"aplicar_aprobacion_{aprobacion_id}.guard"
-    if guard.exists():
-        registro["resultado"] = "NO_EJECUTADO_GUARD_EXISTENTE"
+    guard = CARPETA_GUARDS / f"{NOMBRE_FARMACIA}_aplicar_aprobacion_{aprobacion_id}.guard"
+    guard_anterior = salida.parent / f"aplicar_aprobacion_{aprobacion_id}.guard"
+    for existente in (guard, guard_anterior):
+        if existente.exists():
+            registro["resultado"] = "NO_EJECUTADO_GUARD_EXISTENTE"
+            guardar()
+            raise SystemExit(f"GUARD_EXISTENTE: {existente}")
+    ya = (cliente.table("albaranes_aprobaciones_aplicadas").select("aprobacion_id")
+          .eq("aprobacion_id", str(aprobacion_id)).execute().data or [])
+    if ya:
+        registro["resultado"] = "NO_EJECUTADO_YA_APLICADA"
         guardar()
-        raise SystemExit(f"GUARD_EXISTENTE: {guard}")
+        raise SystemExit(f"YA_APLICADA: {aprobacion_id}")
     [aprobacion] = (cliente.table("albaranes_aprobaciones").select("id,farmacia,id_contador,cambio")
                     .eq("id", str(aprobacion_id)).execute().data or [None])  # sin la 23 falla aquí, sin escribir
     if aprobacion is None or aprobacion["farmacia"] != NOMBRE_FARMACIA:
@@ -184,7 +206,9 @@ def main(modo: str, argumento: str, salida: Path) -> int:
         registro["resultado"] = "NO_EJECUTADO_ALBARAN_NO_ENCONTRADO_EN_FARMATIC"
         guardar()
         raise SystemExit("ALBARAN_NO_ENCONTRADO_EN_FARMATIC")
-    registro.update({"aprobacion": aprobacion, "farmatic": farmatic})
+    registro.update({"aprobacion": aprobacion, "farmatic": farmatic, "resultado": "EN_CURSO"})
+    guardar()  # si la salida no se puede escribir, se para aquí: sin guard ni RPC
+    CARPETA_GUARDS.mkdir(parents=True, exist_ok=True)
     with open(guard, "x", encoding="utf-8") as g:  # exclusivo: una sola ejecución por aprobación
         g.write(f"{datetime.now(timezone.utc).isoformat()} aprobacion {aprobacion_id}\n")
     try:
@@ -203,5 +227,15 @@ def main(modo: str, argumento: str, salida: Path) -> int:
     return 0 if registro["resultado"] == "APLICADA" else 3
 
 
+def argumentos(argv: list[str]) -> tuple[str, str, Path]:
+    """Exactamente ``<modo> <argumento> <salida.json>``; nada se conecta ni se crea si no cumple."""
+    if len(argv) != 3 or argv[0] not in MODOS:
+        raise SystemExit(f"USO: {MODOS} <argumento> <salida.json> (recibidos {len(argv)} argumentos)")
+    modo, argumento, salida = argv
+    if not salida.lower().endswith(".json") or Path(salida).is_dir():
+        raise SystemExit(f"SALIDA_NO_VALIDA: {salida}")
+    return modo, argumento, resync.ruta_fuera_del_repositorio(salida, ROOT)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2], resync.ruta_fuera_del_repositorio(sys.argv[3], ROOT)))
+    sys.exit(main(*argumentos(sys.argv[1:])))

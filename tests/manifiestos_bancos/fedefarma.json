@@ -1,0 +1,537 @@
+{
+ "banco": "fedefarma-local",
+ "descripcion": "Banco de Fedefarma (59 PDF de PIO, 2 DOCUMENTO_INCOMPLETO por el lector) de los tests del normalizador generico, fedefarma-local e identidad en PostgreSQL.",
+ "pdf": [
+  {
+   "sha256": "03ecadaed70e3fbfb15a8b85a73f45b7bacceaa1f351bc1f3d6aed831c53da60",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/1A DESENA/FEDE VTO 15.4.26 pio (1).pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "08c03d8a9cc1c600dd659b7ced7b1bc45d0ceb97079d92822c98e7408b058e80",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/3A DESENA/FEDE VTO 5.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "0a85bc3a2d5bf175e78630ed6f40a355f6462d463ea2ce99949bf9b4d31abc47",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/1A DESENA/FEDE VTO 5.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "0c2073deedbd74df6d22f25804d175aafc97fd69692368ce433f52104fc5235f",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/2A DESENA/FEDE VTO 25.4.26 PIO.PDF",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "10e2221c45cde5a5b6e1023fac6dae7072a18c3a889ba28bed1e0da8e7983f96",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/3A DESENA/FEDE VTO 5.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "11c5b3c5bb3281861b40545c4304dc0f7db26388aba81a4d112a0e654107ac59",
+   "raiz": "PIO",
+   "ruta": "2025/AGOST 25/FEDE VTO 25.8.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "12e4fdde5aa44b5258c7c167caa010d3468e8dd9b9e5b0867d1f3dc05afc3355",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/1A DESENA/FEDE VTO 15.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "1edaff09bc55615ef0ec0c32e3499dd400140d91773139583292a20b14bc869c",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/FEDE VTO 25.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "2619e9f83fbd4f468e65e5801c0d1036536515e23595b43b8e605ff09588684f",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/3A DESENA/FEDE VTO 5.11.25 PIO (1).pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "2d64ffe4599d88fff144c25919d82f98e6b44b8d644776365745a565a832806f",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/FEDE VTO 5.12.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "30c7d81d9f3398b0706cf8ca5baf1a0d3e5d56f354e3e960ceca1e19d1608304",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/3A DESENA/FEDE VTO 5.10.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "38ae7b38752583e480dbb81640da2089aae0609daadbe4925b66bc8108946c63",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/1A DESENA/FEDE VTO 15.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "447e3c9620b3480b5d0c9b95518d6359d0dc3c4c4ccb1f47269c421edf9f289f",
+   "raiz": "PIO",
+   "ruta": "GENER 26/2A DESENA/FEDE VTO 25.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "562735a2434580dda37a118fd62709b11a30cc25ab24da4e7fc4e28c21d3b8f4",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE VTO 15.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "5b627eb4adddaa0c9bdb358ee8ac0db6a9e87c55cf9d9bbf01ac44d2b06ae1a0",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/2A DESENA/FEDE VTO 5.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "5bd0f50080cc522ba9c04e528df67166c32206be420cad1bcb38ca26cd34e913",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/TELEFONOS FEDE ABRIL-MAIG PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "5c5e1437b71ad91ceff3c725dcc24712d3ac615855f69e71a1ea3be8e6eeadda",
+   "raiz": "PIO",
+   "ruta": "2025/SETEMBRE 25/1A DESENA/FEDE VTO 15.9.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "5dbb3bd55034cdcbe02b2f5d75a5620b5e9bedb996c1fdde5a90dc2aecd9e9b9",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/1A DESENA/FEDE VTO 15.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": true
+   }
+  },
+  {
+   "sha256": "62923ecd19af3c9fa7e6e03261cc0524babf31443cd70352649e90abad210bc1",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/1A DESENA/FEDE VTO 15.10.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "67321698be35b61904a5baeaaa92ba11972f8fc3d598156c38ab9b20bcdfe8dc",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/2A DESENA/FEDE VTO 25.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "691d8f2eb02b54b0b02b239c4ebc35e8f64f061c720aa2dc6f1d0947da5dead9",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/FEDE CUOTA SERVEIS PIO VTO 16.7.26.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "717b5c3dd6814a5ee30932baf0f526abc71859e0e643901833f07f0443caac6e",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/3A DESENA/VN2605-0003814.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "72bf721290454a6f9a43b9717b4e518e05de8d2788e353628801f0fcb120b26f",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/FEDE VTO 15.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "7380327909d2243ed7745e96e57a3a0e2d52cc6a77b763b6a1c507c049b5b6f6",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE VTO 5.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "7a04a32a105dad3e423113795770f5bd87d86fc53cf361cda47017cf28bb824c",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE PROTECCIO DADES OCTUBRE 26.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "7b664c7cda23797cecfc60aec19b9a8424ef0357d71b9859197ee0f3d2a143e7",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE SERVEIS COOP  VTO 15.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "86cf2ef88b23e2d27f4c027b5ee8c90001daf38db22109701d02dcad9551765d",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/2A DESENA/FEDE VTO 25.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "881d00753bbe6bad866b40ca54565863300864639ab7492711a2123cebf6b933",
+   "raiz": "PIO",
+   "ruta": "2025/OCTUBRE 25/2A DESENA/FEDE VTO 25.10.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "8a9fba8dafff8ae6d6cdc5283de09033ed6a93bacdb454f36fdc5d741ac945d0",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/FEDE VTO 5.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "8e5f1e9b91d36306947ff780f411929945f781f5251915f738460929d77cf434",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/2A DESENA/FEDE VTO 25.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "902da19eada89fb6425d64080a0f6e7c51517aa5b3eaba911e22d49b7e2350f3",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/1 DESENA/FEDE VTO 15.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "98f15768395f1a6aa1c8fe410a7c761074dff26cf655e8f2a8cfd2f876c5c7ac",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/1A DESENA/FEDE VTO 15.6.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "9ad6bb071bf458061d6589bd6a1359a563a279cca047350fbfd4ca34b3d80712",
+   "raiz": "PIO",
+   "ruta": "2025/NOVEMBRE 25/1A DESENA/FEDE VTO 15.11.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "9cf2ae811d4ab63235f77b9e950356e4f1d1f7c689ff7f146d931ae8354d80e1",
+   "raiz": "PIO",
+   "ruta": "2025/DESEMBRE 25/2A DESENA/FEDE VTO 25.12.25 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "9edf4c35ae27a76ccbd0ade3774cb9a1b423bf9c9fc7c443f7f7d738a48d39ea",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/2A DESENA/FEDE VTO 25.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "a0cc89db9f20f82e04d1bfcf9494e1b887a0c3b5e7c458652b942c3887127de3",
+   "raiz": "PIO",
+   "ruta": "GENER 26/2A DESENA/FEDE VTO 15.1.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "a25434f758e19dbc9ba2a2fc51aeac15586c5f3d25ccf27ea450e4b07aec2c09",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/2A DESENA/FEDE VTO 25.10.26 PIO.PDF",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "a630b08bb6df2d891943be138d4507db964b937974827a8939bfbd88479825a3",
+   "raiz": "PIO",
+   "ruta": "MARÇ 26/2A DESENA/FEDE VTO 25.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "a9376431bbfd70a2fa609714cb299def8b7fab763cbb6b9745e6eb9d04626cf8",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/1A DESENA/FEDE VTO 15.4.26 PIO MENSUALIDAD.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "a98d358aad17ae7edc6292b2e9e56d5bccbf55740a242761f373ffd99dd9cbcd",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE TELEFONOS VTO 15.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "ab66796e32eaf82a4fa04eb171f51822883f0c7ec8523f182b8c275652ffa886",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE TELEFONOS OCTUBRE 26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "bd211151c24ab2771546bada68145c0f5a938d9bb2fa7fdd930b17ac04200b9d",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/2A DESENA/FEDE VTO 25.6.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "bf0dd314742d52e61aea6156ccd6ec3b8d4a746563385b6ad740088853045e48",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/2A DESENA/FEDE VTO 25.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "c0b41f5950b748518007df18e21702e8fbcdeec864e93e50a6d4884f21a861c7",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/1A DESENA/FEDE TELEFONO VTO 15.4.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "c33996ee33008664e1fb397626a7883b3be73e821e4ea489e49f66e22c78bf4f",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/FEDE VTO 16.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "c96878e2fa4d3a7517f97637a2acbb4c5803e86a1d09675eb27d085a98c1b6f2",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/CARGO MENSUAL FEDE VTO 15.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "c9c1b1029cb6ada9b388bf806cda6ecc4f91654b96ee8574fd15f86b97c57472",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/3A DESENA/VN2605-0004590.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "d48964a71b96a6dc5fc29217e565b3a57c52c5b3ee56f2dfecb2e2561c5a28f7",
+   "raiz": "PIO",
+   "ruta": "MAIG 26/1A DESENA/FEDE VTO 15.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "d880b60009eb05fa3525fb732ddc40e62ac6061c73562044eb833d81a182f2c8",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/3A DESENA/FEDE VTO 5.3.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": true
+   }
+  },
+  {
+   "sha256": "dd37b51cf0426994f7e7699ab507db71e1b8f812a09eba90f6a240cd6659f42b",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/1A DESENA/FEDE VTO 30.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "e130b216ca28d347248014b5795a93a84df0eea547eb57daafda30b0abe0280b",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/FEDE VTO 5.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "e9bea97f9a2b384141304c92dfd8f318ee224707d203d823c3830999987b90f3",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/1A DESENA/FEDE VTO 15.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "eed523b751db4cd1e84275688b0eda3ac479c7cc771e762554d3bc620b5edda5",
+   "raiz": "PIO",
+   "ruta": "FEBRER 26/1A DESENA/FEDE VTO 15.2.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "f036ec1f85aec387e037d796e389300ac0264307ba73abf10eb625ac9b8bc2bd",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/FEDE SERVICIOS COOPERATIVOS MENSUAL PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "f9707a7e9aaddd16b793aab216b86e8d4bf241fc2d9d1f552eca1bfe029581b3",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/1A DESENA/FEDE VTO 15.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "fb2dcabdcaa3542553cd38219077bd7c785f5468759bb417d7815e647e81c32c",
+   "raiz": "PIO",
+   "ruta": "GENER 26/3A DESENA/FEDE VTO 5..2.26  PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "fbc3205d21616541b476fe9250550cce111607f0b3f5d4fb3aed0ebb78710c9d",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/FEDE VTO 5.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "fd4e511046384c2f2af054bec0d571b3069c145a30bc6c3c1c6861feaa867790",
+   "raiz": "PIO",
+   "ruta": "ABRIL 26/3A DESENA/FEDE VTO 5.5.26 PIO.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  },
+  {
+   "sha256": "fe88feb306e85effe9a9404edfd110a2e7d32fcc95253fdd319cbfbbe3821325",
+   "raiz": "PIO",
+   "ruta": "2025/JUNY 25/Documentació_Facturació_10-06-2025.pdf",
+   "esperado": {
+    "layout": "fedefarma-local",
+    "documento_incompleto": false
+   }
+  }
+ ]
+}

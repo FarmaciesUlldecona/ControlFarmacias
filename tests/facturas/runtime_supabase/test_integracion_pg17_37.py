@@ -9,7 +9,7 @@ Se comprueba:
   limpio (25) igual; la firma de 7 parametros tambien aplica la regla (lector null); lector no valido -> nada escrito;
   reprocesado tras el defecto -> PENDIENTE con 0 intentos; rollback con un documento ya en REVISION -> se queda;
 - sin la 37 (plantilla 36) el codigo detecta su ausencia y sigue la regla de la 17;
-- worker manual real con un PDF ilegible: EXTRACCION_LOCAL_ERROR, REVISION y lector alliance-local 1.3.2;
+- worker manual real con un PDF ilegible: EXTRACCION_LOCAL_ERROR, REVISION y lector alliance-local 1.3.5;
 - desplegar_37.py ensayado con el rol que imita al postgres de Supabase (norma 2BN-D), segundo intento revertido y
   rollback con la imitacion.
 Sin produccion ni Farmatic.
@@ -46,7 +46,7 @@ RUTA_37 = "sql/migrations/37_cf_defectos_directos_a_revision.sql"
 SCRIPT_37 = ROOT / "pruebas/auditoria_37/desplegar_37.py"
 FIRMA_8 = "public.cf_registrar_fallo_normalizacion(uuid,text,text,text,text,text,text,jsonb)"
 FIRMA_7 = "public.cf_registrar_fallo_normalizacion(uuid,text,text,text,text,text,text)"
-LECTOR = {"adaptador": "alliance-local", "version_adaptador": "1.3.2", "layout": None}
+LECTOR = {"adaptador": "alliance-local", "version_adaptador": "1.3.5", "layout": None}  # el registro (Pio, 2026-12-07)
 HUELLA_37 = {
     **CONSULTAS_HUELLA,
     "documentos": "select to_jsonb(d) from public.documentos_facturas d",
@@ -303,7 +303,12 @@ def test_worker_real_con_un_pdf_ilegible(pg17_nueva_base, tmp_path, plantilla, e
     [ejecucion] = pg.json(f"select {columnas} from public.normalizacion_ejecuciones where documento_id = {_lit(doc)}")
     assert (ejecucion["error_codigo"], ejecucion["error_detalle"]) == ("DocumentoNoAptoManual", "EXTRACCION_LOCAL_ERROR")
     if plantilla == "37":
-        assert ejecucion["lector"] == LECTOR
+        # Pieza 1 (desde el 2026-12-08, la ruta manual tiene Alliance y Cofares; desde el 2026-12-10, tambien Fedefarma):
+        # un PDF ilegible no tiene layout, asi que el fallo no se atribuye a ningun lector: sin adaptador y con la lista
+        # de autorizados.
+        assert ejecucion["lector"] == {"layout": None, "adaptador": None, "version_adaptador": None,
+                                       "autorizados": ["alliance-local 1.3.5", "cofares-local 2.2.2",
+                                                       "fedefarma-local 1.3.2"]}
 
 
 # --------------------------------------------------------------------------- despliegue

@@ -222,6 +222,35 @@ def r21_habilitada(lector: Any) -> bool:
     return lector.valor(SQL_VALOR_R21) is True
 
 
+SQL_COLUMNA_CONTRATO = ("select exists (select 1 from information_schema.columns where table_schema = 'public' "
+                        "and table_name = 'cf_configuracion' and column_name = 'contrato_minimo')")
+SQL_VALOR_CONTRATO = "select contrato_minimo from public.cf_configuracion where id"
+MODOS_CONTRATO = ("APAGADO", "SOMBRA", "BLOQUEANTE")
+
+
+def modo_contrato_minimo(lector: Any) -> str:
+    """Contrato minimo (FACTURAS-0, migracion 42; DECISION DE PIO del 2026-11-28): ``APAGADO``, ``SOMBRA`` o
+    ``BLOQUEANTE``. Como ``r20_habilitada``: primero ``information_schema`` y la columna solo si existe. Sin la 42, o
+    con un valor desconocido, ``APAGADO`` (el comportamiento de antes de la 42)."""
+    if lector.valor(SQL_COLUMNA_CONTRATO) is not True:
+        return "APAGADO"
+    valor = lector.valor(SQL_VALOR_CONTRATO)
+    return valor if valor in MODOS_CONTRATO else "APAGADO"
+
+
+SQL_COLUMNA_AVISO = ("select exists (select 1 from information_schema.columns where table_schema = 'public' "
+                     "and table_name = 'cf_configuracion' and column_name = 'aviso_proveedor_sin_lector')")
+SQL_VALOR_AVISO = "select aviso_proveedor_sin_lector is true from public.cf_configuracion where id"
+
+
+def aviso_sin_lector_habilitado(lector: Any) -> bool:
+    """Aviso ``PROVEEDOR_SIN_LECTOR`` (FACTURAS-0, migracion 42): solo con la 42 y su marca a ``true`` (la 42 la crea a
+    ``false``). Primero ``information_schema`` y la columna solo si existe."""
+    if lector.valor(SQL_COLUMNA_AVISO) is not True:
+        return False
+    return lector.valor(SQL_VALOR_AVISO) is True
+
+
 FIRMA_FALLO_37 = "public.cf_registrar_fallo_normalizacion(uuid,text,text,text,text,text,text,jsonb)"
 SQL_MIGRACION_37 = (
     f"select to_regprocedure('{FIRMA_FALLO_37}') is not null and exists (select 1 from information_schema.columns "
@@ -235,6 +264,17 @@ def defectos_37_en_bd(lector: Any) -> bool:
     lectura. Sin la 37 el codigo llama a la firma de 7 parametros de la 17, como antes.
     """
     return lector.valor(SQL_MIGRACION_37) is True
+
+
+FIRMA_MARCA_48 = "public.cf_marca_servicio_valida(jsonb)"
+SQL_MIGRACION_48 = f"select to_regprocedure('{FIRMA_MARCA_48}') is not null"
+
+
+def servicio_48_en_bd(lector: Any) -> bool:
+    """Migracion 48 (FACTURA DE SERVICIO, DECISIONES DE PIO del 2026-12-11): la funcion que valida la marca
+    ``servicio`` presente. Solo catalogo (``to_regprocedure``, nunca falla). Sin la 48, ninguna factura se marca y
+    Fedefarma de noche sigue con F2 (a)."""
+    return lector.valor(SQL_MIGRACION_48) is True
 
 
 def simular_conciliacion(lector: LectorReadOnly, factura_id: str, disparador: str = "AUTOMATICO") -> dict[str, Any]:

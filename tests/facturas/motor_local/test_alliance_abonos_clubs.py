@@ -2,14 +2,13 @@
 
 "ABONOS CLUBS" es ABONO solo si el importe de su fila es negativo; si no, el sentido sigue null (falla cerrado). El
 sentido sale del literal decidido por Pio, no del signo (el signo es solo la condicion). Las decisiones previas
-(SERVICIO BASICO y CONDIC. COMERCIAL -> CARGO) no cambian. PDF real: espejo local de Drive, solo lectura; sin el
-fichero, el test se salta. Sin produccion, Supabase ni Farmatic.
+(SERVICIO BASICO y CONDIC. COMERCIAL -> CARGO) no cambian. PDF real: espejo local de Drive, solo lectura, buscado por sha
+(espejo_local: se salta solo si falta el espejo entero; si falta el PDF, falla). Sin produccion, Supabase ni Farmatic.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
+from espejo_local import pdf_por_sha
 
 from src.facturas.motor_local.adaptadores.alliance import (
     AdaptadorAlliance,
@@ -18,7 +17,8 @@ from src.facturas.motor_local.adaptadores.alliance import (
 from src.facturas.motor_local.backend.pdfium import BackendPdfium
 from src.facturas.motor_local.servicio import MotorDocumentoLocal
 
-PDF_08006123 = Path(r"C:\GoogleDrive\FACTURES PIO\MAIG 26\3A DESENA\ALLIANCE VTO 20.7-6.8-6.9-20.10 PIO.pdf")
+# MAIG 26\3A DESENA\ALLIANCE VTO 20.7-6.8-6.9-20.10 PIO.pdf (solo informativo: se busca por sha).
+SHA_08006123 = "87f6e1e1f83d"
 
 
 def test_version_1_3_2():
@@ -51,9 +51,7 @@ def test_decisiones_previas_sin_cambios(importe):
 
 
 def test_pdf_real_08006123_abonos_clubs_sale_abono():
-    if not PDF_08006123.exists():
-        pytest.skip(f"espejo local ausente: {PDF_08006123}")
-    resultado = MotorDocumentoLocal(BackendPdfium()).extraer(PDF_08006123)
+    resultado = MotorDocumentoLocal(BackendPdfium()).extraer(pdf_por_sha(SHA_08006123))
     [factura] = [f for f in resultado.facturas if f["segmento"]["identidad"] == "08006123"]
     [mov] = [m for m in factura["movimientos"] if m["descripcion_literal"]["valor"] == "ABONOS CLUBS"]
     assert mov["importe"]["valor"] == -1582.29

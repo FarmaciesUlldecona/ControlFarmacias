@@ -79,6 +79,11 @@ ejecutar y registrar los tests y la barrera de commit (`.claude/`); **no toca pr
   | `total` | sin `-m` | `completa`, `historica` y `rapida` |
 
   En todos se exigen `tests/` completo, sin `-k`, todo lo colectado ejecutado y ningún `pg17_local` omitido.
+- **Cambiado por PERMISOS-1 (DECISIÓN DE PIO, 2026-11-27):** la histórica es obligatoria (exacta) **solo** si el
+  commit toca `sql/migrations/`, un `desplegar_*` o `preflight*` de `pruebas/`, `pg17_local.py`, el `conftest.py`
+  de `runtime_supabase`, un módulo de `SUITE_HISTORICA`, `conciliacion.py`, `repositorios.py` o `puerta_git.py`.
+  Se retiran la regla semanal, `pruebas/auditoria_2at/` y el resto de `sql/`. Vigente: `REGLAS_CRITICAS`
+  («Hito SUITE»). Lo que sigue es el diseño original.
 - **Cuándo es obligatoria la histórica** (la barrera lo comprueba en cada commit de código):
   - **por rutas tocadas:** si el cambio toca `sql/`, `pg17_local.py`, el `conftest.py` de `runtime_supabase`, un
     `desplegar_*` o un `preflight*` de `pruebas/`, `pruebas/auditoria_2at/`, `src/facturas/runtime_supabase/puerta_git.py`
@@ -173,3 +178,75 @@ workers (sin 12).
 - **Familias:** cada módulo `pg17_local` es su propia familia, salvo los tres de Trabajadores (31, 33 y 34), que
   comparten la cadena de plantillas y van juntos. La serie 2BP queda sola.
 - La histórica (127 tests) se mide con la suite final del hito.
+
+### 5.1 Medición y mejoras del 2026-12-13 (DECISIONES DE PIO)
+
+La completa había pasado de 9:09 (20/11) a ~17–20 min. Medida única de la completa (8 workers, `4047528`): 4811
+passed en **17:00**, suma por test 132,8 min (PG17 78,9; lectura de PDF 51,8). El aumento venía sobre todo de los
+módulos de bancos de PDF: sus fixtures de módulo se recalculaban en cada worker que recibía un test de ese módulo
+(~28 min de suma repetidos).
+
+**Mejora A (aprobada, commit `90358e1`):** cada módulo de banco de PDF (`tests/grupos_banco_pdf.py`, 11 módulos) en
+un solo worker (`xdist_group`). La suma de PDF bajó de 51,8 a 28,8 min, pero la pared no (17:17): el límite es un
+recurso compartido.
+
+**D: número de workers** (completa, mismo árbol, una ejecución cada vez):
+
+| Workers | Resultado | Pared | Suma por test | Docker (máx.) |
+|---|---|---|---|---|
+| 8 (con A) | 4815 passed | 17:17 | 120,9 min | — |
+| 10 | 4815 passed | 17:11 | 145,4 min | 6,1 GB / 16, 13 contenedores |
+| 12 | 4815 passed | 18:12 | 178,5 min | 6,8 GB / 16, 14 contenedores |
+
+La suma crece casi en proporción a los workers (~15 min × N/8): cada worker de más ralentiza a los demás. La
+memoria de Docker y el tmpfs no se acercaron al límite. **Se queda en 8.** No se lanzó la segunda ejecución a 12
+(no podía adoptarse siendo más lenta).
+
+**Muestra PG17** (67 tests de `_48`, `_r22` y `conciliacion_manual_2av`, en serie, 131,6 s) y micro-medición en un
+contenedor desechable:
+
+| Operación | Por `docker exec` | Por una sesión ya abierta |
+|---|---|---|
+| Crear una base desde la plantilla | 264 ms | 44 ms |
+| Borrar una base | 239 ms | 13 ms |
+| Abrir sesión y primera sentencia | 176–208 ms | `\connect` + sentencia: 13,6 ms |
+| Sentencia en una sesión viva | — | 3 ms |
+
+Cadena de plantillas 16→48: ~20,5 s por worker. El venv no tiene `psycopg2` ni `psycopg`.
+
+**P1 (aprobada, commit `86d3407`):** las bases se crean y borran con `CREATE DATABASE … TEMPLATE` y
+`DROP DATABASE IF EXISTS … WITH (FORCE)` por una sesión larga sobre `postgres` en cada contenedor
+(`pg17_local.crear_base`/`borrar_base`). Completa, 8 workers, una detrás de otra:
+
+| Completa | Resultado | Pared | Suma por test | Suma PG17 |
+|---|---|---|---|---|
+| Antes (`90358e1`) | 4815 passed | 13:55 | 96,6 min | 71,2 min |
+| Después (`86d3407`) | 4823 passed | 13:06 | 89,8 min | 63,8 min |
+
+La estimación era de 2–2,5 min de pared; salieron 49 s: la muestra era en serie y en paralelo parte del coste de
+`docker exec` ya se solapaba. La carga del equipo varía mucho entre ejecuciones (la misma completa: 17:17 por la
+mañana, 13:55 por la tarde): solo valen comparaciones antes/después seguidas.
+
+**Descartadas:**
+- **B** (caché del texto de los PDF por ejecución) y **C** (cadena PG17 una vez por ejecución, compartida entre
+  workers): no, por ahora.
+- **P2** (una sesión larga por contenedor que cambia de base con `\connect` en vez de un `docker exec psql` nuevo por
+  base): estimación 0,5–1 min de pared. Revisados los tests de bloqueos y conexiones: `_locks` lee columnas de
+  bloqueo de las tablas, `test_integracion_pg17_2ar.py` cuenta conexiones `%worker%` (las del harness son
+  `cf_pg17_test`), ningún test abre conexiones concurrentes a la misma base. Riesgos: conectarse a `postgres` antes de
+  crear o borrar bases; un error mata la sesión compartida (se reabre). Pio: no; se deja aquí.
+- **Conexión directa por TCP:** exige un driver que no está en el venv y rompe el `--network none` del contenedor
+  principal.
+- **Agrupar sentencias:** < 0,5 min (una ida y vuelta en sesión viva cuesta 3 ms).
+
+**Diseño guardado, no implementado (Pio, 2026-12-13): quitar el segundo revisor.** Con el orden «rápida → revisor →
+completa → histórica → commit», el primer revisor da FAIL solo en T2 (aún no hay suite) y hace falta otro revisor
+sobre la misma huella. T2 solo consulta el registro de suites (`tests/consultar_suite.py`), lo mismo que ya exige
+`barrera_commit` (`.claude/hooks/barreras_agentes.py`). Diseño: si todas las líneas no PASS de la huella son FAIL
+con `reglas_fail` exactamente `["T2"]` (sin INCONCLUSO sin PASS posterior ni líneas sin `reglas_fail`), la barrera
+no bloquea por el revisor y pasa a sus comprobaciones de suite (completa en verde y, si se exige, histórica sobre la
+misma huella: base + sha256 de cada ruta cambiada, también sin rastrear o borrada, igual al inicio y al fin de
+pytest y en el commit), registrando «T2 cubierto por la suite». Riesgos: un estado «FAIL admitido» que podría
+ampliarse por error (mitigación: lista cerrada `{T2}` y tests de cada combinación); se pierde la segunda mirada del
+revisor a la suite, que no añade nada a la barrera. Ahorro: un revisor por commit de código. Toca `.claude/hooks`:
+**se mantiene el segundo revisor** hasta que Pio decida retomarlo.

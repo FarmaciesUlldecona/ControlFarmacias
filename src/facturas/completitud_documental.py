@@ -24,7 +24,7 @@ COBERTURA_ADAPTADORES = {
     "dermofarm-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
     "gas-casa-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
     "pierre-fabre-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
-    "suavinex-historico-local": "COBERTURA_PARCIAL_FAIL_CLOSED",
+    "suavinex-local": "COBERTURA_PARCIAL_FAIL_CLOSED",  # sustituye a suavinex-historico-local (Pio, 2026-11-28); completitud propia (Pio, 2026-11-30)
 }
 
 
@@ -59,7 +59,7 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
         for factura in facturas if isinstance(factura, Mapping)
         for i in factura.get("incidencias", []) if isinstance(i, Mapping)
     )
-    layouts_validos = bool(facturas) and all(f.get("layout") for f in facturas)
+    layouts_validos = bool(facturas) and all(isinstance(f, Mapping) and f.get("layout") for f in facturas)
     segmentos_cubiertos = bool(segmentos) and len(facturas) == len(segmentos)
     estructura_valida = not bloqueantes and layouts_validos and segmentos_cubiertos
 
@@ -68,7 +68,28 @@ def evaluar_completitud_local(adapter_id, documento, segmentos, facturas, incide
     if adapter_id == "cofares-local":
         return estructura_valida and len(documento.paginas) == 1
     if adapter_id == "fedefarma-local":
-        return estructura_valida and all(s.paginas[0] == s.paginas[-1] for s in segmentos)
+        # fedefarma-local 1.3.0: admite facturas de mercancía en varias páginas (mismo número de factura impreso en
+        # todas); si no lo demuestra, la factura sale sin layout y la estructura no es válida.
+        return estructura_valida
     if adapter_id == "logista-pharma-local":
         return estructura_valida and len(documento.paginas) == 1
+    if adapter_id == "suavinex-local":
+        # DECISION DE PIO (2026-11-30): completitud de Suavinex. Facturas planas (sin layout): una por segmento, con sus
+        # paginas, numero y total, sin incidencias bloqueantes y con todos sus controles internos en OK (suma de
+        # lineas, bases, cuotas, neto + impuestos = total, vencimientos).
+        # Revisor (Pio, 2026-11-30): un elemento sin la forma esperada (factura, incidencia o control que no es un
+        # Mapping) hace fallar la completitud; no se salta.
+        if not all(isinstance(i, Mapping) for i in incidencias) or not all(isinstance(f, Mapping) for f in facturas):
+            return False
+        for f in facturas:
+            controles = f.get("controles")
+            incidencias_factura = f.get("incidencias") or []
+            totales = f.get("totales")
+            if (not isinstance(incidencias_factura, list) or not all(isinstance(i, Mapping) for i in incidencias_factura)
+                    or not isinstance(controles, list) or not controles
+                    or not all(isinstance(c, Mapping) and c.get("resultado") == "OK" for c in controles)
+                    or not f.get("paginas") or not isinstance(f.get("numero_factura"), Mapping)
+                    or not isinstance(totales, Mapping) or not isinstance(totales.get("total"), Mapping)):
+                return False
+        return not bloqueantes and segmentos_cubiertos
     return False

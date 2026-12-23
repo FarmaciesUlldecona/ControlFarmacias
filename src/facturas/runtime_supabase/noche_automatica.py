@@ -12,12 +12,13 @@ Una noche:
 - ``SOMBRA``: flags apagados; solo lectura mas la fila de resumen (unica escritura, decision de Pio). Informa de
   lo que haria: documentos en cola y simulacion del n.o 1 de conciliacion.
 - ``REAL``: ruta AUTOMATICA (claims ``AUTOMATICO``, que exigen los flags en la BD) con el compositor automatico
-  (autoridad solo Alliance certificada, D1). Cada fase solo corre con su flag encendido.
+  (autoridad solo Alliance certificada, D1; Alliance y Cofares desde el 2026-12-09). Cada fase solo corre con su
+  flag encendido.
 
 Paradas (cortan la noche): puerta fallida, excepcion, huerfano (NORMALIZANDO o claim vivo), documento o factura
 reclamados distintos del previsto, resultado real distinto del simulado, fila ajena cambiada. Para revisar (fin de
-la conciliacion de esa noche, sin reclamar): n.o 1 que simula un resultado distinto de CONCILIADA (D2), que no es
-Alliance o con una revision R18 pendiente. Defectos (R3) y no soportados (R2): se anotan. Limites (D5): 5 + 5 hasta
+la conciliacion de esa noche, sin reclamar; con la pieza 2, se aparta y se sigue): n.o 1 que simula un resultado
+distinto de CONCILIADA (D2), que no es Alliance ni Cofares o con una revision R18 pendiente. Defectos (R3) y no soportados (R2): se anotan. Limites (D5): 5 + 5 hasta
 3 noches REAL buenas seguidas, despues 20 + 20; 60 minutos. Nunca se reintenta ni se arregla nada.
 """
 from __future__ import annotations
@@ -31,11 +32,12 @@ import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
-from .conciliacion import PROVEEDOR_CANONICO_ALLIANCE, canonicalizar_proveedor
+from .conciliacion import (PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES, PROVEEDOR_CANONICO_FEDEFARMA,
+                           canonicalizar_proveedor)
 from .lectura_readonly import (
     SQL_COLA_NORMALIZACION,
     SQL_SELECTOR_CONCILIACION,
@@ -58,6 +60,14 @@ TAREAS_PREVIAS = ("ControlFarmacias - Importar facturas", "Sincronización Contr
 # C7 (H7): la de Cashflow (23:45) no es previa ni obligatoria; solo no puede estar en ejecucion.
 TAREA_CASHFLOW = "ControlFarmacias - Importar Cashflow"
 RESULTADO_EN_EJECUCION = 267009
+# Pieza 2 de Cofares (orden de Pio del 2026-12-07; D-C aprobada): la noche aparta la n.o 1 que no concilia (proveedor
+# sin conciliacion nocturna, R18 pendiente o DIFERENCIA simulada), la anota para revisar SIN reclamarla y sigue con la
+# siguiente, reclamando con el claim de la migracion 46 que salta las apartadas. Solo actua si la funcion de la 46
+# existe (deteccion de solo lectura); si no, la noche corta como siempre.
+# Encendida por DECISION DE PIO del 2026-12-09 (N3), con la autoridad nocturna de Cofares.
+APARTAR_EN_CONCILIACION = True
+FUNCION_CLAIM_APARTANDO = "cf_reclamar_factura_conciliacion_apartando"
+MAX_APARTADAS = 20  # el mismo tope que la funcion de la 46
 # Valores certificados (R11, 2AZ; tolerancia documental 0,05).
 TOLERANCIAS_CERTIFICADAS = {
     "tolerancia_conciliacion": Decimal("0.0500"),
@@ -84,9 +94,12 @@ TABLAS_PAGOS = frozenset({"vencimientos_marcas_pago", "proveedores_forma_pago", 
 # ajenas a facturas. Como Pagos: se informan aparte y no hacen fallar el veredicto. Solo se leen las que existen.
 # H7b (migracion 40; pruebas/auditoria_h7b/DISENO.md §4): conceptos, recurrentes, apuntes y su historial, escritos por
 # la web; hasta desplegar la 40 no existen y no se leen.
+# H7-LAB-1 (migracion 51 de la web, decision 5 de Pio del 2026-12-14): fila del Cashflow por CIF, escrita por la web
+# (altas y bajas de Pio a cualquier hora); hasta desplegar la 51 no existe y no se lee. Sin esto, un alta durante la
+# noche seria una fila ajena del 2AX y pararia la noche (revision de la 51, 2026-12-16).
 TABLAS_CASHFLOW = frozenset({"cf_cashflow_importaciones", "cf_cashflow_cuentas", "cf_cashflow_importes",
                              "cf_cashflow_saldos", "cf_cashflow_conceptos", "cf_cashflow_recurrentes",
-                             "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial"})
+                             "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial", "cf_cashflow_cif_fila"})
 # Fuera del snapshot 2AX: la propia tabla de resumen, Trabajadores, Pagos y Cashflow (se leen aparte,
 # ``snapshot_aparte``).
 TABLAS_FUERA_DEL_SNAPSHOT = frozenset({TABLA_RESUMEN}) | TABLAS_TRABAJADORES | TABLAS_PAGOS | TABLAS_CASHFLOW
@@ -142,6 +155,20 @@ class Noche:
             "defectos": sum(d["clase"] == "DEFECTO" for d in self.documentos),
             "conciliadas": len(self.conciliaciones),
         }
+
+    def servicio(self) -> dict:
+        """Migracion 48: facturas de servicio guardadas sin conciliacion esta noche. Solo para informe.json y
+        resumen.txt: la fila de cf_noches_automaticas tiene columnas fijas (32) y no lo lleva."""
+        marcadas = [d["servicio"] for d in self.documentos
+                    if d.get("clase") == "ALLIANCE" and isinstance(d.get("servicio"), dict)]
+        importes = [m.get("importe") for m in marcadas]
+        try:
+            importe = str(sum((Decimal(str(i)) for i in importes), Decimal("0")))
+        except (InvalidOperation, TypeError, ValueError):
+            importe = None
+        return {"facturas": sum(int(m.get("facturas") or 0) for m in marcadas), "importe": importe,
+                "por_documento": [{"documento_id": d["documento_id"], **d["servicio"]} for d in self.documentos
+                                  if d.get("clase") == "ALLIANCE" and isinstance(d.get("servicio"), dict)]}
 
 
 # --------------------------------------------------------------------------- lecturas
@@ -236,6 +263,19 @@ def _factura(lector: LectorReadOnly, factura_id: str) -> dict:
 def es_alliance(simulacion: dict) -> bool:
     """Grupo Alliance/SAFA/Cencora con el mismo criterio que la conciliacion (R19)."""
     return any(canonicalizar_proveedor(simulacion.get(k)) == PROVEEDOR_CANONICO_ALLIANCE
+               for k in ("proveedor_nombre", "proveedor_literal"))
+
+
+# Proveedores que la noche concilia (lista cerrada). Cofares desde el 2026-12-09 (DECISION DE PIO, N1); Fedefarma
+# desde el 2026-12-11 (DECISION DE PIO, N1; tope de apartadas sin cambios, F3); el motivo de los demas sigue siendo
+# ``NO_ALLIANCE`` (N2, por compatibilidad de los informes).
+PROVEEDORES_CONCILIACION_NOCTURNA = frozenset({PROVEEDOR_CANONICO_ALLIANCE, PROVEEDOR_CANONICO_COFARES,
+                                               PROVEEDOR_CANONICO_FEDEFARMA})
+
+
+def concilia_de_noche(simulacion: dict) -> bool:
+    """Alliance, Cofares o Fedefarma, con el mismo criterio de identidad que la conciliacion."""
+    return any(canonicalizar_proveedor(simulacion.get(k)) in PROVEEDORES_CONCILIACION_NOCTURNA
                for k in ("proveedor_nombre", "proveedor_literal"))
 
 
@@ -454,7 +494,46 @@ def puertas_tareas(info: dict, fecha: dt.date) -> list[str]:
 # --------------------------------------------------------------------------- fases
 
 
+def _repositorio_normalizacion(worker) -> Any:
+    return getattr(getattr(worker, "normalizacion", None), "repositorio", None)
+
+
+def aviso_proveedor_sin_lector(documento_id: str, ejecucion: dict) -> dict:
+    """FACTURAS-0 (migracion 42, DISENO §4): entrada informativa de para_revisar para un documento no soportado. El
+    motivo sale del emisor guardado con el fallo (37) y del maestro de emisores; sin emisor, EMISOR_NUEVO (falla
+    cerrado). Sin IA y sin cambio de estado: el documento sigue en PROVEEDOR_NO_SOPORTADO."""
+    from src.facturas.certificacion.emisor import motivo_aviso
+
+    lector = ejecucion.get("lector") if isinstance(ejecucion.get("lector"), dict) else {}
+    identificacion = lector.get("emisor") if isinstance(lector.get("emisor"), dict) else None
+    motivo, maestro = motivo_aviso(identificacion)
+    return {"tipo": "PROVEEDOR_SIN_LECTOR", "documento_id": documento_id,
+            "cif_emisor": (identificacion or {}).get("cif"),
+            "proveedor_maestro": maestro["proveedor"] if maestro else None,
+            "layout_reconocido": lector.get("layout"), "motivo": motivo}
+
+
+def _exigir_contrato_determinable(repositorio, antes_de_reclamar: bool) -> None:
+    """Fallo cerrado del contrato minimo (decision de Pio del 2026-11-28): con BLOQUEANTE configurado en las puertas,
+    antes de cada claim se vuelve a detectar el modo y, si no se puede leer o no es BLOQUEANTE, la noche para sin
+    reclamar. Despues del claim, si la persistencia lo vio asi (el documento no se persistio), la noche tambien para."""
+    from src.facturas.certificacion.contrato import BLOQUEANTE
+
+    from .repositorios import ContratoMinimoNoDeterminable
+
+    if repositorio is None or getattr(repositorio, "contrato_configurado", None) != BLOQUEANTE:
+        return
+    if antes_de_reclamar:
+        try:
+            repositorio.modo_contrato()
+        except ContratoMinimoNoDeterminable as exc:
+            raise Parada(f"{exc}; antes de reclamar") from exc
+    elif getattr(repositorio, "contrato_no_determinable", False):
+        raise Parada("CONTRATO_MINIMO_NO_DETERMINABLE: configurado BLOQUEANTE; durante la persistencia")
+
+
 def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin: dt.datetime) -> None:
+    repositorio = _repositorio_normalizacion(worker)
     while len(noche.documentos) < limite:
         if entorno.reloj() >= fin:
             noche.fin_por_limite = True
@@ -465,7 +544,13 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
                 return
             previsto = cola[0][0]
             antes = _documento(lector, previsto)
+        if repositorio is not None and hasattr(repositorio, "ultimo_contrato"):
+            repositorio.ultimo_contrato = None
+        if repositorio is not None and hasattr(repositorio, "ultimo_servicio"):
+            repositorio.ultimo_servicio = None
+        _exigir_contrato_determinable(repositorio, antes_de_reclamar=True)
         reclamado = worker.normalizacion.ejecutar_una()
+        _exigir_contrato_determinable(repositorio, antes_de_reclamar=False)
         with entorno.abrir_lectura() as lector:
             despues = _documento(lector, previsto)
             op = _operacion(lector)
@@ -485,22 +570,39 @@ def _fase_normalizacion(entorno: Entorno, noche: Noche, worker, limite: int, fin
             raise Parada(f"ESTADO_DOCUMENTO_INESPERADO:{previsto}:{estado}")
         registro = {"documento_id": previsto, "estado": estado, "clase": clase, "facturas": despues["facturas"],
                     "intentos": despues["intentos"], "ejecucion": ejecucion}
+        # Migracion 42: resultado del contrato minimo (SOMBRA o BLOQUEANTE) de este documento; solo en el informe.
+        contrato = getattr(repositorio, "ultimo_contrato", None)
+        if contrato is not None:
+            registro["contrato_minimo"] = contrato
+        # Migracion 48: facturas de servicio marcadas en este documento (solo si se persistio).
+        servicio = getattr(repositorio, "ultimo_servicio", None)
+        if clase == "ALLIANCE" and isinstance(servicio, dict) and servicio.get("facturas"):
+            registro["servicio"] = servicio
         noche.documentos.append(registro)
         if clase == "DEFECTO":
             noche.para_revisar.append({"tipo": "DEFECTO", "documento_id": previsto, "estado": estado,
                                        "intentos": despues["intentos"], "motivo": motivo_defecto(ejecucion),
                                        "ejecucion": ejecucion})
+        elif clase == "NO_SOPORTADO" and cfg.get("aviso_proveedor_sin_lector") is True:
+            noche.para_revisar.append(aviso_proveedor_sin_lector(previsto, ejecucion))
     noche.fin_por_limite = True
 
 
-def _n1_conciliacion(lector: LectorReadOnly, modo_claim: str) -> tuple[str | None, dict | None, str | None]:
-    """Devuelve (factura, simulacion, motivo_para_revisar) del n.o 1 del orden oficial."""
-    cola = _cola_conciliacion(lector, modo_claim)
+def claim_apartando_disponible(lector: LectorReadOnly) -> bool:
+    """Deteccion de solo lectura de la funcion de la migracion 46."""
+    return lector.valor("select exists(select 1 from pg_proc where pronamespace = 'public'::regnamespace "
+                        "and proname = %s)", (FUNCION_CLAIM_APARTANDO,)) is True
+
+
+def _n1_conciliacion(lector: LectorReadOnly, modo_claim: str,
+                     apartadas: tuple[str, ...] = ()) -> tuple[str | None, dict | None, str | None]:
+    """Devuelve (factura, simulacion, motivo_para_revisar) del n.o 1 del orden oficial (sin las ya apartadas)."""
+    cola = [f for f in _cola_conciliacion(lector, modo_claim) if f not in apartadas]
     if not cola:
         return None, None, None
     factura = cola[0]
     simulacion = simular_conciliacion(lector, factura, "AUTOMATICO")
-    if not es_alliance(simulacion):
+    if not concilia_de_noche(simulacion):
         return factura, simulacion, "NO_ALLIANCE"
     r18 = revisiones_r18_que_afectan(lector, factura)
     if r18:
@@ -520,18 +622,31 @@ def _anotar_para_revisar(noche: Noche, factura: str, simulacion: dict, motivo: s
 
 
 def _fase_conciliacion(entorno: Entorno, noche: Noche, worker, limite: int, fin: dt.datetime) -> None:
+    apartar: bool | None = None if APARTAR_EN_CONCILIACION else False
+    apartadas: list[str] = []
     while len(noche.conciliaciones) < limite:
         if entorno.reloj() >= fin:
             noche.fin_por_limite = True
             return
         with entorno.abrir_lectura() as lector:
-            factura, simulacion, motivo = _n1_conciliacion(lector, "AUTOMATICO")
+            if apartar is None:
+                apartar = claim_apartando_disponible(lector)
+            factura, simulacion, motivo = _n1_conciliacion(lector, "AUTOMATICO", tuple(apartadas))
         if factura is None:
             return
         if motivo is not None:
             _anotar_para_revisar(noche, factura, simulacion, motivo)
-            return
-        reclamada = worker.conciliacion.ejecutar_una()
+            # Sin la pieza 2 (o con el tope de apartadas lleno), la noche corta aqui, como siempre.
+            if not apartar or len(apartadas) >= MAX_APARTADAS:
+                return
+            apartadas.append(factura)
+            continue
+        if apartadas:
+            # La simulada es la n.o 1 sin las apartadas: el claim de la 46 debe devolver esa misma; si no, la
+            # comprobacion de abajo (resultado real frente a simulado) para la noche.
+            reclamada = worker.conciliacion.ejecutar_una(apartadas=tuple(apartadas))
+        else:
+            reclamada = worker.conciliacion.ejecutar_una()
         with entorno.abrir_lectura() as lector:
             despues = _factura(lector, factura)
             op = _operacion(lector)
@@ -587,6 +702,8 @@ def _escribir_informe(entorno: Entorno, noche: Noche) -> str:
         "puertas": noche.puertas, "contadores": noche.contadores(), "documentos": noche.documentos,
         "conciliaciones": noche.conciliaciones, "para_revisar": noche.para_revisar, "sombra": noche.sombra,
         "postcheck": noche.postcheck, "cola_restante": noche.cola_restante,
+        # Migracion 48: fuera de contadores() (la fila de cf_noches_automaticas tiene columnas fijas).
+        "servicio": noche.servicio(),
     }
     ruta = carpeta / "informe.json"
     ruta.write_text(json.dumps(informe, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
@@ -596,8 +713,13 @@ def _escribir_informe(entorno: Entorno, noche: Noche) -> str:
         f"Documentos: {c['documentos_reclamados']} (Alliance {c['alliance_persistidos']}, facturas "
         f"{c['facturas_creadas']}; no soportados {c['no_soportados']}; defectos {c['defectos']})",
         f"Conciliadas: {c['conciliadas']}",
+        f"Facturas de servicio sin conciliacion: {noche.servicio()['facturas']}",
         f"Para revisar: {len(noche.para_revisar)}",
         *(f"  - {p['tipo']}: {p.get('numero_factura') or p.get('documento_id')}" for p in noche.para_revisar),
+        # Migracion 42 (DISENO de FACTURAS-0 §4): una linea propia por cada emisor nuevo.
+        *(f"Emisor nuevo: {p.get('cif_emisor') or 'sin CIF identificado'} (documento {p.get('documento_id')})"
+          for p in noche.para_revisar
+          if p.get("tipo") == "PROVEEDOR_SIN_LECTOR" and p.get("motivo") == "EMISOR_NUEVO"),
         f"Cola restante: {noche.cola_restante}",
         f"Postcheck: {noche.postcheck.get('veredicto', 'NO_EJECUTADO')}",
     ]
@@ -661,7 +783,9 @@ def ejecutar_noche(modo: str, entorno: Entorno) -> int:
                 tolerancia_conciliacion=Decimal(str(cfg["tolerancia_conciliacion"])),
                 tolerancia_suelo=Decimal(str(cfg["conciliacion_tolerancia_suelo"])),
                 tolerancia_por_albaran=Decimal(str(cfg["conciliacion_tolerancia_por_albaran"])),
-                tolerancia_tope=Decimal(str(cfg["conciliacion_tolerancia_tope"])))
+                tolerancia_tope=Decimal(str(cfg["conciliacion_tolerancia_tope"])),
+                # Migracion 42 (decision de Pio del 2026-11-28): el modo leido en la sesion de las puertas.
+                contrato_minimo_configurado=cfg.get("contrato_minimo"))
             worker = entorno.construir_worker(configuracion)
             if configuracion.normalizacion_automatica:
                 _fase_normalizacion(entorno, noche, worker, docs, fin)
@@ -807,6 +931,30 @@ def _37_en_bd(conexion) -> bool:
         return defectos_37_en_bd(lector)
 
 
+def _48_en_bd(conexion) -> bool:
+    """Migracion 48 (FACTURA DE SERVICIO): la funcion que valida la marca ``servicio`` presente."""
+    from .lectura_readonly import servicio_48_en_bd, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return servicio_48_en_bd(lector)
+
+
+def _contrato_en_bd(conexion) -> str:
+    """Migracion 42 (FACTURAS-0): modo del contrato minimo; sin la 42, APAGADO."""
+    from .lectura_readonly import modo_contrato_minimo, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return modo_contrato_minimo(lector)
+
+
+def _aviso_en_bd(conexion) -> bool:
+    """Migracion 42 (FACTURAS-0): marca del aviso PROVEEDOR_SIN_LECTOR; sin la 42, false."""
+    from .lectura_readonly import aviso_sin_lector_habilitado, sesion_lectura
+
+    with sesion_lectura(conexion) as lector:
+        return aviso_sin_lector_habilitado(lector)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2 or argv[0] not in MODOS:
         raise SystemExit("uso: python -m src.facturas.runtime_supabase.noche_automatica <SOMBRA|REAL> <dir>")
@@ -829,7 +977,11 @@ def main(argv: list[str]) -> int:
             # (catalogo).
             construir_worker=lambda cfg: construir_worker_automatico_productivo(
                 cliente, cfg, WORKER_BASE, trabajo, r20_habilitada=lambda: _r20_en_bd(conexion),
-                defectos_37=lambda: _37_en_bd(conexion), r21_habilitada=lambda: _r21_en_bd(conexion)),
+                defectos_37=lambda: _37_en_bd(conexion), r21_habilitada=lambda: _r21_en_bd(conexion),
+                # Migracion 42: contrato minimo y aviso PROVEEDOR_SIN_LECTOR (sin la 42: APAGADO y sin aviso).
+                contrato_minimo=lambda: _contrato_en_bd(conexion), aviso_sin_lector=lambda: _aviso_en_bd(conexion),
+                # Migracion 48: regla FACTURA DE SERVICIO (sin la 48, F2 (a) y ninguna marca).
+                servicio_48=lambda: _48_en_bd(conexion)),
             directorio_informes=directorio,
         )
         return ejecutar_noche(argv[0], entorno)

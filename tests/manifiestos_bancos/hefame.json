@@ -1,0 +1,142 @@
+{
+ "banco": "hefame-local",
+ "descripcion": "Banco de HEFAME (17 PDF de PIO) de los tests del normalizador generico.",
+ "pdf": [
+  {
+   "sha256": "01e122e0f852a392c6db19f710790416d17caf1a4b708acc8bab57d508d1a9ca",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/2A DESENA/HEFAME VTO 15.9-10-12-26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "04bbd5c4db7876fef2e03c404c703d550271687107ccad218e11200c54c8aba1",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/2A DESENA/HEFAME VTO 15.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "39beca0337f40e79b83966c636a50230eacbc00e55278ffd1afae5e0b0100d5a",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/HEFAME VTO 5.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "453d42ae63162c0ee2d7357d355a26ffc336918c5e7677a63671f3565f6b4d3e",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/2A DESENA/HEFAME VTO 15.6.26PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "4e66185426265ae5a000b5268557271a2a589af9701ec14d533fcb0bd939c4e7",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/1A DESENA/HEFAME VTO 5.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "51f4c8d41c0734d89f9146bbd7a90d63556fda92a56f129d5bf3ce78e70d2f8e",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/2A DESENA/HEFAME VTO 15.8-10.11 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "5681e6117b85ef24524323a6dedbaca8d425d7a1453098d573ee635f1c3a960b",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/HEFAME VTO 25.9.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "67feb3aa9e906d996dc52e02d6d2ba71d0974776ad8f7e2cd39e39216e283b13",
+   "raiz": "PIO",
+   "ruta": "OCTUBRE 26/3A DESENA/HEFAME VTO 25.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "69960edf2cee5d92e7ba2a55b554c55d990714cba6cf4099275f0b055e9e453e",
+   "raiz": "PIO",
+   "ruta": "JUNY 26/3A DESENA/HEFAME VTO 25.6.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "764b35ea6d717f2729566dcfaf54f99798d19fa6546fce3800bfc0073595cd54",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/3A DESENA/HEFAME VTO 25.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "88a7bba177e8cadaa0d5ee9e0fec04870703bdffc6150e010b95f5612a29b30e",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/1A DESENA/HEFAME VTO 5.7.26-30.9 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "91f230f011cd5ec2d37c73c506c79d7a2156de247f63d48d0bfd01e2bb75d6c5",
+   "raiz": "PIO",
+   "ruta": "JULIOL 26/2A DESENA/HEFAME VTO 15.7.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "b41d04cc21d37a7795dd4b1c9a4b95b54acfaf6268babcc803f98e258bc2f316",
+   "raiz": "PIO",
+   "ruta": "AGOST 26/3A DESENA/HEFAME VTO 25.8.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "b94498cc72b10b732e721e6377917af53f1f028782349327f3cccee01d30e6f0",
+   "raiz": "PIO",
+   "ruta": "SETEMBRE 26/3A DESENA/HEFAME VTO 5.10.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "c48433f6fdf15290ed0dfee50d35adf407656d10f0fb1f9e4e7e0e5913c6b0d6",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/3A DESENA/HEFAME VTO 25.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "d705328b3cbef535c20eb4c3a6e7f08a71de1af02498df0e23db4d5964452a5f",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/1A DESENA/HEFAME VTO 5.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  },
+  {
+   "sha256": "fdda2a1eb7b2614cef79cbe4a38bcfe7ea6ad67068ebf4096bd5df8f0b6472b3",
+   "raiz": "PIO",
+   "ruta": "NOVEMBRE 26/2A DESENA/HEFAME VTO 15.11.26 PIO.pdf",
+   "esperado": {
+    "layout": "hefame-local"
+   }
+  }
+ ]
+}

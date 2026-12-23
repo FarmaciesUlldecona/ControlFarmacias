@@ -29,6 +29,7 @@ from .modelos import (
 )
 from .conciliacion import ReglaTolerancia
 from .multifactura import adaptar_resultado_local
+from .normalizador_generico import adaptar_resultado_generico
 from .repositorios import RepositorioRuntimeSupabase
 from .worker_automatico import WorkerAutomatico, construir_worker_automatico
 from .worker_conciliacion import construir_worker_conciliacion
@@ -43,10 +44,23 @@ CAMPOS_REQUERIDOS_MANUAL = frozenset({CAMPO_LAYOUT, CAMPO_DOCUMENTO})
 # Autoridad productiva exclusiva del compositor manual, distinta del registro
 # global AUTORIDADES_EXTRACTORES_LOCALES (que permanece todo False). Cada entrada
 # exige un puente multifactura certificado para su layout.
+# Cofares (DECISION DE PIO, 2026-12-08: D-B, primero solo la ruta manual): ``cofares-local`` (la version del registro:
+# 2.2.2 desde el 2026-12-10, antes 2.2.1) con autoridad en este compositor, con su contrato siempre BLOQUEANTE (D-A,
+# ``contrato.LECTORES_CONTRATO_BLOQUEANTE``). Desde el 2026-12-09 tambien en la ruta automatica
+# (``compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO``).
+# Fedefarma (DECISION DE PIO, 2026-12-10, mismo camino que Cofares): ``fedefarma-local`` (la 1.3.2 del registro) con
+# autoridad SOLO en este compositor, contrato siempre BLOQUEANTE (D-A), identidad declarada (D-F1) e importes con IVA y
+# RE derivados (D-F2, ``normalizador_generico.derivado_iva_re``). La noche no la lee.
 AUTORIDAD_COMPOSITOR_MANUAL: Mapping[ProveedorLocal, str] = MappingProxyType({
     ProveedorLocal.ALLIANCE: "alliance-local",
+    ProveedorLocal.COFARES: "cofares-local",
+    ProveedorLocal.FEDEFARMA: "fedefarma-local",
 })
-LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local"})
+LAYOUTS_CON_PUENTE_CERTIFICADO = frozenset({"alliance-local", "cofares-local", "fedefarma-local"})
+# Puente por layout (DISENO_PUENTE_COFARES P1; DECISIONES DE PIO, 2026-12-02): Cofares por el normalizador generico;
+# Fedefarma tambien (2026-12-10). ``adaptar_por_layout`` solo se llama para un layout con autoridad
+# (``autoridad_manual_habilitada``).
+LAYOUTS_CON_PUENTE_GENERICO = frozenset({"cofares-local", "fedefarma-local"})
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -57,11 +71,26 @@ class DocumentoNoAptoManual(ValueError):
     requiere_revision = True
 
 
+def lectores_autorizados_manual() -> dict[str, dict]:
+    """Migracion 37 (D2), por layout: cada lector con autoridad manual (adaptador y su version del registro local).
+
+    Pieza 1 de Cofares (orden de Pio del 2026-12-07): admite varios proveedores con autoridad a la vez. Desde el
+    2026-12-08, Alliance y Cofares; desde el 2026-12-10, tambien Fedefarma."""
+    lectores = {}
+    for proveedor, layout in AUTORIDAD_COMPOSITOR_MANUAL.items():
+        [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]
+        lectores[layout] = {"adaptador": layout, "version_adaptador": entrada.version}
+    return lectores
+
+
 def lector_autorizado_manual() -> dict:
-    """Migracion 37 (D2): el lector con autoridad manual (adaptador y su version del registro local)."""
-    [proveedor] = AUTORIDAD_COMPOSITOR_MANUAL
-    [entrada] = [e for e in REGISTRO_ADAPTADORES_LOCALES if e.proveedor == proveedor]
-    return {"adaptador": AUTORIDAD_COMPOSITOR_MANUAL[proveedor], "version_adaptador": entrada.version}
+    """El lector con autoridad manual cuando hay uno solo (compatibilidad); con varios falla cerrado: se usa
+    ``lectores_autorizados_manual``."""
+    lectores = lectores_autorizados_manual()
+    if len(lectores) != 1:
+        raise ValueError("VARIOS_LECTORES_AUTORIZADOS")
+    [lector] = lectores.values()
+    return lector
 
 
 def proveedor_por_layout(layout: str | None) -> ProveedorLocal | None:
@@ -141,6 +170,28 @@ def _sustituir_ruta(valor: Any, ruta: str, reemplazo: str) -> Any:
     return valor
 
 
+def texto_pdf(ruta_pdf: Path) -> str:
+    """Capa de texto PDFium del mismo PDF ya verificado por SHA256 (DERIVADO:LECTOR del normalizador generico)."""
+    import pypdfium2 as pdfium
+
+    documento = pdfium.PdfDocument(str(ruta_pdf))
+    try:
+        return "\n".join(documento[i].get_textpage().get_text_range() for i in range(len(documento)))
+    finally:
+        documento.close()
+
+
+def adaptar_por_layout(local, texto: Callable[[], str]) -> dict:
+    """``alliance-local`` por el puente multifactura (sin cambios); los layouts de ``LAYOUTS_CON_PUENTE_GENERICO``,
+    por el normalizador generico con la capa de texto; cualquier otro falla cerrado."""
+    layout = local.documento.get("layout")
+    if layout == "alliance-local":
+        return adaptar_resultado_local(local)
+    if layout in LAYOUTS_CON_PUENTE_GENERICO:
+        return adaptar_resultado_generico(local, texto())
+    raise ValueError(f"PUENTE_NO_DEFINIDO: {layout}")
+
+
 def _motor_local_productivo():
     from src.facturas.motor_local.backend.pdfium import BackendPdfium
     from src.facturas.motor_local.servicio import MotorDocumentoLocal
@@ -188,7 +239,7 @@ class ExtractorDocumentalAutorizado:
         if local.documento_completo_demostrado is not True:
             return ResultadoEtapa(provenance={**base, "motivo": "DOCUMENTO_INCOMPLETO"})
         try:
-            normalizado = adaptar_resultado_local(local)
+            normalizado = adaptar_por_layout(local, lambda: texto_pdf(ruta_pdf))
         except Exception as exc:
             return ResultadoEtapa(provenance={
                 **base, "motivo": "ADAPTACION_NO_CERTIFICADA", "error": str(exc),
@@ -229,8 +280,12 @@ def construir_worker_manual_productivo(
     r20_habilitada: Callable[[], bool] | None = None,
     defectos_37: Callable[[], bool] | None = None,
     r21_habilitada: Callable[[], bool] | None = None,
+    servicio_48: Callable[[], bool] | None = None,
 ) -> WorkerAutomatico:
-    """Compone el worker manual productivo. Solo debe invocarse ``ejecutar_una_manual``."""
+    """Compone el worker manual productivo. Solo debe invocarse ``ejecutar_una_manual``.
+
+    Migracion 48 (decision 6 de Pio, 2026-12-11): la misma regla FACTURA DE SERVICIO que la noche, con la misma
+    deteccion de solo lectura (``servicio_48``); sin ella, ninguna marca."""
     if configuracion.luna_habilitada:
         raise ValueError("LUNA_NO_AUTORIZADA_EN_COMPOSITOR_MANUAL")
     if configuracion.farmacias_habilitadas != ("PIO",):
@@ -240,7 +295,7 @@ def construir_worker_manual_productivo(
     # R20 (migracion 36), migracion 37 y R21 (39): deteccion con una sesion de solo lectura; sin ella, R20 y R21
     # desactivadas y fallo con la firma de 7 parametros.
     repositorio = RepositorioRuntimeSupabase(cliente, r20_habilitada=r20_habilitada, defectos_37=defectos_37,
-                                             r21_habilitada=r21_habilitada)
+                                             r21_habilitada=r21_habilitada, servicio_48=servicio_48)
     orquestador = OrquestadorExtraccionProductiva(
         extractor_especifico=ExtractorDocumentalAutorizado(),
         extractor_generico_local=None,
@@ -255,7 +310,7 @@ def construir_worker_manual_productivo(
         campos_requeridos=CAMPOS_REQUERIDOS_MANUAL,
         worker_id=worker_id,
         ensamblar_documento=ensamblar_documento_manual,
-        lector_autorizado=lector_autorizado_manual(),
+        lectores_autorizados=lectores_autorizados_manual(),
     )
     conciliacion = construir_worker_conciliacion(
         repositorio,

@@ -18,8 +18,8 @@ import pytest
 from src.facturas.motor_local.adaptadores.alliance import AdaptadorAlliance
 from src.facturas.runtime_supabase import clasificacion_fallos as cf
 from src.facturas.runtime_supabase.compositor_automatico import (
-    AUTORIDAD_COMPOSITOR_AUTOMATICO, lector_autorizado_automatico)
-from src.facturas.runtime_supabase.compositor_manual import lector_autorizado_manual
+    AUTORIDAD_COMPOSITOR_AUTOMATICO, lector_autorizado_automatico, lectores_autorizados_automatico)
+from src.facturas.runtime_supabase.compositor_manual import lectores_autorizados_manual
 from src.facturas.runtime_supabase.lectura_readonly import FIRMA_FALLO_37, SQL_MIGRACION_37, defectos_37_en_bd
 from src.facturas.runtime_supabase.modelos import DocumentoTrabajo, PasoExtraccion, ResultadoExtraccionProductiva
 from src.facturas.runtime_supabase.repositorios import RepositorioRuntimeSupabase
@@ -41,7 +41,18 @@ LISTA_C = ("SHA256_NO_COINCIDE", "SHA256_REGISTRADO_INVALIDO", "OBJETO_STORAGE_V
 # --------------------------------------------------------------------------- clasificacion (§2.1, D5)
 
 def test_listas_de_la_decision_d5():
-    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == frozenset(LISTA_A + LISTA_B)
+    # Migracion 42 (FACTURAS-0): los fallos del contrato minimo (solo con contrato_minimo = BLOQUEANTE) se suman a las
+    # listas A y B: un PDF no cambia al reintentar.
+    from src.facturas.certificacion.contrato import CODIGOS_FALLO
+    from src.facturas.certificacion.servicio_pio import MOTIVOS_REVISION
+
+    # F2 (a) de Fedefarma nocturno (DECISION DE PIO, 2026-12-11): documento con factura de servicio sin regla.
+    # Regla FACTURA DE SERVICIO (servicio_pio 1.1.0, migracion 48): los 9 motivos de REVISION del clasificador y la
+    # marca invalida rechazada por el servidor tambien son defecto del documento.
+    assert len(MOTIVOS_REVISION) == 9
+    assert cf.MOTIVOS_DEFECTO_DOCUMENTO == (frozenset(LISTA_A + LISTA_B) | CODIGOS_FALLO | {"FACTURA_SERVICIO_SIN_REGLA"}
+                                            | frozenset(MOTIVOS_REVISION) | {"MARCA_SERVICIO_INVALIDA"})
+    assert len(CODIGOS_FALLO) == 9  # contrato 1.1.0: DESTINATARIO_NO_ES_PIO (orden de Pio del 2026-11-29)
     assert cf.MOTIVOS_ALMACENAMIENTO == frozenset(LISTA_C)
     assert len(LISTA_A) == 15 and len(LISTA_B) == 2 and len(LISTA_C) == 6
     assert not cf.MOTIVOS_DEFECTO_DOCUMENTO & cf.MOTIVOS_ALMACENAMIENTO
@@ -212,9 +223,16 @@ def test_el_worker_sin_lector_autorizado_llama_como_antes():
 
 
 def test_lectores_autorizados_de_los_compositores():
-    assert lector_autorizado_automatico() == {"adaptador": "alliance-local", "version_adaptador": "1.3.2"}
-    assert tuple(lector_autorizado_automatico().values()) in AUTORIDAD_COMPOSITOR_AUTOMATICO.values()
-    assert lector_autorizado_manual() == {"adaptador": AdaptadorAlliance.id, "version_adaptador": AdaptadorAlliance.version}
+    # Desde el 2026-12-09 la ruta automatica tiene dos lectores (Alliance y Cofares): el de uno solo falla cerrado.
+    with pytest.raises(ValueError, match="VARIOS_LECTORES_AUTORIZADOS"):
+        lector_autorizado_automatico()
+    automatica = lectores_autorizados_automatico()
+    assert automatica["alliance-local"] == {"adaptador": "alliance-local", "version_adaptador": "1.3.5"}
+    assert {tuple(v.values()) for v in automatica.values()} == set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
+    # La ruta manual toma la version del registro: tambien la 1.3.5 (sustituye a la 1.3.4; Pio, 2026-12-07).
+    # Por layout: desde el 2026-12-08 la ruta manual tiene dos lectores (Alliance y Cofares).
+    assert lectores_autorizados_manual()[AdaptadorAlliance.id] == {"adaptador": AdaptadorAlliance.id,
+                                                                    "version_adaptador": "1.3.5"}
 
 
 # --------------------------------------------------------------------------- deteccion READ_ONLY

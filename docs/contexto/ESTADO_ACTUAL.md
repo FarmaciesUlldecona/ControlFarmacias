@@ -1,6 +1,43 @@
 # Estado actual
 
-Actualizado: 2026-11-26 (41-D: migración 41 de Trabajadores desplegada en producción, APLICADA, postcheck por fila OK y flags encendidos por Pio; ensayos de la 41 en la suite histórica; TA4-2: migración 41 de Trabajadores, guardias por asignar y estado PLANIFICADO o CONFIRMADO, decisión de Pio; «Actualizar ahora» pasa a 42; esquema de Cashflow para la web completado; 40-D: migración 40 de previsión de Cashflow desplegada en producción, APLICADA, postcheck por fila OK, contraseña SCRAM de Pio, ACCESO_OK de cf_cashflow_web y flags encendidos por Pio; ensayos de la 40 en la histórica; esquema para la web; §7 de H7b aprobado por Pio; H7b: migración 40 implementada en local; noche 25→26/11 y devoluciones Alliance); 2026-11-25 (H7b corregida a petición de la web y aprobada por Pio, media de la web y mayor en valor absoluto con vencimientos; decisiones de Pio de baja prioridad: PACTO COMERCIAL = CARGO en Alliance 1.3.3 y opción C para 08006123 y 08005254; 39-D: migración 39, R21, desplegada en producción, APLICADA, postcheck por fila OK, marca `conciliacion_r21` y flags encendidos por Pio; 2BP de las 15 pendientes 15/15 CONCILIADA, 08005707 por R21; ensayos de la 39 en la histórica; noche REAL 24→25/11 NOCHE_OK sin conciliaciones: 08005707 para revisar sin gastar intento y las otras 14 detrás; R21 implementada en local como migración 39, sin desplegar, con R21-D1 revisada por Pio tras el banco; numeración 39/40/41 decidida por Pio; H7b: D5 por concepto, decisión de Pio; 2026-11-24, noche: 2BF 9–11 aplicadas, 2BP 10/10 CONCILIADA sin 08005707, R21 diseñada como migración 40; R22 acotada al mismo concepto y ABONOS CLUBS con adaptador Alliance 1.3.2, confirmadas por Pio en REGLAS_CRITICAS, solo local; R21 diseñada sin implementar; 3 aprobaciones de identidad preparadas para Pio; 2026-11-23, carga Alliance abril–mayo: corte de la importación de PDF a 2026-04-01 sin ABRIL 26\1A DESENA, solo local, y hook de identidad Farmatic sin los nombres de la importación de facturas; Cashflow: puerta de tareas por nombre, tarea verificada a mano y segunda importación 6b093e12 vigente; 2026-11-22, Cashflow: primera importación MANUAL REAL OK, vigente, postcheck solo Cashflow, prueba de acceso con datos ACCESO_OK, tarea de las 23:45 creada por Pio y verificada, esquema para la web; 38-B, primera simulación con el Excel real, SIMULADO_ERROR sin escribir nada, E2 ampliada a "=" y corrección del Excel en origen por Pio; 38-B, decisiones de Pio sobre DISENO §10: categoría nueva por todas las importaciones OK anteriores y C7 en la puerta de la noche y de los preflights; 38-B: script de importación de Cashflow implementado en local, sin ejecutar contra producción, .bat de la tarea de las 23:45 sin crear la tarea, ensayos de la 37 y la 38 en la histórica y docstring de la 2BP; H7-D: migración 38 de Cashflow desplegada en producción, APLICADA, postcheck por fila OK, prueba de acceso de cf_lectura ACCESO_OK y flags encendidos de nuevo; H7: migración 38 de Cashflow implementada en local, con desplegar_38 ensayado y prueba de acceso de cf_lectura; 2026-11-21, 37-D: migración 37 desplegada en producción, APLICADA, postcheck por fila OK y flags encendidos de nuevo; migración 37: defectos de extracción directos a REVISION, implementada en local, decisiones de Pio D1–D7; noche REAL 20→21/11, primera con el código de SUITE, NOCHE_OK, 3.ª noche REAL buena seguida; 2026-11-20, Hito SUITE: suite paralela, histórica y regla de reparación, solo tests y barrera; noche REAL 19→20/11, primera con R20, NOCHE_OK, 08013495 y 08013498 CONCILIADAS; 2026-11-19, 36-D: migración 36 desplegada en producción, APLICADA, postcheck OK y flags encendidos de nuevo; R20: migración 36 implementada en local; diseño de R20, migración 36; renumeración 36/37/38, decisión de Pio; puerta git con el main leído del remoto en la noche, 2BJ, 2BP y despliegues; primera
+Actualizado: 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
+aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
+Dermofarm fuera de la base; lector IA 0.11.0 con lectura doble y `--sha`; decisión de los abonos de Dermofarm y del
+gas de casa; migración 56 de los abonos de Dermofarm en `8272a62`, después EN REDISEÑO, NO DESPLEGAR: 56B en
+diseño); 2026-12-19 (plan de la 52 y del banco F1 aprobado por Pio; banco F1 en sombra, `src/banco` 1.0.0, sin
+conexión a la base); 2026-12-19 (migración 54 APLICADA, 54-D, con sus ensayos en `SUITE_HISTORICA`; noche 18→19 revisada
+con `revisar_noche.py`; F0 de los extractos de PIO y RITA de 2026; prioridades de Pio: cadena hasta tesorería);
+2026-12-18 (migración 54 PREPARADA SIN DESPLEGAR, con su ensayo en PG17 y preflight de ensayo
+`OK_SALVO_FLAGS`); 2026-12-18 (migración 51 de la web APLICADA, 51-D, con sus ensayos en `SUITE_HISTORICA`); 2026-12-18 (migración 53 APLICADA, 53-D, con sus ensayos en `SUITE_HISTORICA`; noche 17→18 revisada; migración 54 aprobada); 2026-12-18 (migración 53 PREPARADA SIN DESPLEGAR: CIF de las 95 facturas de PIO anteriores a la 42; cashflow del 17/12 OK con el Excel recalculado); 2026-12-16 (conexión DPAPI de las pasadas del lector IA, sin crear aún el fichero; noche 15→16 revisada; R18 de 08E17941 y 2620-2980194 propuesta); 2026-12-15 (migración 50 APLICADA, contraseña y carga inicial hechas por Pio, sus ensayos en `SUITE_HISTORICA`; noche 14→15 revisada); 2026-12-14 (paso 2 del diseño B: migración 50 PREPARADA SIN DESPLEGAR y escritor del orquestador 0.9.0); 2026-12-14 (migración 49 APLICADA y sus ensayos en `SUITE_HISTORICA`; pasada IA de las 16:00); 2026-12-14 (validadores IA 2.6.0 y orquestador 0.8.0: `FECHA:FUERA_DE_RANGO`); 2026-12-14 (diseño B aprobado por Pio y migración 49 PREPARADA SIN DESPLEGAR); 2026-12-14 (ensayos de la 48 en `SUITE_HISTORICA`; noche 13→14 revisada); 2026-12-13 (migración 48 APLICADA el 2026-12-12; tandas 1 y 2 de Fedefarma hechas; noche 12→13 revisada);
+2026-12-12 (noche 11→12 revisada, cashflow con el Excel corregido; `servicio_pio` 1.1.0 conectado con la
+48 detectada y migración 48 entonces PREPARADA SIN DESPLEGAR); 2026-12-11 (clasificador FACTURA DE SERVICIO sin conectar, S1–S4); 2026-12-11 (Fedefarma con autoridad nocturna, N1/F2 (a)/F3/N2/N5 de Pio; preflight READ_ONLY;
+corrección: las facturas de servicio no llegan al tope); 2026-12-11 (validadores IA 2.5.0: SL titular de Sant Lluc 34 por pareja; pasada de las 16:00 con la
+0.7.0; NIF de RITA pendiente para cuando se active RITA); 2026-12-11 (lector IA 0.7.0 y validadores IA 2.4.0 en sombra: prefijo «ES» del NIF, titulares
+declarados por pareja, decisiones de destinatario de Pio y PDF retirado fuera del Excel; `requirements.txt` con xlrd);
+2026-12-11 (lector IA 0.6.0 en sombra: vencimientos leídos y derivados en el Excel, `AUTO_OK` exige
+vencimiento con fecha e importe, columna «COMENTARIO DE PIO», notas al comentario, vencimiento común una vez por
+documento; pasada de las 10:30 con los 26 SÍ de Pio guardados); 2026-12-10 (ventana de Fedefarma: las 5 de la primera tanda NORMALIZADA y CONCILIADA por la ruta
+manual con `fedefarma-local` 1.3.2, todas las tandas `TANDA_OK`; PIO con 123 CONCILIADA y 3 PENDIENTE_CONCILIAR;
+flags encendidos por Pio; `da9aa33` en origin); 2026-12-10 (Fedefarma con autoridad SOLO en la ruta manual, `fedefarma-local` 1.3.2, contrato
+`BLOQUEANTE`, D-F1 id 1 y D-F2 `DERIVADO:IVA_RE`; simulación READ_ONLY: 18 de 81 conciliarían, las 5 de la tanda
+aprobada entre ellas); 2026-12-10 (47-D: migración 47 desplegada en producción, APLICADA, postcheck por fila OK y flags
+encendidos por Pio; reprocesado de 5460017805 lanzado por Pio; ensayos de la 47 en la histórica); 2026-12-10 (noche 9→10/12, la primera con Cofares: NOCHE_OK, 5450054862 CONCILIADA y 5460017805 a
+REVISION por 0,56; `cofares-local` 2.2.2 por el signo impreso; migración 47 preparada sin desplegar; lector IA 0.5.0
+con la columna «CONFIRMADO POR PIO»; regla de `C:\GoogleDrive`; decisiones de Pio); 2026-12-09 (Cofares con autoridad nocturna: la noche lee y concilia Alliance y Cofares, pieza 2
+encendida y Cofares `CERTIFICADO` en el maestro 1.6.0; decisiones N1–N5 de Pio; la primera noche con Cofares es la
+siguiente al push); 2026-12-08 (Cashflow: se importa el único Excel de la carpeta, se llame como se llame; comparación
+READ_ONLY de vencimientos con el Excel y cruce de las 83 Alliance de Fedicom, todas en la base); 2026-12-08 (Cofares en producción por la ruta manual: tres tandas 2BJ/2BP, 21 facturas CONCILIADAS,
+todas las de PIO; la copia 92a0986c de 5450053787 queda en REVISION; horas de la 46-D en hora local);
+2026-12-08 (Cofares con autoridad SOLO en la ruta manual: `cofares-local` 2.2.1, contrato siempre
+`BLOQUEANTE` para Cofares (D-A) y `FORMATO_COFARES` encendida; la noche sigue solo con Alliance; primera tanda de 5
+aprobada por Pio, sin lanzar; lector IA 0.4.1); 2026-12-08 (lector IA 0.4.0 en sombra: B17733601 solo abonos a favor de PIO a 15–30 días desde la
+factura, cargos a REVISION, y relectura de las 9 lecturas que quedaron solo por «sin vencimientos»; validadores
+2.3.0); 2026-12-08 (46-D: migración 46 desplegada en producción el 2026-12-07, APLICADA, postcheck OK y flags
+encendidos por Pio; noche 7→8/12 NOCHE_OK: 08014334, 08014335 y 08014332 CONCILIADAS; ensayos de la 45 y la 46 en la
+histórica); 2026-12-07 (Cofares: D-A a D-F aprobadas, piezas 1 y 2 en sombra y migración 46 preparada sin
+desplegar, con la opción C de 08014334; ventana propuesta para el 08/12; pasada IA de las 10:30: 8 AUTO_OK / 12
+REVISION); 2026-12-07 (lector IA 0.2.0: primera tanda 12 AUTO_OK / 8 REVISION y `.bat` de la tarea, que crea
+Pio); 2026-12-07 (noches 4→5, 5→6 y 6→7/12 revisadas READ_ONLY: NOCHE_OK las tres, sin documentos ni conciliaciones, 08014334 para revisar; Cashflow SIN_CAMBIOS); 2026-12-07 (`alliance-local` 1.3.5 con autoridad: `DIRECTO` en ABONOS = abono sin albarán; 183/183 en el contrato y solo cambia 08014334; propuesta, sin aplicar, para 08014334 ya persistida; 08014332 no concilia por 08D94873, 13,00 en Farmatic y 13,08 en el PDF); 2026-12-04 (noche 3→4/12, la primera con Alliance 1.3.4: FIN_LIMITE con POSTCHECK_OK, 08014334 persistida y para revisar; 272506 a 78,51 y 300967 a 48,49; Cashflow SIN_CAMBIOS; simulación de Cofares repetida: 12 de 15, 14 de 15 con FORMATO_COFARES; orquestador del lector genérico con IA en sombra, a mano); 2026-12-03 (R18 Cofares: 8 aprobaciones de identidad aplicadas, 10 revisiones resueltas, APLICACION_OK; flags encendidos por Pio); 2026-12-03 (`DERIVADO:IVA` en sombra: las 15 facturas de mercancía de Cofares aptas en PostgreSQL 17 local; condición «todos los movimientos o ninguno» aprobada por Pio); 2026-12-03 (noche 2→3/12 y Cashflow del 02/12 PARADA en la puerta git; Cashflow relanzado por Pio el 03/12, OK); 2026-12-02 (puente de Cofares en sombra: identidad declarada en el código = 185 y puente por layout en el extractor, sin autoridad; R18 READ_ONLY limpia); 2026-12-02 (regla de formato de número de Cofares en la conciliación, en sombra y sin autoridad: apagada por defecto, producción no la enciende); 2026-12-02 (alliance-local 1.3.4 con autoridad, sustituye a la 1.3.3; banco del espejo 182/183 en el contrato, 08014334 con tipo DIRECTO falla cerrado); 2026-12-02 (REGLAS: albaranes HEFAME de formulación, serie 9146, coste = PVP correcto; simulación READ_ONLY de Cofares: 3 de 15 facturas de mercancía conciliarían, 5 con el formato de número de Cofares); 2026-12-02 (cofares-local 2.2.1 sustituye a la 2.2.0 en el registro, sin autoridad: banco de Cofares 23/23 en literalidad; noche 1→2/12 NOCHE_OK, la primera con la 45); 2026-12-01 (45-D: migración 45 desplegada en producción, APLICADA, postcheck OK, c3522aac en OTRA_FARMACIA; R18 HEFAME: 9 aprobaciones de identidad aplicadas, 10 revisiones resueltas; flags encendidos por Pio; noche 30/11→1/12 NOCHE_OK, la primera con Alliance 1.3.3); 2026-11-30 (fedefarma-local 1.3.2: dirección sin repetir, literalidad 65/91); 2026-11-30 (cofares-local 2.2.1: literalidad de Cofares 23/23; DERIVADO:SUMA regla general); 2026-11-30 (literalidad: Cofares 18/23 con DERIVADO:SUMA en las bases de movimiento; causas de lo que queda); 2026-11-30 (Suavinex: 1.2.0 en el registro y modo SIN_DESGLOSE, 26/26 en el contrato); 2026-11-30 (alliance-local 1.3.4 en sombra y fuera del registro: 179/179); 2026-11-30 (suavinex-local 1.2.0 con destinatario, fuera del registro; modo del total documental de Suavinex parado: ninguno cuadra); 2026-11-30 (orden E: DERIVADO:SUMA en la literalidad 0.4.0, Sandoz ABONO y contrato 1.3.1 con NETOS estricto); 2026-11-30 (identidad económica demostrada en local con la 45: 91 lecturas de Fedefarma, 78 facturas una sola vez, 13 duplicadas); 2026-11-30 (migración 45 escrita y sin desplegar: páginas de resumen declaradas en la RPC y OTRA_FARMACIA con c3522aac; ensayada en PostgreSQL 17 local); 2026-11-30 (normalizador con las decisiones de Pio: contrato 1.3.0 con total documental por lector, literalidad 0.3.0, completitud de Suavinex y páginas de resumen declaradas; Cofares 23/23, HEFAME 17/17, Fedefarma 90/91); 2026-11-30 (normalizador genérico y contrato 1.2.0 sin autoridad: bancos con lista cerrada, testigo IA 56/56, Alliance sin cambios); 2026-11-30 (c3522aac de RITA: la web lo cuenta como PDF de PIO con defecto, no entra en el cashflow; propuesta de marcarlo OTRA_FARMACIA sin escribir); 2026-11-30 (alliance-local 1.3.3 con autoridad, sustituye a la 1.3.2; banco 172/179 en el contrato y 179/179 en literalidad); 2026-11-30 (noches 28→29 y 29→30/11 revisadas READ_ONLY: NOCHE_OK las dos; las 3 facturas del 29 en PROVEEDOR_NO_SOPORTADO; 8 cambios HEFAME en REVISION; contrato en SOMBRA sin informe todavía); 2026-11-29 (validadores IA 2.1.0: destinatario contrastado con su NIF y OK_VENCIMIENTO_COMUN; banco igual); 2026-11-29 (validadores v2 de la IA en src, puros y sin conectar: 268 AUTO_OK sobre el banco, igual que la medición; R14 en el normalizador genérico en REGLAS); 2026-11-29 (fedefarma-local 1.3.1: 25 PDF más leídos, 79 facturas distintas y 13 copias; R14 en el diseño del normalizador); 2026-11-29 (diseño del normalizador genérico y DERIVADO:LECTOR; los 25 PDF de Fedefarma no reconocidos, analizados); 2026-11-29 (fedefarma-local 1.3.0 sin autoridad: dos páginas, líneas opcionales, -NVE, serie CF y retención; 27 de los 28 PDF que caían se leen y los 30 que ya trataba salen iguales); 2026-11-29 (lector genérico con IA: decisiones de Pio N=5, K=12, horario, staging local y 44, promoción no aprobada; banco de regresión saneado; base de Fedefarma frente a Fedicom); 2026-11-29 (lector genérico con IA: medición v2 aceptada por Pio y diseño en pruebas/auditoria_generico, sin código); 2026-11-29 (la 5450053097 de Cofares es de RITA, movida en Drive; tests del espejo por sha en PIO y RITA, que fallan si falta un PDF con el espejo presente); 2026-11-29 (maestro de emisores 1.1.0: A80904576 Cofares); 2026-11-29 (contrato mínimo 1.1.0: destinatario PIO); 2026-11-29 (cofares-local 2.2.0: solo cambian los 9 PDF que la 2.1.0 no leía; 5450053097 rechazada por la barrera de farmacia); 2026-11-28 (alliance-local 1.3.3 fuera del registro, contrato 172/179; emisor por reconocimiento del lector); 2026-11-28 (identificador de emisor 1.1.0; alliance-local 1.3.3 en sombra no hecho, informado); 2026-11-28 (fallo cerrado del contrato con BLOQUEANTE configurado; listas de tipos de pedido y emisores nuevos); 2026-11-28 (42-D: migración 42 desplegada en producción, 91 facturas Alliance OTRO → FACTURA, postcheck por fila OK; flags encendidos y contrato_minimo en SOMBRA por Pio); 2026-11-28 (Paso 0b de FACTURAS-0: contrato mínimo, maestro de emisores y aviso PROVEEDOR_SIN_LECTOR implementados con la migración 42 sin desplegar y sus marcas apagadas; banco Alliance 168/179 con 11 rechazos explicados; hefame-local 1.3.0 en sombra); 2026-11-28 (suavinex-local 1.1.0 con «Su Referencia», registrado en sombra en lugar del histórico, retirado; simulaciones READ_ONLY con las reglas nuevas de Suavinex y HEFAME: 11 facturas Suavinex y 2 de 16 HEFAME conciliarían; CSV de HEFAME para revisar en Farmatic; script de FEDICOM-0 corregido; decisiones de Pio, F0-12 a F0-14; verificador 0.2.2: H1 en la lista cerrada de derivados, HEFAME 16/16 y Alliance 179/179, decisión de Pio); 2026-11-27 (Suavinex: suavinex-local 1.0.0 en local, sin registrar, banco de 26 documentos igual a la verdad conocida; verificador 0.2.1; HEFAME vía B: hefame-local 1.3.0 en local, banco de 16 facturas con cuadres OK y simulación de 0563834757; FACTURAS-0 verificador 0.2.0: anclaje a la fila, banco 179/179 OK y prueba cruzada explicada; FACTURAS-0 Paso 0a: verificador de literalidad en local, no enchufado; banco Alliance 179/179 OK; decisiones de Pio de HEFAME y del Paso 0; 42 = Paso 0 y «Actualizar ahora» = 43; FACTURAS-0: fábrica de lectores, decisiones de Pio, estados de los documentos confirmados READ_ONLY, HEFAME con 16 documentos no soportados y diseño del Paso 0 sin código; PERMISOS-1: permisos de Claude Code, histórica solo por rutas, suite en curso y hito pendiente de los scripts READ_ONLY con cf_lectura, decisiones de Pio); 2026-11-26 (41-D: migración 41 de Trabajadores desplegada en producción, APLICADA, postcheck por fila OK y flags encendidos por Pio; ensayos de la 41 en la suite histórica; TA4-2: migración 41 de Trabajadores, guardias por asignar y estado PLANIFICADO o CONFIRMADO, decisión de Pio; «Actualizar ahora» pasa a 42; esquema de Cashflow para la web completado; 40-D: migración 40 de previsión de Cashflow desplegada en producción, APLICADA, postcheck por fila OK, contraseña SCRAM de Pio, ACCESO_OK de cf_cashflow_web y flags encendidos por Pio; ensayos de la 40 en la histórica; esquema para la web; §7 de H7b aprobado por Pio; H7b: migración 40 implementada en local; noche 25→26/11 y devoluciones Alliance); 2026-11-25 (H7b corregida a petición de la web y aprobada por Pio, media de la web y mayor en valor absoluto con vencimientos; decisiones de Pio de baja prioridad: PACTO COMERCIAL = CARGO en Alliance 1.3.3 y opción C para 08006123 y 08005254; 39-D: migración 39, R21, desplegada en producción, APLICADA, postcheck por fila OK, marca `conciliacion_r21` y flags encendidos por Pio; 2BP de las 15 pendientes 15/15 CONCILIADA, 08005707 por R21; ensayos de la 39 en la histórica; noche REAL 24→25/11 NOCHE_OK sin conciliaciones: 08005707 para revisar sin gastar intento y las otras 14 detrás; R21 implementada en local como migración 39, sin desplegar, con R21-D1 revisada por Pio tras el banco; numeración 39/40/41 decidida por Pio; H7b: D5 por concepto, decisión de Pio; 2026-11-24, noche: 2BF 9–11 aplicadas, 2BP 10/10 CONCILIADA sin 08005707, R21 diseñada como migración 40; R22 acotada al mismo concepto y ABONOS CLUBS con adaptador Alliance 1.3.2, confirmadas por Pio en REGLAS_CRITICAS, solo local; R21 diseñada sin implementar; 3 aprobaciones de identidad preparadas para Pio; 2026-11-23, carga Alliance abril–mayo: corte de la importación de PDF a 2026-04-01 sin ABRIL 26\1A DESENA, solo local, y hook de identidad Farmatic sin los nombres de la importación de facturas; Cashflow: puerta de tareas por nombre, tarea verificada a mano y segunda importación 6b093e12 vigente; 2026-11-22, Cashflow: primera importación MANUAL REAL OK, vigente, postcheck solo Cashflow, prueba de acceso con datos ACCESO_OK, tarea de las 23:45 creada por Pio y verificada, esquema para la web; 38-B, primera simulación con el Excel real, SIMULADO_ERROR sin escribir nada, E2 ampliada a "=" y corrección del Excel en origen por Pio; 38-B, decisiones de Pio sobre DISENO §10: categoría nueva por todas las importaciones OK anteriores y C7 en la puerta de la noche y de los preflights; 38-B: script de importación de Cashflow implementado en local, sin ejecutar contra producción, .bat de la tarea de las 23:45 sin crear la tarea, ensayos de la 37 y la 38 en la histórica y docstring de la 2BP; H7-D: migración 38 de Cashflow desplegada en producción, APLICADA, postcheck por fila OK, prueba de acceso de cf_lectura ACCESO_OK y flags encendidos de nuevo; H7: migración 38 de Cashflow implementada en local, con desplegar_38 ensayado y prueba de acceso de cf_lectura; 2026-11-21, 37-D: migración 37 desplegada en producción, APLICADA, postcheck por fila OK y flags encendidos de nuevo; migración 37: defectos de extracción directos a REVISION, implementada en local, decisiones de Pio D1–D7; noche REAL 20→21/11, primera con el código de SUITE, NOCHE_OK, 3.ª noche REAL buena seguida; 2026-11-20, Hito SUITE: suite paralela, histórica y regla de reparación, solo tests y barrera; noche REAL 19→20/11, primera con R20, NOCHE_OK, 08013495 y 08013498 CONCILIADAS; 2026-11-19, 36-D: migración 36 desplegada en producción, APLICADA, postcheck OK y flags encendidos de nuevo; R20: migración 36 implementada en local; diseño de R20, migración 36; renumeración 36/37/38, decisión de Pio; puerta git con el main leído del remoto en la noche, 2BJ, 2BP y despliegues; primera
 noche REAL 18→19/11 revisada, `FIN_LIMITE`, postcheck OK, 08013495 para revisar y decisión de Pio R20; 2026-11-18, AUTO-ON: `.bat` en REAL, flags a cargo de Pio, primera noche REAL el 18/11 con 5 + 5;
 AUTO-S: noche de sombra 17→18/11, NOCHE_OK y coherente con los planes 2BJ y 2BP; 2026-11-17, D3: los 3 defectos en ERROR a REVISION, TANDA_OK, cedb06d0 intacto; H7: diseño de Cashflow
 con las decisiones C1–C8; H6-D: migración 35 desplegada en producción, APLICADA, postcheck por fila OK, prueba de
@@ -342,6 +379,1635 @@ con confirmación expresa de Pio y lanzada una sola vez.
   (transporte/logística) y va en la factura con vencimiento a principio de mes (día 6). Correcto en 08007499.
   El banco 2AZ no lo listaba porque solo guarda el número de movimientos comerciales, no su detalle; lo que se
   comparó eran las operaciones de las filas de albarán (los 3 abonos). Informativo.
+
+### Noche 3→4/12, la primera con Alliance 1.3.4, y sincronización del 03/12 (READ_ONLY, 2026-12-04)
+
+`CONFIRMADO EN PRODUCCIÓN` (lectura READ_ONLY del 2026-12-04; evidencias en `C:\ControlFarmacias\evidencias_noche_0312\`
+con `SHA256SUMS.txt`; informe de la noche en `C:\ControlFarmacias\noches_auto\2026-12-03`, sha256 comprobado).
+
+- **Noche:** REAL, `FIN_LIMITE` (22:15:04–22:16:13, límite de 5 documentos), commit `b99dcd6` (HEAD, origin local y
+  remoto iguales), `POSTCHECK_OK`, sin filas ajenas. Las 4 tareas, `Ready` con último resultado 0. Flags `t|t|f|{PIO}` y
+  contrato en `SOMBRA`.
+  - 5 documentos de `DESEMBRE_26/1A_DESENA`: el Alliance (08014332 a 08014335, `NORMALIZADA/COMPLETA`), 3
+    `PROVEEDOR_NO_SOPORTADO` y 1 defecto `EXTRACCION_LOCAL_ERROR` en `REVISION` (f857a683, sin facturas).
+  - **Contrato en sombra:** 3 de 4 cumplen; **08014334** falla con `TOTAL_DOCUMENTAL_NO_EXPLICADO` (filas 657,44,
+    total 551,27, diferencia 106,17).
+  - **Conciliación:** 08014333 `CONCILIADA` (+0,02). **08014334, n.º 1 con `DIFERENCIA` −106,17, va a «para revisar»
+    sin reclamarse ni gastar intentos**, y con ella termina la conciliación de la noche. Pendientes de Alliance:
+    08014332, 08014334, 08014335, 08005254 y 08006123. **Mientras 08014334 sea la n.º 1 y simule `DIFERENCIA`, ninguna
+    noche concilia las que vienen detrás.**
+  - **DECISIÓN DE PIO (2026-12-04): las filas `DIRECTO` de 08014334 son abonos sin albarán, como `CARGO/ABONO
+    DIRECT`.** Irá en `alliance-local` 1.3.5 el lunes 2026-12-07, no antes. Hasta entonces la 1.3.4 sigue con autoridad
+    sin cambios y 08014334 sigue persistida con 1 albarán. Cómo se trata la factura ya persistida (la 1.3.5 solo afecta
+    a lo que se lea después) queda para ese día.
+- **08014334, distinto de lo anotado el 2026-12-02:** no va a `REVISION`; se persiste con 1 albarán de 657,44 y las
+  dos filas `DIRECTO` quedan como aviso `CANDIDATO_ALBARAN_NO_PROMOVIDO` (no bloqueante), como las filas no promovidas
+  de antes. Es el comportamiento del código con el contrato en `SOMBRA`.
+- **Sincronización del 03/12 (21:30):** solo `ACTUALIZADO`, sin revisiones nuevas.
+  - **272506** (1007865880): PUC 0,00 → **78,51** y descuento 100 → 33,06. **No es 78,52:** el PDF dice 78,52 y
+    Farmatic da 78,51 (33,06 % sobre PVP 117,28). La diferencia de 0,01 queda dentro de los 0,05 por línea.
+  - **300967** (7037746996): PUC y PVP 61,19 → **48,49**.
+  - Nombre del proveedor «1.- SAFA» → «7.- COFARES» en los 7 contadores de la R18. Ningún albarán con id 185 conserva
+    otro nombre.
+  - Siguen sin resolver las revisiones 4290, 4294, 4315, 4340, 4341, 4344 y 4345.
+- **Cashflow:** 23:45 `SIN_CAMBIOS` (código 0), mismo Excel (`975167e4`) que la importación `OK` vigente de las 09:10
+  del 03/12.
+
+### Simulación de conciliación de Cofares repetida (2026-12-04)
+
+Captura READ_ONLY de `public.albaranes` y simulación local con `buscar_albaranes_factura` del repositorio (`b99dcd6`).
+Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412\` (`INFORME_SIMULACION_COFARES_0412.md`,
+`SHA256SUMS.txt`). 427 albaranes de Cofares de PIO y 4894 reservas.
+
+- **Reglas actuales:** concilian **12 de las 15** facturas de mercancía (3 el 02/12), con 376 de 380 líneas.
+- **Con `FORMATO_COFARES` encendida** (la constante de la autoridad, ahora con la regla del repositorio): **14 de 15**,
+  con 379 de 380 líneas.
+- **La que falla en los dos casos:** 5450053282, por 1010444383 (58,27): mismo número e importe, pero 17 días después en
+  Farmatic, fuera de ±15.
+- 272506 casa por número exacto (78,52 frente a 78,51) y 300967 exacto (48,49).
+
+### Lector genérico con IA: orquestador en sombra, solo a mano (2026-12-04)
+
+- **Orden de Pio (2026-12-04):** `src/facturas/lector_ia/orquestador_staging.py` (0.1.0) con el prompt
+  `prompt_v2.txt`. Reglas en REGLAS_CRITICAS («orquestador en sombra»). Sin tarea programada, sin noche y sin Supabase
+  ni Farmatic.
+- **Diferencias con el diseño** (`pruebas/auditoria_generico/DISENO.md`; las decide Pio):
+  - el selector es local, por el recorrido del Drive de la importación, y no `documentos_facturas`;
+  - la puerta «noche `EN_CURSO`» queda cubierta por la franja de 08:00 a 19:30, sin conexión;
+  - solo entran los PDF que ningún lector reconoce; los que el lector reconoce y luego cae no entran todavía;
+  - el CLI instalado (2.1.296) no tiene `--max-turns`: el tope es de 900 s por documento;
+  - `Read` va sin reglas de permiso y en `dontAsk`, para que solo lea dentro de su directorio temporal (observación
+    del revisor). Falta comprobar en la primera pasada real que así lee las páginas. Si no, el documento queda
+    `PENDIENTE` sin efectos.
+- **Tests:** `tests/facturas/lector_ia/test_orquestador_staging.py` simula `claude -p`, el Drive y pdfium. Cubre las
+  puertas, el entorno sin secretos, el saneado (ningún NIF ni DNI en la salida), la atomicidad, `LIMITE_PLAN`, los
+  límites, el Excel y que el módulo no importa nada de producción.
+- **Selección en seco** sobre el Drive real (`--solo-seleccion`, 04/12, sin IA y sin escribir): la primera pasada leería
+  20 PDF de diciembre y noviembre (tope de la pasada). Los PDF que el motor no carga («Texto y cajas de caracteres no
+  están alineados») van a la IA con su texto por página.
+- **Ninguna pasada real todavía:** la primera, con un PDF, la autoriza Pio (DISENO §11.6). *(Superado: ver la
+  sección siguiente.)*
+
+### Lector IA 0.2.0: primera tanda y tarea programada (2026-12-07)
+
+- **Primera tanda (orden de Pio del 2026-12-07), a mano:** pasada 08:01–08:05, `FIN_LIMITE_PASADA`; 20 PDF leídos y
+  28 `CON_LECTOR`. **12 AUTO_OK y 8 REVISION**. `Read` sí lee las páginas en `dontAsk` (queda comprobado). Causas de
+  REVISION: `DESTINATARIO:OTRO` ×3 (Drasanvi; falla cerrado), sin vencimientos ×2 (Guimerà; abono de Ecoceutics),
+  descuadre de RE o de tramos ×2 (Expacience), tramo sin % ni cuota ×1 (GEFA). Excel para Pio:
+  `C:\ControlFarmacias\estrategia_facturas\ia\revision_ia.xlsx` (21 facturas, con la Dermofarm del 04/12). Ninguna
+  con autoridad.
+- **0.2.0 (orden de Pio del 2026-12-07):** `ejecutar_lector_ia.bat` para la tarea «ControlFarmacias - Lector IA en
+  sombra» (lunes a viernes, 10:30 y 16:00, Usuari, oculta; **la crea Pio**), franja comprobada también antes de cada
+  documento (`FIN_HORARIO`) y `SHA256SUMS.txt` con LF (el de la primera tanda tenía CRLF; comprobado a mano con los
+  CR quitados: 25/25 OK).
+- **Tests:** franja a mitad de pasada, sumas con LF y el `.bat` (lanza el módulo sin argumentos y devuelve su código).
+  El test no nombra la ruta del registro del `.bat`: decisión (b) de Pio tras el bloqueo del hook de `logs/`.
+- **Tarea creada por Pio (2026-12-07, `Ready`). Primera pasada programada, 10:30:** resultado de la tarea 0,
+  `FIN_LIMITE_PASADA` (10:30–10:34), 20 PDF leídos y 29 `CON_LECTOR`: **8 AUTO_OK y 12 REVISION** (causas: sin
+  vencimientos ×8, campos ×5, suma de tramos no evaluable ×4, destinatario de otra titular ×3, fecha no en el texto
+  ×1, destinatario ausente ×1). `SHA256SUMS.txt` ya en LF: `sha256sum -c` directo, todo OK. `revision_ia.xlsx`
+  actualizado. Ninguna con autoridad.
+
+### Lector IA 0.3.0: vencimiento por plazo impreso y condiciones declaradas por Pio (2026-12-07)
+
+- **Qué imprimen las 8 «sin vencimientos» de las 10:30 (revisado a mano):** ninguna trae fecha ni plazo. Guimerà ×2
+  (escaneadas) no dicen nada del pago; las 4 «Devolució» de Ecoceutics (Hygie31) solo «Domiciliació»; el agua ×2,
+  cargo en cuenta sin fecha.
+- **Aprobado por Pio y hecho, en sombra (REGLAS, «vencimiento sin fechas impresas»):** prompt v3 con
+  `condiciones_pago`, validadores 2.2.0 (`DERIVADO:PLAZO`; «contado» a REVISION; tabla cerrada `DECLARADO:PIO` para
+  Guimerà, Hygie31 y las devoluciones de Ecoceutics) y orquestador 0.3.0 (lo guarda saneado, sin cuentas, y lo saca en
+  el Excel: columnas «Condiciones de pago» y «Vencimiento derivado», con el margen del aviso). Sin autoridad.
+- **Lo ya leído no cambia:** las lecturas del prompt v2 no traen `condiciones_pago` y siguen `AUSENTES`; el
+  orquestador no relee lo `LEIDO`. Aplica a lo que se lea desde la pasada siguiente al commit.
+- **Interpretaciones a confirmar por Pio** (*superadas el 2026-12-08: ver «Lector IA 0.4.0»*): Hygie31 «al mes siguiente, entre 15 y 30» se toma como del día 15 al 30
+  del mes siguiente (como Guimerà), no como 15–30 días desde la fecha; Ecoceutics «el mismo mes, a los 10–15 días» se
+  calcula como fecha + 15 sin exigir el mismo mes (en 4 de las 7 devoluciones leídas, +15 cae en el mes siguiente).
+- **Tests:** `tests/facturas/certificacion/test_validadores_ia_plazo.py` y los de la 0.3.0 en
+  `tests/facturas/lector_ia/test_orquestador_staging.py`. El banco saneado da el mismo resultado (268 AUTO_OK).
+
+### Cashflow: selección del Excel por «el único de la carpeta» (2026-12-08)
+
+- **Decisión de Pio (2026-12-08):** el nombre del Excel puede cambiar. `importar_cashflow.seleccionar_fichero` toma el
+  único Excel (`.xlsm` o `.xlsx`, sin `~$`) de `C:\GoogleDrive\CASHFLOW`, se llame como se llame; las hojas PÍO, RITA y
+  SL las sigue exigiendo la lectura (`HOJA_AUSENTE`). Con 0 o con 2 o más, `ERROR` sin registrar nada, con los
+  códigos de siempre en `detalle_error` y un `aviso` claro (nombres de los ficheros) en el informe y en `resumen.txt`.
+  La copia estable conserva la extensión del original. Regla en REGLAS_CRITICAS («Selección del fichero»).
+- **Carpeta hoy (16:55):** un solo fichero, `CASHFLOW.xlsm`, modificado el 2026-12-02 12:56; por eso las noches desde
+  el 03/12 dan `SIN_CAMBIOS` (la importación vigente es la del 03/12 08:10 UTC).
+- **Tests:** `test_cashflow_38b.py` (selección y aviso; copia de un `.xlsx`) y `test_integracion_pg17_38b_cashflow.py`
+  (aviso en el informe y en `resumen.txt`; un `.xlsx` con otro nombre se importa `OK`).
+- **Comparación READ_ONLY base ↔ Excel (2026-12-08, sin tocar nada;
+  `C:\ControlFarmacias\estrategia_facturas\cashflow_vencimientos_0812\`):** Cofares cuadra por decena desde julio
+  salvo 1751,42 (01/08) y 35,86 (01/12) solo en el Excel y los 177,74 de 5460017198 (vencimiento sin importe); Alliance
+  cuadra en las decenas futuras 11/12, 21/12, 11/01, 21/01 y 01/03, y en las demás el Excel lleva casi siempre más. Las
+  83 facturas de Alliance de Fedicom (abril–10/11) están todas en la base con el mismo total y fecha
+  (`C:\ControlFarmacias\fedicom_0\cruce_0812\`). Ningún concepto del cashflow tiene el CIF de Alliance ni de Cofares.
+- **Propuestas para el 2026-12-09 (Pio, sin aplicar):** R14 para los 8 vencimientos sin importe (7 de Alliance y
+  5460017198) y asociar los CIF de Alliance y Cofares a su concepto del cashflow.
+
+### Lector IA 0.4.0: B17733601 solo abonos a favor de PIO y relectura de «sin vencimientos» (2026-12-08)
+
+- **Decisiones de Pio del 2026-12-07 por la noche, hechas el 08/12 en sombra (REGLAS, «vencimiento sin fechas
+  impresas»):**
+  - **validadores 2.3.0:** CIF B17733601 (Ecoceutics e Hygie31, la misma empresa) **solo** para devoluciones o abonos
+    a favor de PIO: COBRO entre 15 y 30 días desde la fecha de factura, aunque el total salga en positivo (fecha = +30;
+    el margen del aviso, +15 a +30). Un cargo a PIO de ese CIF va a REVISION (`CARGO_SIN_REGLA_DE_PIO`) hasta que Pio
+    los revise; sin literal claro, REVISION. Se quita la separación por tipo de documento. Guimerà sin cambios;
+  - **orquestador 0.4.0:** relee con el prompt vigente (v3), una sola vez, las lecturas de un prompt anterior que
+    quedaron en REVISION solo por `VENCIMIENTOS:AUSENTES`. La anterior queda en `lecturas_anteriores` (en las sumas,
+    fuera del Excel). Si la relectura falla, el documento sigue `LEIDO` con la anterior y se reintenta en la pasada
+    siguiente. Cuenta en los límites de la pasada.
+- **En el staging hoy:** 61 lecturas, todas del prompt v2. Las que se releerán son 9: 7 «Devolució» de B17733601 y 2
+  facturas de Guimerà. Las demás REVISION tienen otras causas y no se releen.
+- **Tests:** los de B17733601 en `test_validadores_ia_plazo.py` (abonos sin separación por tipo, cargo a REVISION,
+  literal no claro) y los de la relectura en `test_orquestador_staging.py` (solo las de «sin vencimientos», la anterior
+  conservada, sin bucles con el prompt vigente, relectura fallida que conserva la anterior y falla cerrado).
+- **Pasada de las 10:30 del 2026-12-08:** las 9 releídas; 8 pasan a AUTO_OK y 8293bdb9849d (Guimerà 1091) sigue en
+  REVISION porque la relectura dejó vacío el total de la factura (`CAMPOS:FALLO`); no se relee más, lo mira Pio.
+- **Orquestador 0.4.1 (Pio, 2026-12-08, `ec2ed37`):** en la relectura se escribe primero la lectura nueva entera
+  (`lecturas/{sha}.nueva`, fuera del `*.json` del Excel y de las sumas) y después se mueve la anterior; un fallo en
+  cualquiera de los dos pasos deja la anterior en su sitio.
+
+### Lector IA 0.6.0: vencimientos visibles y comentarios de Pio (2026-12-11, en sombra)
+
+- **Pasada de las 10:30 del 2026-12-11 (orquestador 0.5.0):** `PASADA_OK`; las 26 marcas SÍ que Pio puso el
+  2026-12-10 se registraron (`nuevas: 26`, 0 inválidas, 0 ambiguas) en `confirmaciones_pio.json` y el Excel se
+  reescribió con ellas. Contadores hacia N=5 (en sombra, sin autoridad): Dermofarm (A08283624) 11 SÍ de 11 PDF,
+  Hygie31/Ecoceutics (B17733601) 9 de 9 y Pierre Fabre Ibérica (A08008724) 6 de 6; los tres alcanzan N=5. Los
+  textos y notas de Pio del 2026-12-10 están en `comentarios_pio_revision_ia_2026-12-10.csv` (26 filas).
+- **Orquestador 0.6.0 (DECISIONES DE PIO del 2026-12-10, punto 4, opción (b), D1–D3; reglas en REGLAS_CRITICAS,
+  «N = 5»):** columna «Vencimientos (fecha · importe · procedencia)»; `AUTO_OK` sin vencimiento con fecha e importe
+  → `REVISION` `VENCIMIENTO_SIN_FECHA_O_IMPORTE`; columna «COMENTARIO DE PIO» en `comentarios_pio.json`; notas y
+  texto libre de «CONFIRMADO POR PIO» al comentario; `vencimientos_para_cashflow` (D1); carga única
+  `sembrar_comentarios` del CSV. Ensayo READ_ONLY sobre el staging: de 128 facturas, 77 `AUTO_OK` y las 77 con
+  vencimiento visible (35 leídos, 32 R14, 12 declarados por Pio), 0 pasan a `REVISION` por la comprobación nueva;
+  la carga del CSV casa 26 de 26 (sin aplicar).
+- **Tests:** `tests/facturas/lector_ia/test_orquestador_staging.py`.
+
+### Lector IA 0.7.0 y validadores IA 2.4.0: destinatario decidido por Pio (2026-12-11, en sombra)
+
+- **Decisiones de Pio (2026-12-11)** sobre las 33 facturas de la IA con destinatario `OTRO`
+  (`C:\ControlFarmacias\estrategia_facturas\ia\PROPUESTA_DESTINATARIO_NIF_1112.md`, aprobada): 12 eran de PIO con el
+  prefijo «ES» delante del NIF; Neovital (2), SB Farmaconsultores (3) y Sant Lluc 34 + Dictator (12, una SL que
+  paga PIO; la SL titular, pendiente de que Pio la confirme) son de PIO; Fenie Energía (2) es la luz de RITA pagada
+  desde PIO (`PIO_POR_CUENTA_DE_RITA`, cuenta para el saldo PIO↔RITA); Pierre Fabre SIF1510434 es de RITA, movida;
+  una Neovital duplicada la borró Pio. El sistema no guarda ningún NIF de RITA (la barrera solo conoce a PIO).
+- **Código:** validadores 2.4.0 (NIF normalizado, `TITULARES_DECLARADOS_PIO` por pareja con la pareja de Fenie);
+  orquestador 0.7.0 (`destinatario_pio.json`, `pdf_retirado`, fuera de la hoja y de N, `--salida` exacta también en
+  `sembrar_comentarios`); `requirements.txt` con `xlrd==2.0.1` (la instala Pio). Reglas en REGLAS_CRITICAS, «N = 5».
+- **Staging:** `destinatario_pio.json` sembrado con 32 decisiones (29 `PIO`, 2 `PIO_POR_CUENTA_DE_RITA`, 1 `RITA`).
+  Ensayo READ_ONLY: de las 31 filas decididas que quedan en la hoja, 20 pasan a `AUTO_OK` y 11 siguen en `REVISION`
+  por otras causas (vencimientos, suma de tramos, campos); la Neovital borrada y la Pierre Fabre movida se marcan como
+  PDF retirado en la pasada siguiente.
+- **Pasada de las 16:00 (0.7.0):** 126 filas (97 `AUTO_OK`, 29 `REVISION`), 31 con la decisión de Pio en la columna
+  Destinatario, 26 SÍ y 26 comentarios conservados, 2 PDF retirados fuera de la hoja y de N.
+- **Validadores 2.5.0 (decisión de Pio, 2026-12-11):** Pio confirma la SL titular de Sant Lluc 34, que paga PIO;
+  dada de alta por pareja (`SL_SANT_LLUC`) con Endesa, Comercializadora Regulada, Aguas de Barcelona y Dictator
+  (la misma SL en los 12 PDF). Vale para las facturas nuevas; las 12 ya leídas siguen por `destinatario_pio.json`.
+- **Validadores 2.6.0 y orquestador 0.8.0 (decisión de Pio, 2026-12-14):** validador `FECHA` (fecha de factura entre
+  la lectura − 365 y + 7 días; vencimientos entre la fecha de factura y + 365 días; fuera, `REVISION`). Medido sobre
+  las 128 facturas del staging: solo Arkopharma A2007731 (abono de 2020, `AUTO_OK` con la 2.5.0) habría ido a
+  `REVISION`; TOTALCARE G/21.506 sin fecha sale `NO_APLICA` y ya estaba en `REVISION`. Las lecturas guardadas no se
+  revalidan. El banco de regresión (296 lecturas, 268 `AUTO_OK`) no cambia: sin referencia el validador no aparece.
+- **Saldo PIO↔RITA:** ya no se analiza (DECISIÓN DE PIO, 2026-12-19; ver «Extractos del banco: F0 de PIO y RITA»).
+  Los 1.664,94 € que PIO pagó por cuenta de RITA (15/06 a 19/10) están en el extracto de PIO.
+- **Pendiente para cuando se active RITA (decisión de Pio, 2026-12-11):** dar de alta el NIF de RITA en la barrera
+  de farmacias. Hoy no se añade.
+
+### Migración 51 de la web aplicada (2026-12-18)
+
+- **51-D (2026-12-18, CONFIRMACIÓN EXPLÍCITA DE PIO; web con H7-LAB-1b, `c7d7a95`):**
+  - Comprobaciones previas: cobertura de CIF `COBERTURA_OK` (los vencimientos de PIO desde hoy tienen 3 CIF, los
+    3 con fila, y ninguno sin CIF) y preflight de ensayo `OK_SALVO_FLAGS`.
+  - Flags apagados y la web avisada. Preflight `PRECONDICIONES_OK` (10:48 UTC).
+  - Pio ejecutó `desplegar_51.py` una sola vez (`342dfa1`): `APLICADA` de 10:59:47 a 11:00:01 UTC, 7/7 y 6/6.
+    Postcheck de la web `POSTCHECK_OK`, 35 vigentes de 35.
+  - `check:real` de la web OK: 35 filas, 0 no localizados, 0 sin fila, 0 ambiguos, 0 abonos pendientes y 0
+    conceptos sin coincidencia; 41 vencimientos futuros enlazados por CIF (113.632 €).
+  - Flags encendidos y `FLAGS_OK` `t|t|f|{PIO}`.
+  - Evidencias en `C:\ControlFarmacias\evidencias_51` (`NOTA_VENTANA_51_1812.md` y `SHA256SUMS.txt`).
+  - Los ensayos de despliegue y rollback de la 51 pasan a `SUITE_HISTORICA`. `desplegar_51` no se repite.
+- **Siguiente:** H7-LAB-1c de la web (normalización del CIF en pantalla) y después la 54 (APLICADA el 2026-12-19).
+
+### Prioridades de Pio desde el 2026-12-19
+
+- **DECISIÓN DE PIO (2026-12-19):** prioridad absoluta, que la cadena factura → albarán → vencimiento → banco →
+  previsión funcione al milímetro. Orden de trabajo:
+  1. ventana de la 54 y su 54-D (hecho el 2026-12-19);
+  2. migración 52: guardar las facturas de laboratorio confirmadas de la IA, con sus vencimientos en el cashflow;
+  3. banco F1 en sombra: importar cada noche el extracto de PIO y casar cada cargo con su vencimiento, marcando los
+     pagos con la fecha real del banco;
+  4. previsión de tesorería con el saldo real del banco como punto de partida;
+  5. afinar `REVISION`: relecturas de la IA y diferencias de Fedefarma y HEFAME.
+- Antes de cualquier código de la 52 y de F1, un plan sin código con lo que hace falta de Pio.
+
+### Lector IA: validadores 2.7.0, orquestador 0.10.0 y prompt v4 (2026-12-20)
+
+- Decisiones de Pio del 2026-12-18 (reglas en REGLAS_CRITICAS, «Desde el 2026-12-20»), en sombra y sin aflojar
+  ningún validador: prompt v4 que pide el total de la factura y la RE de cada tramo; relectura, una vez, de las
+  lecturas de un prompt anterior con alguna factura en REVISION (salvo RITA, APARTAR, PDF retirado o con marca o
+  comentario de Pio); importe R14 con el total a pagar cuando no se lee el total de la factura; fechas con espacios
+  (TOTALCARE); contador de N = 5 por CIF normalizado.
+- Medido el 18/12 sobre el staging: de las 16 `CAMPOS:FALLO`, 15 sin total de la factura y 1 por la fecha de
+  TOTALCARE.
+- Resultado (pasadas de Pio del 20/12 a las 09:07 y 09:16, con la tarea programada): releídas las 28, 10 pasan a
+  `AUTO_OK` y 18 siguen en REVISION (sobre todo `SUMA_TRAMOS:DESCUADRE` y `FORMA_DE_PAGO_SIN_FECHA`); el escritor
+  registró las lecturas nuevas en la base con estado OK.
+
+### Revisión de la mañana con el banco y medición M0 de la 52 (2026-12-20)
+
+- `revisar_noche.py` 1.1.0 (DECISIÓN DE PIO 2026-12-20): la tarea «ControlFarmacias - Banco F1 en sombra» (07:00,
+  creada por Pio) sale en la revisión de cada mañana. Su 0 es BANCO OK y su 1 es ATENCIÓN del banco (se informa, no
+  es causa de la noche); otro código, sin ejecutar el día siguiente, en ejecución o no encontrada sí lo son. (Códigos
+  sustituidos el 2026-12-21 por los de F1 1.2.0 y `revisar_noche.py` 1.2.0: ver más abajo.)
+- `pruebas/auditoria_52/medicion_m0.py` 1.0.0, READ_ONLY por la puerta del 2AT y probado en PG17: de las lecturas IA
+  confirmadas SI, cuántas pasarían hoy cada comprobación de la 52 y por qué no las demás, con la propuesta de la
+  primera tanda de Dermofarm (D52-6). No promueve nada. Se ejecuta tras el commit y antes de las 20:00.
+- M0 en producción (12:11): de 101 confirmadas SI, 73 pasan. No pasan 16 sin fila de cashflow (suministros y
+  servicios), 12 sin tipo determinable y 2 de Fenie por cuenta de RITA; 0 ya existentes. Dermofarm: 11 pasan.
+- **DECISIONES DE PIO (2026-12-20):** primera tanda, las 5 de Dermofarm más antiguas; si sale bien, en la misma
+  ventana, las 5 de vencimiento futuro. Las 12 sin tipo: regla `DERIVADO:SIGNO` a proponer para una relectura o un
+  commit posterior, no en la 52; la 52 solo la aplica en su versión estrecha (sin literal y con total negativo =
+  ABONO; sin literal y con total positivo no se determina: ver REGLAS_CRITICAS). Las 16 sin fila quedan fuera hasta
+  que Pio les asigne fila.
+- Código de la 52 (APLICADA el 2026-12-21; ver abajo y REGLAS): migración y rollback, `sql_52.py`, `preflight_readonly.py`,
+  `postcheck_readonly.py`, `desplegar_52.py` y `promover_ia.py` (plan READ_ONLY y aplicar por tandas), con su ensayo
+  en PG17 (`test_integracion_pg17_52.py` y `test_integracion_pg17_52_despliegue.py`). Ventana el 2026-12-21, cuando
+  la web haya subido H7-LAB-2. Commit `a0a0a85`, subido.
+- **DECISIONES DE PIO (2026-12-20, tras `a0a0a85`):** todas las promovidas como `MERCANCIA`; solo las lecturas
+  `AUTO_OK` con su SÍ (las de REVISION, aunque tengan el SÍ, no; si hace falta alguna, Pio la aprueba una a una);
+  sin literal, el total negativo es ABONO marcado `DERIVADO:SIGNO`. Aplicado en la RPC, en `promover_ia.py` y en el
+  M0 1.1.0 (motivo `NO_AUTO_OK`), antes de la ventana.
+
+### Migración 52 APLICADA y dos tandas de Dermofarm (2026-12-21)
+
+- Noche 20→21: `NOCHE OK` (0 documentos y 0 facturas: el CIF guardado por el trigger de la 54 aún no se ha visto en
+  una factura nueva). Banco F1 de las 07:00: ATENCIÓN (código 1), la misma que el 20/12 con el extracto sin cambios.
+- H7-LAB-2 de la web subido (`bc896bc`, `web/fase1`). M0 1.1.0 antes de la ventana: de 111 confirmadas SI, 74 pasan
+  (no pasan 20 `NO_AUTO_OK`, 17 sin fila de cashflow, 12 sin tipo y 2 de Fenie por cuenta de RITA); Dermofarm 11 de 11.
+- Ventana con los flags apagados y la confirmación de Pio (evidencias en `C:\ControlFarmacias\evidencias_52`, con
+  `SHA256SUMS.txt`): preflight `PRECONDICIONES_OK` (11:38 UTC); `desplegar_52.py` desde `0ac9662` `APLICADA`
+  (11:39:01-11:39:11 UTC) con `POSTCHECK_OK`; primera tanda (2001463344, 2001464194, 2001465165, 2001475903,
+  2001495696) `PLAN_OK` y `PROMOVIDA` a las 12:01 UTC; segunda (2001509970, 2001516686, 2001527055, 2001529974,
+  2001530699) `PLAN_OK` y `PROMOVIDA` a las 12:05 UTC. Resultado: 169 → 179 facturas y vencimientos, historial
+  1674 → 1694, 10 facturas en `PENDIENTE_REGLA_CONCILIACION`, 97 documentos en `NORMALIZADA` (5 + 5 desde
+  `PROVEEDOR_NO_SOPORTADO`). Flags encendidos por Pio: `FLAGS_OK` `t|t|f|{PIO}` con la 54 entera.
+- Ensayos de despliegue de la 52 a `SUITE_HISTORICA` (52-D). Las pruebas de la RPC y de `promover_ia.py` siguen en la
+  suite principal.
+- **APROBADO POR PIO para el commit siguiente (2026-12-21), junto con S4 de Fedefarma:** códigos del banco F1 (0
+  informe escrito, OK o ATENCIÓN; 1 excepción; 2 uso o salida en un repositorio; 3 DPAPI ilegible; 4 Python no
+  arranca; 5 conexión no configurada), `revisar_noche.py` 1.2.0 (lee la primera línea del informe del banco) y un
+  script READ_ONLY que compruebe factura a factura lo guardado por cada tanda. Hecho en el commit siguiente (abajo).
+- `check:real` de la web tras la 52 (Pio, 2026-12-21): 0 no localizados, +2.970,29 € en futuros (5 enlazados por CIF),
+  +1.078,08 € en vencidos; las 10 con «Sin regla de conciliación» e importes correctos.
+
+### Banco F1 1.2.0, revisar_noche 1.2.0, S4 de Fedefarma y comprobación por tanda (2026-12-21)
+
+- **Códigos (DECISIÓN DE PIO 2026-12-21):** `src/banco/f1.py` 1.2.0 sale con 0 si escribe el informe (BANCO OK o
+  ATENCIÓN: lo dice su primera línea), 1 con una excepción (solo imprime su clase), 2 por uso o salida dentro de un
+  repositorio y 5 sin la conexión configurada. `ejecutar_banco_f1.ps1` añade 3 (fichero DPAPI ilegible) y 4 (Python
+  no arranca); nunca 0 si algo falla.
+- **`revisar_noche.py` 1.2.0:** de la tarea del banco solo vale el código 0; con él lee únicamente la primera línea de
+  `C:\ControlFarmacias\informes_banco\banco_<día siguiente>.md`. Sin informe (`BANCO_SIN_INFORME`), con otra primera
+  línea (`BANCO_INFORME_NO_RECONOCIDO`) o con otro código (`TAREA_CON_ERROR`): ATENCIÓN de la noche. La ATENCIÓN del
+  banco se muestra en el informe de la noche y no es causa.
+- **S4 de Fedefarma (DECISIÓN DE PIO 2026-12-20; CF26-005132 confirmada al capital social):** F1 lee de la base si la
+  factura lleva la marca de servicio de la 48 con el concepto `S4_INTERESES_CAPITAL_SOCIAL` y el CIF de Fedefarma; sus
+  vencimientos quedan `FUERA_DEL_BANCO` (`S4_CAPITAL_SOCIAL`), en una lista aparte del informe y sin ATENCIÓN. Sin la
+  marca, el vencimiento se busca en el banco como siempre (falla cerrado: sigue saliendo como vencido sin cargo). Que
+  no reste en el cashflow es del motor de la web (autoridad del cashflow): queda en REGLAS con el mismo criterio
+  para que la web lo aplique.
+- **`pruebas/auditoria_52/comprobar_tanda.py` 1.0.0** (READ_ONLY por la puerta del 2AT, con la puerta git): compara,
+  factura a factura, lo guardado por una tanda con su plan (total con signo, vencimientos con su origen, tipo y su
+  origen, estados, documento e historial). `TANDA_OK` o `TANDA_CON_DIFERENCIAS`.
+- Pruebas: `tests/banco` (códigos, S4, excepción real por el `.ps1`), PG17 de la lectura con `cf_lectura` (S4 con la
+  marca real), de la noche (los 4 casos del informe del banco) y de la comprobación por tanda
+  (`test_integracion_pg17_52_tanda.py`).
+
+### Noche 21→22, extractos nuevos y banco F1 1.3.0 (2026-12-22)
+
+- Noche 21→22: `NOCHE OK` (0 documentos y 0 facturas nuevas; 179 facturas de PIO). `f57cd3a` subido por Pio.
+- Banco F1 de las 07:00 (1.2.0): `ATENCIÓN: FICHERO_NO_RECONOCIDO, …`. Los extractos nuevos llegaron con el nombre de
+  CaixaBankNow (`Moviments_compte_<número> (n).xls`), sin PIO ni RITA. Pio los renombró y relanzó F1:
+  `UNION:SOLAPE_NO_COINCIDE`. En los 69 movimientos del solape coinciden fecha, fecha valor, importe y saldo; solo
+  cambia la huella del concepto en 10, todos de clase OTRO, TRASPASO o TRANSFERENCIA (el banco cambió su texto). El
+  registro no cambió (saldo a 18/12).
+- CF26-005132 sale `FUERA_DEL_BANCO` (`s4_capital_social: 1`): tiene la marca S4 de la 48 en producción; no hace falta
+  migración (Pio).
+- Dermofarm de la primera tanda: 4 de 5 casan. 2001475903 (268,96, vence el 05/08) frente al cargo del 05/08 de
+  159,60: la diferencia es el abono 2700282621 (−109,36, 17/07, «DERMOFARM ABONO VTO 5.8.26 PIO.pdf»), que no está en
+  la base: el lector local `dermofarm-historico-local` (sin autoridad) lo deja `CON_LECTOR` y la IA no lo lee.
+- **Banco F1 1.3.0 (DECISIONES DE PIO 2026-12-22):** el extracto se reconoce por la terminación de la cuenta
+  (0048 = PIO, 7723 = RITA) en el nombre o, si el nombre no nombra ninguna, en la celda de la cabecera; dos de la
+  misma cuenta, fallo cerrado. En el solape, una huella distinta solo se admite si el movimiento no es de proveedor
+  ni con el concepto antiguo ni con el nuevo (`SOLAPE_HUELLA_PROVEEDOR`); saldo encadenado obligatorio; el informe
+  da el recuento de huellas cambiadas. Pruebas en `tests/banco/test_banco_f1.py`.
+- **Hueco del lector IA (solo staging local, desde el 01/04):** 81 documentos en `CON_LECTOR` con un lector sin
+  autoridad que la IA no leía: 73 facturas y 8 abonos (HEFAME 19, Suavinex 15 + 3 abonos, Ecoceutics 14, Totalcare
+  7, Eports 6, Moretti 4, HPlus 3, Logista 3, Dermofarm 3 abonos, Pierre Fabre 2 abonos, gas de casa 1, L'Oréal 1).
+  El tipo sale del nombre del fichero.
+- **Lector IA, orquestador 0.11.0 (DECISIONES DE PIO 2026-12-22), en sombra:** solo un lector con autoridad aparta un
+  documento de la IA. Los 81 vuelven a la cola (`RELECTURA_SIN_AUTORIDAD`) y la IA los lee con lectura doble contra
+  el lector local: `CONSENSO` o `DISCREPANCIA` con los campos que difieren, más el contador por lector de
+  coincidencias perfectas seguidas, en el Excel. `--sha` sirve para leer primero los tres abonos de Dermofarm
+  (`1cae18e21037`, `1337762f4e6c` y `267de6677b56`). Con los PDF actuales, el lector local falla en 12 de los 81 y
+  esos 12 saldrán como `DISCREPANCIA`. Pruebas en `tests/facturas/lector_ia/test_orquestador_staging.py`.
+- **Lector IA, orquestador 0.12.0 (DECISIÓN DE PIO 2026-12-22, noche), en sombra:** Pio no veía la lectura doble
+  porque estaba en la hoja Documentos, y él trabaja solo con la hoja Facturas. La hoja Facturas lleva ahora delante
+  cuatro columnas: «Ruta completa del PDF», «QUÉ MIRAR», «Lectura doble» y «Campos que difieren». Primero salen las
+  filas sin marcar y, de ellas, las `CONSENSO`. `--solo-excel` regenera el Excel sin la IA, con lo ya guardado.
+  Rutas de los tres abonos de Dermofarm (sacadas en local por el sha):
+  - `C:\GoogleDrive\FACTURES PIO\ABRIL 26\2A DESENA\DERMOFARM ABONO VTO MAYO 26.pdf` (106,57);
+  - `C:\GoogleDrive\FACTURES PIO\JULIOL 26\3A DESENA\DERMOFARM ABONO VTO 5.8.26 PIO.pdf` (109,36);
+  - `C:\GoogleDrive\FACTURES PIO\NOVEMBRE 26\2A DESENA\DERMOFARM ABONO VTO 25.12.26 PIO.pdf` (31,50): es el que Pio
+    comprueba a mano, por la `DISCREPANCIA` del lector local.
+
+  El código de la 56B (migración, ensayo en PG17 con 32 tests pasados y scripts de la ventana) está aparcado fuera del
+  repo, en `estrategia_facturas\ia_promocion\diseno_56b\codigo_56b_sin_commit_2212*`.
+- **Abonos de Dermofarm: la migración 56 de `8272a62` está EN REDISEÑO, NO DESPLEGAR (DECISIÓN DE PIO, 2026-12-22,
+  noche).** Ventana del 23/12 aplazada. Esa 56 fijaba el vencimiento al promover (`DERIVADO:SIGUIENTE_FACTURA`) y
+  comprobaba el «VTO» del nombre; sus scripts (`pruebas/auditoria_56`) y su ensayo en PG17 siguen en el repo, pero no
+  se ejecutan contra producción. La sustituye la **56B**, con diseño sin código y decisiones D56B-1 a D56B-7 de Pio
+  en `C:\ControlFarmacias\estrategia_facturas\ia_promocion\diseno_56b\DISENO_56B_APLICACION_ABONOS_DERMOFARM.md`:
+  abono sin vencimiento propio y aplicación calculada en cada lectura, fijada con el banco (55). Va antes que la 55.
+  Siguiente: código de la 56B con su ensayo en PG17, sin prisa; la web se coordina después. Ver REGLAS, migración 56.
+- **Lectura de los tres abonos con `--sha` (Pio, 22/12 a mediodía):** los tres `LEIDO` por la IA, tipo ABONO, total
+  positivo impreso, sin vencimiento ni condiciones de pago, `REVISION` solo por `VENCIMIENTOS:AUSENTES`. Lectura doble:
+  `CONSENSO` en `1cae18e21037` y `1337762f4e6c` (`dermofarm-historico-local` 1.0.0); `DISCREPANCIA` en
+  `267de6677b56` porque el lector local falla (`LECTOR_LOCAL:StopIteration`). Su «VTO»: uno con mes («VTO MAYO 26») y
+  dos con día.
+- Gas de casa: gasto de PIO hasta septiembre de 2026 (Pio). Su documento del hueco es de junio de 2026.
+
+### Noche 18→19 (READ_ONLY, 2026-12-19)
+
+- Primera revisión con `pruebas/auditoria_noche/revisar_noche.py` (`e4264ba`): `ATENCIÓN: DEFECTOS:1;
+  APARTADAS_NUEVAS:1`. La noche, `NOCHE_OK` en modo `REAL` desde `bc6eb33`: 3 documentos reclamados, 0 facturas
+  creadas, 0 conciliadas, 2 no soportados (Neovital, `JUNY 26/1A` y `SETEMBRE 26/1A`) y 1 defecto.
+- El defecto es un documento nuevo de `DESEMBRE 26/2A DESENA` en `REVISION` (`DEFECTO_DOCUMENTO`,
+  `DocumentoNoAptoManual`), probablemente el abono de Pierre Fabre del 18/12, sin lector local. Pio lo deja en
+  `REVISION` para el punto 5 de las prioridades.
+- 0 facturas en `ERROR`; PIO 145 `CONCILIADA`, 18 `NO_REQUIERE_CONCILIACION` y 6 `PENDIENTE_CONCILIAR`; cashflow de
+  las 23:45 OK (5.305 importes); albaranes sin cambios; las 5 tareas en reposo con resultado 0; flags `t|t|f|{PIO}`.
+
+### Extractos del banco: F0 de PIO y RITA (READ_ONLY, 2026-12-19)
+
+- Ficheros de `C:\GoogleDrive\BANCO\` (CaixaBankNow, `.xls`), sin copiar ni modificar nada. Informe y resultado en
+  `C:\ControlFarmacias\estrategia_facturas\banco_extracto_1112\` (`INFORME_F0_PIO_RITA_1912.md`).
+- Cada fichero se distingue por la cuenta de la cabecera (0048 = PIO, 7723 = RITA); el nombre solo comprueba.
+- CaixaBankNow exporta en el idioma de la sesión: el de PIO en castellano y el de RITA en catalán, con las mismas
+  columnas y en el mismo orden. F1 acepta los dos juegos de nombres y nada más.
+- PIO: 2.100 movimientos del 30/12/2025 al 18/12/2026, saldo encadenado sin saltos. RITA: 1.720 movimientos en el
+  mismo periodo, sin saltos.
+- Préstamos de Alliance (CREDIT ALLIANCE): el banco carga 4.120,24 € al mes a PIO (Excel 4.120,25) y 4.476,18 € a
+  RITA (Excel 4.476,19), el de RITA desde diciembre de 2025 (ver REGLAS, Cashflow).
+- Los tres pagos de PIO por cuenta de RITA (Cofares 1.176,31 y Fenie 284,06 y 204,57) están en el extracto de PIO.
+- **DECISIÓN DE PIO (2026-12-19):** los traspasos PIO↔RITA no se analizan más; el extracto de RITA queda solo como
+  dato. Solo se marca como traspaso el de 3.480,02 € del 05/03; los dos posibles (2.000 € el 05/10 y 3.100 € el
+  22-23/06) no se marcan.
+
+### Plan de la 52 y del banco F1; banco F1 en sombra (2026-12-19)
+
+- **Plan aprobado por Pio** (`C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`,
+  §5): la 52 con una RPC nueva que construye la factura desde la lectura guardada, estado nuevo
+  `PENDIENTE_REGLA_CONCILIACION` (fuera de la noche), todas las facturas confirmadas (también abonos y vencimientos
+  pasados, con el origen de cada vencimiento); la primera tanda la decide Pio con la medición M0 (propuesta de
+  Dermofarm); antes del código, pregunta a la web. **Se empieza por F1** (F1-8).
+- **F1 en sombra, `src/banco` 1.0.0** (reglas en REGLAS_CRITICAS, «Banco F1 en sombra»): extracto, registro local,
+  lista cerrada, emparejamiento e informe, con 35 tests sobre extractos ficticios en castellano y en catalán. Sin
+  conexión a la base: los vencimientos llegan en un JSON.
+- **Prueba local con el extracto real de PIO** (2.100 movimientos, 30/12/2025 a 18/12/2026) y los vencimientos de
+  Alliance y Cofares de la lectura READ_ONLY del 2026-12-11: `BANCO OK`; 88 de 93 vencimientos `PAGADO_BANCO`
+  (fecha del banco a 0-3 días), 5 `PENDIENTE` (vencen del 11 al 14/12), 0 ambiguos; saldo real 14.259,66 € a
+  18/12. Una segunda ejecución con el mismo fichero da `SIN_CAMBIOS`.
+- **F1 1.1.0 (segundo commit, orden de Pio del 2026-12-19):**
+  - registro e informe solo fuera de cualquier repositorio git (`SALIDA_DENTRO_DEL_REPOSITORIO`, código 2);
+  - lectura READ_ONLY de los vencimientos de PIO con `cf_lectura` (`src/banco/vencimientos_bd.py`, `f1 --base`),
+    ensayada en PostgreSQL 17 con el rol de la 29: solo PIO también por la RLS, transacción de solo lectura, el rol
+    no puede escribir (42501) y con otro rol falla cerrada;
+  - los vencimientos de un cargo con varias sumas posibles quedan `AMBIGUO`;
+  - conexión cifrada con DPAPI: `pruebas/banco/crear_conexion_banco.ps1` (la lanza Pio con la contraseña de siempre
+    de `cf_lectura`) y `ejecutar_banco_f1.ps1` para la tarea de las 07:00.
+  - Tests: 66 en `tests/banco` y 4 en `test_integracion_pg17_banco.py`.
+- **Pendiente de Pio:** crear el fichero cifrado con `crear_conexion_banco.ps1` (tras el push) y la tarea de las
+  07:00 con `ejecutar_banco_f1.ps1`; la primera ejecución real con `--base` dirá cuántos vencimientos de PIO lee.
+
+### Migración 54 aplicada: CIF normalizado al grabar (2026-12-18 y 2026-12-19)
+
+- **54-D (2026-12-19, CONFIRMACIÓN EXPLÍCITA DE PIO; web con H7-LAB-1c, `56a91c4`):**
+  - Flags apagados por Pio y la web avisada. Preflight `PRECONDICIONES_OK` (11:13 UTC): 169 facturas, todas con
+    CIF, 0 con `ES` y 0 que cambiarían; las dos tablas de la web vacías.
+  - Pio ejecutó `desplegar_54.py` una sola vez (`bc6eb33`, sha LF `df894a28…1a590`): `APLICADA` de 11:18:46 a
+    11:18:58 UTC, con su postcheck.
+  - Flags encendidos por Pio. `flags_54_readonly.py`: `FLAGS_OK` `t|t|f|{PIO}`, 3 funciones, trigger activo y 2 CHECK
+    nuevos sin los antiguos. Postcheck READ_ONLY tras los flags `POSTCHECK_OK` (11:26 UTC), con los mismos conteos
+    que el preflight: no ha cambiado ningún dato.
+  - Evidencias en `C:\ControlFarmacias\evidencias_54` (`VENTANA_54.md` y `SHA256SUMS`).
+  - Los ensayos de despliegue, rollback, precondiciones y postcondiciones de la 54 pasan a `SUITE_HISTORICA`.
+    `desplegar_54` no se repite.
+- **Siguiente:** la revisión de la noche 19→20 confirma que la noche graba con el trigger de la 54 (sin
+  `CIF_SIN_NORMALIZAR`).
+
+Preparación (2026-12-18):
+
+- La web subió H7-LAB-1c (`56a91c4`): normaliza el CIF en pantalla y rechaza lo que no cumple el patrón.
+- `sql/migrations/54_cf_normalizar_cif.sql` y su rollback (preparados el 2026-12-18; aplicada el 2026-12-19):
+  - funciones `cf_nif_espanol_valido` y `cf_normalizar_cif`, con la regla de la web;
+  - trigger `facturas_normalizar_proveedor_cif`;
+  - CHECK del patrón de la 51 en `proveedores_forma_pago.cif` y `cf_cashflow_conceptos.proveedor_cif`.
+- No cambia datos. Falla cerrada si alguna factura cambiaría o alguna fila de la web no cumple.
+- `pruebas/auditoria_54`: `desplegar_54.py`, `preflight_readonly.py`, `postcheck_readonly.py` y `sql_54.py`, el SQL
+  común con los ejemplos de la web.
+- Ensayo en PG17 (`test_integracion_pg17_54.py`):
+  - la función, la expresión del preflight y la regla de la web dan lo mismo en los ejemplos de la web y en 3000
+    cadenas al azar;
+  - trigger, CHECK y fallo cerrado;
+  - rollback exacto al esquema 51;
+  - despliegue completo con postcheck, segundo intento `REVERTIDA` y rechazos.
+- Preflight READ_ONLY de ensayo en producción (2026-12-18, 17:31 UTC): `OK_SALVO_FLAGS` sin fallos.
+  - 169 facturas, todas con CIF; 0 que cambiarían y 0 con `ES`.
+  - `proveedores_forma_pago` y `cf_cashflow_conceptos` vacías.
+  - Evidencia en `C:\ControlFarmacias\evidencias_54\preflight_54_ensayo.json`.
+- La ventana se adelantó al sábado 2026-12-19 por la mañana (54-D, arriba).
+
+### Migración 53 aplicada: CIF de las facturas anteriores a la 42 (2026-12-17 y 2026-12-18)
+
+- **53-D (2026-12-18, CONFIRMACIÓN EXPLÍCITA DE PIO):**
+  - Noche 17→18 `NOCHE_OK`, sin documentos ni conciliaciones nuevas.
+  - Pasada IA de las 10:30 terminada. Flags apagados y preflight `PRECONDICIONES_OK` (09:30 UTC).
+  - Pio ejecutó `desplegar_53` (`e2bba36`). La primera ejecución la aplicó; el JSON de esa ejecución no se
+    conserva, porque las dos repeticiones (`REVERTIDA`, precondiciones 1 y 7) escribieron en la misma ruta.
+  - Postcheck `POSTCHECK_OK` (09:44 UTC): 95 eventos `PROVEEDOR_CIF_MIGRACION_53`, 0 facturas de PIO sin CIF, y
+    los datos y el esquema iguales que en el preflight.
+  - Flags encendidos por Pio y `FLAGS_OK` `t|t|f|{PIO}`.
+  - Evidencias en `C:\ControlFarmacias\evidencias_53`, con `NOTA_DESPLIEGUE_53.md` y `SHA256SUMS.txt`.
+  - Los ensayos de despliegue y rollback de la 53 pasan a `SUITE_HISTORICA`. `desplegar_53` no se repite.
+- **CIF con `ES` (lectura del 2026-12-18):** ninguna factura los tiene; `proveedores_forma_pago` y
+  `cf_cashflow_conceptos` están vacías. Migración 54 aprobada (ver REGLAS); orden: 51 → H7-LAB-1c → 54.
+
+- **Por qué (2026-12-17):** la ventana de la 51 no se hizo. 25 vencimientos futuros de Alliance (≈ 77.800 €) son
+  de facturas sin `proveedor_cif`, porque la persistencia no lo copiaba antes de la 42 y la 42 no rellenó las ya
+  guardadas. Hay 95 facturas de PIO sin CIF, todas creadas antes del 2026-11-28: Alliance 88, Alliance/Cencora 3,
+  Interhogar, HEFAME, Logista y Cofares, una cada una.
+- **Migración 53 (DECISIÓN DE PIO, 2026-12-17; preparada en `e2bba36` y APLICADA el 2026-12-18, arriba; ver REGLAS,
+  «la RPC de la 42»):** 94 `LITERAL`
+  desde el NIF de su lectura y la 5460017198 de Cofares `DERIVADO` (A80904576). Lista cerrada generada desde la
+  medición READ_ONLY (`C:\ControlFarmacias\evidencias_53\medicion_53.csv`) por
+  `pruebas/auditoria_53/generar_migracion_53.py`. Ficheros: `sql/migrations/53_cf_proveedor_cif_facturas_antiguas.sql`
+  y su rollback, `pruebas/auditoria_53/` (despliegue, preflight y postcheck READ_ONLY) y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_53.py` sobre la plantilla `50`. Los 5 CIF que graba cumplen
+  el CHECK `cf_cashflow_cif_fila_cif` de la 51 y tienen fila de PIO en su carga.
+- **Orden (Pio):** primero la ventana de la 53 y después la 51, con un preflight nuevo, cuando la web suba
+  H7-LAB-1b. La 52 sigue reservada para la persistencia de las confirmaciones de la IA.
+- **Cashflow:** la importación de las 23:45 del 2026-12-17 sale `OK` con el Excel recalculado por Pio
+  (`CASHFLOW (1) (1) (1).xlsm`, 5299 importes, 539 saldos, `POSTCHECK_OK`). Es la primera buena desde la del 15/12.
+
+### Migración 50 aplicada y noche 14→15 (2026-12-15)
+
+- **50-D (2026-12-15, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_50_OK` (16:17:01 UTC;
+  el rol aún no existía), `desplegar_50` `APLICADA` una sola vez desde `0b0577c` (16:19:54–16:20:03 UTC, sha LF
+  `2c3fac8b…1307`) y `POSTCHECK_50_OK` (16:20:52 UTC; datos y funciones anteriores idénticos al preflight). Después
+  Pio fijó la contraseña de `cf_lector_ia` (`CONTRASENA_FIJADA`; solo salió del PC el verificador SCRAM) y lanzó la
+  carga inicial por el pooler (`OK`), con los scripts de `pruebas/auditoria_50/` del commit `40d5eda` (revisados,
+  con ensayo PG17). Con los flags encendidos por Pio, `FLAGS_OK` `t|t|f|{PIO}` con la 50 presente (16:49:54 UTC):
+  129 lecturas (80 `AUTO_OK`, 49 `REVISION`; las de 2 PDF retirados, fuera) y 48 confirmaciones SÍ `CARGA_INICIAL`,
+  idénticas a lo calculado en local (las 31 marcas de la mañana más 17 de las pasadas de las 10:30 y las 16:00).
+  Evidencias en `C:\ControlFarmacias\evidencias_50\` (`VENTANA_50.md`). `desplegar_50` no se vuelve a ejecutar. Sus
+  7 ensayos de despliegue y rollback de `test_integracion_pg17_50.py` pasan a `SUITE_HISTORICA`; las pruebas del rol,
+  las funciones y el escritor siguen en la suite principal.
+- **Conexión de las pasadas con DPAPI (2026-12-16, decisión de Pio; ver REGLAS, migración 50):**
+  `ejecutar_lector_ia.ps1` (lo lanza el .bat de la tarea), `pruebas/auditoria_50/crear_conexion_lector_ia.ps1` y
+  escritor 1.1.0 con `--probar`, con sus tests (`tests/facturas/lector_ia/test_conexion_dpapi_lector_ia.py`). Hasta
+  que Pio cree el fichero cifrado, las pasadas siguen en `NO_CONFIGURADO`. Pendiente: los manifiestos de los bancos de
+  PDF, en commit propio.
+- **Noche 15→16:** `NOCHE_OK`, sin documentos ni facturas nuevas de Alliance, Cofares ni Fedefarma (1 PDF de otro
+  proveedor, no soportado). 08014787 y VN2605-0007823 anotadas como `R18_PENDIENTE`; 0005112 y 0008346 siguen
+  apartadas (`DIFERENCIA`). Cashflow de las 23:45 OK con el Excel corregido por Pio («CASHFLOW (1).xlsm», 5294 filas):
+  HEFAME 01/09 = 313,29 e INTERHAPOTEK 01/09 = 66,79. La sincronización registró exactamente las 2 revisiones R18
+  esperadas (4370: 294771, proveedor 0002 → 0001; 4371: 301172, 0143 → 0002); propuesta en
+  `C:\ControlFarmacias\evidencias_r18_1612\`.
+- **Noche 14→15:** `NOCHE_OK`. Alliance 08014786/88/89/90 conciliadas; 08014787 apartada (DIFERENCIA 8,45 por el
+  albarán 08E17941 con proveedor 0143). Fedefarma VN2605-0009173 conciliada; 0005112, 0007823 y 0008346 siguen
+  apartadas. Cofares, sin novedades. Hashes de PDF: 296 de 296 únicos.
+- **R18 pendientes (Pio corrigió en Farmatic el 2026-12-15):** 08E17941 de 0143 a 0002 (Alliance 08014787) y
+  2620-2980194 de SAFA a Fedefarma (VN2605-0007823). La sincronización de la noche registra los cambios de identidad
+  como revisiones R18 pendientes; no se aplican solas. El 2026-12-16: comprobación de solo lectura, propuesta R18,
+  aprobación de Pio y aplicación con flags apagados.
+
+### Diseño B y migración 49 aplicada (2026-12-14)
+
+- **Decisiones de Pio (2026-12-14):** aprobadas las 8 recomendaciones del diseño B (de lectura IA confirmada a
+  factura guardada); diseño reescrito en `C:\ControlFarmacias\estrategia_facturas\ia_promocion\DISENO_PROMOCION_IA.md`
+  y reglas en REGLAS_CRITICAS (lector genérico con IA).
+- **Paso 1, migración 49:** `sql/migrations/49_cf_lecturas_ia.sql` y su rollback,
+  `pruebas/auditoria_49/desplegar_49.py`, plantillas `49` y `49_rollback` en `pg17_local.py` y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_49.py` (33 en verde), en `5ea28cb`.
+- **49-D (2026-12-14, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_49_OK` (13:56:16 UTC),
+  `desplegar_49` `APLICADA` una sola vez desde `5ea28cb` (13:57:45–13:57:54 UTC, sha LF `a9b4ccb3…10e0`),
+  `POSTCHECK_49_OK` (13:58:31 UTC; tablas vacías, RLS sin políticas, solo el propietario con privilegios) y, con los
+  flags encendidos por Pio, `FLAGS_OK` `t|t|f|{PIO}` con la 49 presente (13:59:56 UTC). Evidencias en
+  `C:\ControlFarmacias\evidencias_49\` (`VENTANA_49.md`, `SHA256SUMS.txt`). `desplegar_49` no se vuelve a ejecutar.
+  Sus 8 ensayos de despliegue y rollback de `test_integracion_pg17_49.py` pasan a `SUITE_HISTORICA`; las pruebas de
+  comportamiento de las tablas siguen en la suite principal. Las tablas siguen vacías: quién escribe es el paso 2.
+- **Pasada IA de las 16:00 (0.8.0 y 2.6.0):** Urgo y Beiersdorf leídos, los dos `AUTO_OK`; 5 confirmaciones nuevas.
+  Hygie31 llega a K = 12 (12 SÍ, 9 meses); decisión de Pio: sin lector propio por ahora, candidata a la primera
+  tanda de guardado. Arkopharma A2007731: SÍ de Pio (lectura correcta, error del laboratorio en la fecha; no es un
+  `AUTO_OK` falso).
+- **Paso 2, migración 50 (decisiones de Pio, 2026-12-14, tarde; APLICADA el 2026-12-15, ver 50-D):** la 50 es el rol
+  `cf_lector_ia` con dos funciones de registro (solo inserción en las tablas de la 49) y la persistencia de facturas
+  confirmadas pasa a la 52 (la 51 es de la web). `sql/migrations/50_cf_lector_ia_escritura.sql` y su rollback,
+  `pruebas/auditoria_50/desplegar_50.py`, plantillas `50` y `50_rollback` en `pg17_local.py` y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_50.py` (24 en verde, con el escritor de punta a punta).
+  Escritor `src/facturas/lector_ia/escritor_supabase.py` 1.0.0 y orquestador 0.9.0: sin la variable de Pio no
+  conecta. Ventana, con Pio: push, flags apagados, preflight, `desplegar_50` una vez, postcheck, contraseña del rol y
+  variable, carga inicial de las 31 marcas vigentes (todas SÍ), flags encendidos y comprobación.
+- **Decisión 5, aceptada por la web (2026-12-14):** tabla `cf_cashflow_cif_fila` en la migración 51 de la web (la 50
+  sigue siendo de Programa); laboratorios con `GANA_MAYOR`; abonos de laboratorio fuera de la previsión hasta la
+  Norma 43; CIF sin fila, aparte. Sigue el bloqueo: ninguna factura de laboratorio se guarda hasta que exista la tabla
+  y su CIF tenga fila. Lista CIF → fila revisada por Pio (31 CIF; Dermofarm pendiente del reparto por marca) en
+  `C:\ControlFarmacias\estrategia_facturas\ia_promocion\MENSAJE_WEB_CARGA_CIF_FILA_1412.md`.
+- **Contadores del lector IA (pasada del 14/12 10:30, sin PDF nuevos):** N = 5 alcanzado por Dermofarm (11), Hygie31
+  (9) y Pierre Fabre (6); K = 12 por nadie; 71 `AUTO_OK` sin confirmar. Arkopharma A2007731 sale `AUTO_OK` con fecha
+  27/07/2020: el PDF dice esa fecha (abono antiguo) y los validadores no comprueban el rango de fechas (propuesta a
+  Pio).
+
+### Migración 48 aplicada y tandas 1 y 2 de Fedefarma (2026-12-12 y 2026-12-13)
+
+- **48-D (2026-12-12, CONFIRMACIÓN EXPLÍCITA DE PIO):** con los flags apagados, `PREFLIGHT_48_OK` (12:16:59 UTC),
+  `desplegar_48` `APLICADA` una sola vez desde `4047528` (12:18:25–12:18:36 UTC, sha LF `eaa27791…e633`) y
+  `POSTCHECK_48_OK` (12:19:01 UTC; el check de `estado_conciliacion_cf` admite `NO_REQUIERE_CONCILIACION`).
+  Evidencias en `C:\ControlFarmacias\evidencias_48\` (`VENTANA_48.md`, `SHA256SUMS.txt`). `desplegar_48` no se vuelve
+  a ejecutar. Sus 8 ensayos de despliegue y rollback de `test_integracion_pg17_48.py` (rollback al esquema 47 y
+  cerrado con facturas de servicio, ensayo completo, SQL distinto del commit, precondiciones de solo lectura,
+  `prosrc` vigente de la 47, precondición que exige la 47 y postcondiciones) pasan a `SUITE_HISTORICA`
+  (`tests/facturas/runtime_supabase/conftest.py`) el 2026-12-14, en un commit de código.
+- **Tanda 1 (2026-12-12, los 13 documentos sin factura de servicio; `evidencias_48\tanda1`):** 2BJ 13/13
+  `NORMALIZADA`; la 04 (segundo PDF de VN2605-0006193, la factura ya existía) correcta por decisión de Pio. 2BP: 4
+  `CONCILIADA` (VN2605-0002771, -0003041, -0003545 y -0004858). La noche 12→13 (flags encendidos por Pio, excepción
+  suya a las 20:00) concilió las 5 siguientes (VN2605-0006193, -0007013, -0007286, -0007542 y -0008656) y apartó sin
+  forzar las 3 con `DIFERENCIA` (VN2605-0005112, -0007823 y -0008346; 3 de 20 apartadas). `NOCHE_OK`
+  (`C:\ControlFarmacias\evidencias_noche_1213\`).
+- **Tanda 2 (2026-12-13, los 16 documentos con factura de servicio; flags apagados y reprocesado de Pio;
+  `evidencias_48\tanda2`):** 2BJ 16/16 correctas por la regla ampliada de Pio (no crea las ya existentes, guarda
+  exactamente las nuevas que predice el plan y postcheck OK): 23 facturas nuevas, 0 duplicadas, 18 de servicio en
+  `NO_REQUIERE_CONCILIACION`. 2BP: VN2605-0003301 y -0004082 `CONCILIADA`; parada antes de VN2605-0005112
+  (`DIFERENCIA`). Flags encendidos de nuevo por Pio y comprobados `t | t | f | {PIO}`.
+- **Fedefarma tras las dos tandas:** los 29 PDF de la cola dan 36 facturas; 11 `CONCILIADA`, 18 de servicio sin
+  conciliación, 3 con `DIFERENCIA` apartadas (para Pio), VN2605-0003544-NVE `NO_APTA`, y VN2605-0005656, -0008095 y
+  -0008902 para la noche 13→14. Los 3 PDF que fallan cerrado (sin lector o `DOCUMENTO_INCOMPLETO`) no tienen
+  vencimientos desde el 12/12.
+- **Noche 13→14 (READ_ONLY, `C:\ControlFarmacias\evidencias_noche_1314\`):** `NOCHE_OK` con `ae8fbc4`, 0 defectos,
+  0 documentos, 0 facturas creadas. Concilió (AUTOMATICO) VN2605-0005656 (0,00), -0008095 (−0,02) y -0008902 (0,01)
+  y volvió a apartar las 3 con `DIFERENCIA` (5,31, 9,05 y 13,49; 3 de 20). De las 36 de las tandas, 14
+  `CONCILIADA`; Fedefarma en total (con las 5 del 10/12): 19 `CONCILIADA`, 18 de servicio y 4 pendientes (las 3
+  `DIFERENCIA` y la NVE `NO_APTA`). PIO: 138 `CONCILIADA`, 18
+  `NO_REQUIERE_CONCILIACION` y 7 `PENDIENTE_CONCILIAR`. Alliance y Cofares sin facturas nuevas; albaranes sin
+  novedades desde la sincronización del 11/12. Cashflow de las 23:45 sin importación nueva: el Excel es el mismo
+  (hash `aea43a07`, vigente la del 11/12 con 5274 filas). Flags `t | t | f | {PIO}`, las 5 tareas con resultado 0.
+
+### Noche 11→12/12 y migración 48 preparada (2026-12-12)
+
+- **Noche 11→12 (READ_ONLY, `C:\ControlFarmacias\evidencias_noche_1112\`):** `NOCHE_OK` con `f9e5026`, sin errores
+  ni noches en curso, flags `t | t | f | {PIO}`, las 5 tareas en Ready con resultado 0. Primera noche con autoridad
+  nocturna de Fedefarma sin trabajo: 0 documentos (ningún PDF nuevo), 0 conciliadas, 0 apartadas (0 de 20) y cola
+  vacía. Alliance y Cofares sin facturas nuevas; PIO 124 `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (08005254, 08006123 y
+  0563834757, `NO_APTA`). Los 29 documentos de Fedefarma siguen en `REVISION` hasta su reprocesado.
+- **Cashflow de las 23:45:** `OK`, 5.274 filas, vigente, con el Excel corregido por Pio. Las tres celdas de Alliance
+  pedidas cuadran al céntimo con la base: DK41 (01–10/01/27) 35.022,98; DN41 (01–10/02/27) 40.529,37; DO41
+  (11–20/02/27) 457,86.
+- **Regla FACTURA DE SERVICIO conectada y migración 48 entonces PREPARADA SIN DESPLEGAR** (aplicada el 2026-12-12,
+  sección de arriba; ver REGLAS_CRITICAS):
+  `servicio_pio` 1.1.0 (tipo, naturaleza, incidencias, cuadre fiscal y vencimientos; `marca()`), migración 48 y su
+  rollback generados por `pruebas/auditoria_48/generar_migracion_48.py`, `desplegar_48.py` y PG17
+  (`test_integracion_pg17_48.py`, con el worker manual real sobre un PDF de Fedefarma del espejo y el ensayo del
+  despliegue). Sobre todos los PDF de Fedefarma del Drive, la 1.1.0 da las mismas `SERVICIO` que la 1.0.0 (45 contando
+  repeticiones entre PDF), S5 a `REVISION` y la mercancía y la mixta a conciliación; ninguna cae por el cuadre ni por
+  los vencimientos. Sin la 48 en la BD el comportamiento es el de ayer (F2 (a) de noche, ninguna marca). Siguiente:
+  push de Pio, ventana con el patrón de la 46/47 y tandas (primero los 13 documentos sin servicio, después los 16 con
+  servicio). Aviso a la web del estado nuevo antes de la ventana.
+
+### Fedefarma: autoridad nocturna (2026-12-11)
+
+- **Decisiones de Pio (2026-12-11):** N1 la noche lee y concilia Fedefarma; F2 (a) los documentos con alguna factura
+  de servicio no se persisten de noche (`FACTURA_SERVICIO_SIN_REGLA`, a `REVISION`) hasta la regla de factura de
+  servicio; F3 tope de apartadas 20; N2 `NO_ALLIANCE` sin cambios; N5 tandas de reprocesado de Pio (mañana antes de
+  las 20:00: primero las que concilian, después las de albarán ausente; las de servicio, con la regla).
+- **Código:** `fedefarma-local` 1.3.2 en `AUTORIDAD_COMPOSITOR_AUTOMATICO` con el filtro de servicio
+  (`compositor_automatico.tiene_factura_de_servicio`), Fedefarma en `PROVEEDORES_CONCILIACION_NOCTURNA`, motivo en
+  la lista de defectos del documento y maestro de emisores 1.9.0 (F08173395 `CERTIFICADO`). Sin migración.
+- **Preflight READ_ONLY del 2026-12-11** (`C:\ControlFarmacias\estrategia_facturas\fedefarma_nocturna_ventana_1112\`):
+  flags `t | t | f | {PIO}`, sin locks ni claims, función de la 46 presente, 0 reprocesados solicitados y **cola de
+  conciliación `APTA` vacía**: las 3 `PENDIENTE_CONCILIAR` (08005254, 08006123, 0563834757) son `NO_APTA` y no
+  llegan a la cola ni al tope. Simulación repetida, igual que la de las 12:20. Con F2 (a), de los 29 documentos de la
+  cola se persistirían 13: 8 facturas concilian, 4 se apartan (albarán ausente en Farmatic; 4 de 20) y 1 mixta queda
+  `NO_APTA`; los otros 16 documentos llevan alguna factura de servicio (17 de servicio, el abono CF y 5 que
+  conciliarían: VN2605-0003301, -0004082, -0005656, -0008095, -0008902) y esperan a la regla.
+- **Corrección de la propuesta de las 12:20:** las facturas de servicio no se apartan cada noche (son `NO_APTA` y el
+  selector solo toma `APTA`); se quedarían `PENDIENTE_CONCILIAR` sin que nadie las mire.
+- **Regla FACTURA DE SERVICIO (decisiones de Pio, 2026-12-11), sin conectar:** `certificacion/servicio_pio.py` 1.0.0
+  con S1–S4 de Fedefarma aprobados y S5 a `REVISION`. Sobre el banco de Fedefarma (37 facturas sin albaranes o con
+  servicio): 35 `SERVICIO`, la de S5 (CF25-016015) `REVISION` y la mixta VN2605-0003544-NVE a conciliación.
+  El 2026-12-12, 1.1.0 conectada con la 48 detectada y migración 48 preparada (sección de arriba).
+
+### Fedefarma: autoridad SOLO en la ruta manual (2026-12-10)
+
+- **Decisiones de Pio (2026-12-10):** D-F1, Fedefarma = id 1 de Farmatic declarado en el código como Cofares; D-F2,
+  importe del albarán = Σ base × (1 + IVA + RE) guardado como `DERIVADO:IVA_RE`, también en los movimientos, y si no
+  casa con el PUC no concilia; autoridad de `fedefarma-local` 1.3.2 solo en la ruta manual con contrato
+  `BLOQUEANTE` (D-A); primera tanda de 5 aprobada (VN2605-0003814, -0004330, -0004590, -0005381, -0006736; fuera la
+  VN2605-0006519, de otra titular). Detalle en REGLAS («Identidad de Fedefarma», «Autoridad de Fedefarma»).
+- **Código (`da9aa33`, en origin por Pio el 2026-12-10):** `fedefarma-local` 1.3.2 sustituye a la 1.3.1 en el registro; Fedefarma en
+  `AUTORIDAD_COMPOSITOR_MANUAL` y en los puentes certificado y genérico; `LECTORES_CONTRATO_BLOQUEANTE` con
+  `fedefarma-local`; alias e id 1 en la conciliación; `derivado_iva_re` en el normalizador (`generico-local-3`);
+  literalidad 0.8.0 con `DERIVADO:IVA_RE`; maestro de emisores 1.8.0 (F08173395 en 1.3.2, `SOMBRA`). La noche sigue
+  sin Fedefarma.
+- **Banco de Fedefarma del espejo:** contrato 91/91, literalidad 91/91 y 540 valores `DERIVADO:IVA_RE` verificados;
+  la única factura que no deriva es VN2605-0003544-NVE (`BASE_DEL_TRAMO:IVA_10`, falla cerrado y no concilia).
+- **Simulación READ_ONLY con los albaranes del 2026-12-10**
+  (`C:\ControlFarmacias\estrategia_facturas\fedefarma_tanda_1012\`, con SHA256SUMS): antes, 0 candidatos por nombre y
+  los importes netos sin casar con el PUC (113/113 líneas casan con IVA + RE, dentro de 0,01); con D-F1 y D-F2, 18 de
+  las 81 facturas distintas conciliarían, entre ellas las 5 de la tanda (MIXTA, `PROVEEDOR_NO_SOPORTADO`, aptas en la
+  emulación de `cf_evaluar_elegibilidad_conciliacion`). Los albaranes de PIO en Supabase empiezan el 2026-03-16: las
+  facturas anteriores no pueden conciliar.
+- **Ventana del 2026-12-10, antes de las 20:00 (OK de Pio a todas las tandas mientras dieran `TANDA_OK`;
+  evidencias en `fedefarma_tanda_1012\ventana\`, con SHA256SUMS de 41 ficheros):**
+  - Antes: push de `da9aa33` por Pio (origin = HEAD); flags apagados (`f | f | f | {PIO}`) y los 5 documentos
+    devueltos a la cola por Pio, en cabeza; simulación repetida: las 5 conciliarían.
+  - 2BJ: 5 tandas de 1, todas `TANDA_OK`; los 5 documentos `NORMALIZADA` / `COMPLETA`, sin intentos fallidos.
+  - 2BP: plan READ_ONLY con las 5 elegibles (no elegibles: 08005254, 08006123 y 0563834757); una tanda de 5,
+    `TANDA_OK` y `POSTCHECK_OK`: VN2605-0003814, -0004330 y -0004590 `CONCILIADA` con diferencia 0,00; VN2605-0005381
+    con 0,02 y VN2605-0006736 con 0,01.
+  - Comprobación final READ_ONLY: PIO con 123 facturas `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (las 3 no elegibles de
+    antes); 0 `NORMALIZANDO`; en la cola solo 10b7f4b8 (Cofares 5460017805), que queda para la noche con la 2.2.2.
+  - Flags encendidos por Pio; comprobado en READ_ONLY `t | t | f | {PIO}` (`flags_encendidos.json`). La noche sigue
+    sin Fedefarma, ni lectura ni conciliación (REGLAS, «Autoridad de Fedefarma»).
+- **Pendiente:** siguientes tandas de Fedefarma (por ejemplo VN2605-0007013, -0007542 y -0008656), solo con decisión
+  de Pio y en ventana manual.
+
+### Noche 9→10/12, cofares-local 2.2.2, migración 47 y lector IA 0.5.0 (2026-12-10)
+
+- **Noche 9→10/12, la primera con Cofares (READ_ONLY; `C:\ControlFarmacias\evidencias_noche_0912\`):** `NOCHE_OK`,
+  2 documentos reclamados (los 2 reprocesados por Pio). 5450054862 persistida y `CONCILIADA` (−0,0219).
+  5460017805 (documento 10b7f4b8) a `REVISION` sin persistir: `TOTAL_DOCUMENTAL_NO_EXPLICADO`, diferencia 0,56 >
+  tolerancia 0,03 (contrato 1.4.0, `cofares-local` 2.2.1). Cashflow de las 23:45: `SIN_CAMBIOS` (mismo Excel).
+- **Causa de los 0,56 (READ_ONLY; `C:\ControlFarmacias\estrategia_facturas\cofares_5460017805_1012\`):** la
+  rectificativa imprime «Servicio Cofares Directo» en −0,28; la 2.2.1 lo leía como `CARGO` (decisión anterior para
+  ese concepto) y el contrato, en modo NETOS, lo suma con su valor absoluto: 2 × 0,28 = 0,56. Bases (4,28 + 114,72 +
+  0,49 = 119,49), IVA 24,62, RE 0,09 y total 144,20 cuadran. Las otras 7 rectificativas de la serie 546 pasan.
+- **`cofares-local` 2.2.2 (DECISIÓN DE PIO, `f62e863`):** un concepto que la 2.2.1 lee como `CARGO` con importe
+  impreso negativo pasa a `ABONO` (D2; regla `D2_SIGNO_IMPRESO_NEGATIVO_COFARES`), sin tocar el contrato. Sustituye a
+  la 2.2.1 en el registro, las dos tablas de autoridad, los pares del normalizador y el maestro 1.7.0. Repetición
+  contra la 2.2.1 (`C:\ControlFarmacias\estrategia_facturas\cofares_222\`): 2856 PDF, 50 de Cofares, solo cambia
+  5460017805; con la 2.2.2 su total documental cuadra (119,49 / 119,49). Después del push, Pio reprocesa 10b7f4b8 y
+  la noche lo lee con la 2.2.2.
+- **Migración 47 (`3b196c8`; desplegada el mismo día, ver 47-D):** R14 para los 8 vencimientos sin importe y 5460017198 como `FACTURA`
+  (ver REGLAS, R14). Ensayada en PostgreSQL 17 local con la histórica; `desplegar_47.py` con 8 precondiciones, 12
+  huellas de datos y 3 postcondiciones. Medida, preflight y postcheck READ_ONLY y el plan de la ventana en
+  `C:\ControlFarmacias\evidencias_47\` (`VENTANA_47.md`): push, flags apagados, preflight, `desplegar_47` una vez
+  (Pio), postcheck, flags encendidos. Si sale `REVERTIDA`, no se repite.
+- **47-D (2026-12-10, antes de las 20:00, con la confirmación explícita de Pio):** Pio subió main (`d6e9b49`, que
+  contiene `3b196c8` y `f62e863`) y apagó los flags (`f | f | f | {PIO}`); preflight READ_ONLY `PREFLIGHT_47_OK`
+  (8/8, 8 vencimientos nulos); Pio lanzó `desplegar_47` una vez: `APLICADA`, sha LF `670b025b…`, precondiciones 8/8
+  y postcondiciones OK; postcheck READ_ONLY por fila `POSTCHECK_47_OK`: los 8 con importe = total (08007969
+  12807,17; 08007970 2356,64; 08007972 464,76; 08007973 22,49; 08009277 10111,55; 08009278 3824,59; 08009279
+  141,01; 5460017198 177,74), regla R14, marca de la 47, `origen_importe` `DERIVADO:R14`, todos `CONCILIADA`;
+  historial 8 + 1. Flags encendidos por Pio y comprobados READ_ONLY (`FLAGS_OK`, `t | t | f | {PIO}`). Evidencias
+  con SHA256SUMS en `C:\ControlFarmacias\evidencias_47\`. `desplegar_47` no se vuelve a ejecutar. Ensayos de la 47
+  en la histórica. **5460017198 se queda así (DECISIÓN DE PIO):** `FACTURA` en la columna y rectificativa en
+  `datos_extraidos`; su vencimiento ya pasó y no afecta al cashflow.
+- **Reprocesado de 5460017805 (2026-12-10):** Pio lanzó `cf_solicitar_reprocesado` del documento 10b7f4b8 después
+  del push de la 2.2.2 y de cerrar la ventana; lo toma la noche 10→11 con `cofares-local` 2.2.2.
+- **Lector IA 0.5.0 (DECISIÓN DE PIO, `d6e9b49`, en sombra):** columna «CONFIRMADO POR PIO» (SÍ / NO / vacío) en
+  `revision_ia.xlsx`; la pasada siguiente la guarda en `confirmaciones_pio.json`. Un NO sale como `REVISION`
+  (`RECHAZADA_POR_PIO`) y pone el contador a cero; N = 5 SÍ seguidos sobre lecturas `AUTO_OK`, de al menos 2 PDF,
+  después del último NO. Si el Excel o las marcas no se pueden leer, o el Excel cambia durante la pasada, no se
+  reescribe. Sin autoridad.
+- **Cashflow, 2026-12-09 (READ_ONLY; `C:\ControlFarmacias\estrategia_facturas\cashflow_vencimientos_0812\0912\`,
+  `PROPUESTAS_CASHFLOW_0912.md`):** la celda de Alliance del 01/12 queda explicada al céntimo: falta 08011303
+  (9670,92) en el Excel; 587,05 y 3004,52 están duplicados el 11/10 y el 01/12; hay un fijo mensual de 4120,25 y 13
+  importes sin factura. Propuestas: (a) R14 para los 8 → migración 47; (b) que Pio dé de alta en la web los conceptos
+  de Alliance y Cofares en «RS Pago mayorista» con su CIF (sin hacer).
+
+### Cofares: autoridad nocturna (2026-12-09)
+
+- **Decisiones de Pio del 2026-12-09** (plan READ_ONLY en
+  `C:\ControlFarmacias\estrategia_facturas\cofares_autoridad_221\PLAN_AUTORIDAD_NOCTURNA_COFARES_0912.md`):
+  N1, la noche lee **y** concilia Cofares, como Alliance; N2, el motivo de los demás proveedores sigue `NO_ALLIANCE`;
+  N3, pieza 2 encendida en el mismo commit; N4, el informe de la noche sin cambios (`alliance_persistidos` sigue
+  siendo «documentos persistidos»); N5, las 2 Cofares que la noche 8→9 dejó en `PROVEEDOR_NO_SOPORTADO`
+  (5450054862 y 5460017805) las toma la noche, con el reprocesado que lanza Pio después del commit.
+- **Código (sin migración):**
+  - `compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO` con `ProveedorLocal.COFARES: ("cofares-local",
+    "2.2.1")`; `lector_autorizado_automatico` (el de un solo lector) falla cerrado con dos, como el manual; el worker
+    usa `lectores_autorizados_automatico` (pieza 1);
+  - `noche_automatica.concilia_de_noche` (lista cerrada `PROVEEDORES_CONCILIACION_NOCTURNA`: Alliance y Cofares,
+    con `canonicalizar_proveedor`) sustituye a `es_alliance` en `_n1_conciliacion`; R18 y `DIFERENCIA`, igual;
+  - `noche_automatica.APARTAR_EN_CONCILIACION = True`: con la función de la 46 presente, la n.º 1 que no concilia
+    se aparta sin reclamarla y la noche sigue (como mucho 20 apartadas);
+  - maestro de emisores 1.6.0: A80904576 (Cofares) `CERTIFICADO` con `cofares-local` 2.2.1;
+  - D-A sin cambios: el contrato de Cofares es siempre `BLOQUEANTE`, también de noche.
+- **Tests:** `test_cofares_piezas_sombra.py`, `test_puente_cofares.py`, `test_noche_automatica.py`
+  (`concilia_de_noche`), `test_defectos_37.py`, `test_emisor.py`, `test_alliance_133.py` y `test_alliance_135.py`.
+- **La primera noche con Cofares es la siguiente al push de Pio** (puerta git de las 22:15).
+- **PDF de Drive borrado por error (2026-12-08) y repuesto (2026-12-09):** al quitar de Drive la copia de 5450053787
+  en `AGOST 26/3A` se borró «COFARES VTO 30.9.26 PIO.pdf» (sha `5d8df48b23b0…`, la rectificativa 5460017338,
+  conciliada), no la copia (documento 92a0986c, «COFARES VTO 29.9.26 PIO.pdf», sha `8ee47868bf81…`, que sigue en
+  Drive y en `REVISION`). La suite lo detectó (29 errores del espejo, que falla si falta un PDF). Se repuso el
+  original con su sha exacto; una descarga nueva de la misma factura tenía otro sha y se descartó, y la copia del PDF
+  de 5450053787 que había quedado en `AGOST 26/3A` se borró (su original sigue en `SETEMBRE 26/1A`). Pendiente
+  (Pio): que esos tests no dependan de un PDF duplicado que se pueda borrar; hasta entonces la copia 92a0986c no se
+  borra.
+
+### Cofares: autoridad solo en la ruta manual (2026-12-08)
+
+- **Orden de Pio del 2026-12-08:** commit de autoridad de Cofares 2.2.1 SOLO para la ruta manual, con D-A (contrato
+  bloqueante para Cofares) y `FORMATO_COFARES` encendida; después, simulación nueva con los albaranes de hoy y ventana
+  antes de las 20:00 (flags los lanza Pio). Primera tanda aprobada: 5450052733, 5450052921, 5450053095, 5450053608 y
+  5450054269 (plan READ_ONLY en `C:\ControlFarmacias\estrategia_facturas\cofares_tanda_0812\`). Las 6 rectificativas,
+  en la segunda tanda si la primera sale bien.
+- **Código:**
+  - `compositor_manual.AUTORIDAD_COMPOSITOR_MANUAL` y `LAYOUTS_CON_PUENTE_CERTIFICADO` con `cofares-local` (la 2.2.1
+    del registro; el normalizador genérico fija los pares certificados). `lector_autorizado_manual` falla cerrado con
+    dos lectores; el worker usa `lectores_autorizados_manual` (pieza 1);
+  - `compositor_automatico.AUTORIDAD_COMPOSITOR_AUTOMATICO` sin cambios (solo Alliance 1.3.5): en la noche un Cofares
+    sigue `PROVEEDOR_NO_SOPORTADO_AUTOMATICO`;
+  - D-A: `contrato.LECTORES_CONTRATO_BLOQUEANTE = {"cofares-local"}` y `modo_por_lector`, usados en
+    `RepositorioRuntimeSupabase._aplicar_contrato`: Cofares en `BLOQUEANTE` sin consultar el modo de la BD; Alliance y
+    los demás, como estaban (hoy `SOMBRA` en la noche y sin detección en la manual);
+  - `conciliacion.FORMATO_COFARES_HABILITADO = True`, pasada por `repositorios` a `buscar_albaranes_factura`; solo
+    actúa con el proveedor canónico COFARES;
+  - maestro de emisores sin cambios (Cofares `SOMBRA`: `CERTIFICADO` es la autoridad automática).
+- **Tests:** `test_puente_cofares.py` (autoridad real solo manual; el banco de 23 autorizado, contrato `BLOQUEANTE` y
+  cumplido, y hasta la RPC por la persistencia de la ruta manual; sin Cofares en la tabla, no soportado),
+  `test_contrato_42_runtime.py` (D-A en todos los modos, sin consultar la detección, los demás lectores igual),
+  `test_formato_cofares.py` (producción la enciende), `test_compositor_manual_2ap.py`, `test_cofares_piezas_sombra.py`,
+  `test_defectos_37.py`, `test_integracion_pg17_37.py` (un PDF ilegible en la manual ya no se atribuye a Alliance: sin
+  adaptador y con los dos autorizados, pieza 1) y `test_integracion_pg17_puente_cofares.py` (ya sin simular la
+  autoridad; en PostgreSQL 17, 5450054110 pasa de `DIFERENCIA` 142,8781 a `CONCILIADA` −0,0419, tolerancia 0,39).
+- **Commit `d50f9ba`** (suite completa 4559, histórica 182, revisor PASS), subido por Pio.
+- **Simulación READ_ONLY con los albaranes del 2026-12-08** (`cofares_tanda_0812\simulacion_0812.json`, con la
+  constante de producción): las 15 de mercancía `CONCILIARIA`, 380/380 líneas (117 por `FORMATO_COFARES`).
+- **Tres tandas en producción el 2026-12-08 (ruta manual, D-C: 2BJ y 2BP el mismo día antes de las 20:00):** en cada
+  una, Pio apagó los flags y devolvió los documentos a la cola con `cf_solicitar_reprocesado`; comprobación previa
+  READ_ONLY; plan 2BJ READ_ONLY (todos persistibles y completos) y una tanda 2BJ de 1 por documento (cada persistencia
+  cierra su tanda); plan 2BP READ_ONLY (todos `CONCILIADA`) y tandas 2BP de hasta 5; todas `TANDA_OK` y
+  `POSTCHECK_OK`; comprobación final READ_ONLY y Pio encendió los flags (`t|t|f|{PIO}`, comprobado).
+  - **Tanda 1 (aprobada por Pio esta mañana):** 5450052733, 5450052921, 5450053095, 5450053608 y 5450054269;
+    diferencias de −0,05 a 0,07.
+  - **Tanda 2 (los 9 que quedaban en `PROVEEDOR_NO_SOPORTADO`):** 5450053282 (con la fecha corregida por Pio, D-D),
+    5450053457 (por `FORMATO_COFARES`), 5450054690 y las 6 rectificativas de condiciones comerciales `5460…` (sin
+    albaranes, por la vía de servicios, diferencia 0,00).
+  - **Tanda 3 (los 8 en `REVISION`; plan READ_ONLY con 2.2.1, `ventana3\plan_tanda3.json`):** los 8 persistibles y
+    completos, pero 5450053787 estaba en dos PDF (`SETEMBRE 26/1A` y `AGOST 26/3A`); con el OK de Pio entraron 7 y la
+    copia de `AGOST 26/3A` (documento 92a0986c) quedó fuera, en `REVISION`. Pio la borró después de Drive; marcarla
+    como copia en la BD, sin borrarla, queda para más adelante. 5450052380, 5450052552, 5450053787, 5450053942,
+    5450054110, 5450054436 y 5450054515, diferencias de −0,03 a 0,00.
+  - **Resultado:** 21 facturas de Cofares `CONCILIADA` en el día; con 5460017198, todas las de PIO. Facturas de PIO:
+    117 `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (las Alliance no aptas de siempre); cola de normalización vacía.
+  - **Evidencias** (fuera del repositorio, con `SHA256SUMS.txt`):
+    `C:\ControlFarmacias\estrategia_facturas\cofares_tanda_0812\` (`ventana`, `ventana2`, `ventana3`, planes,
+    simulación, scripts READ_ONLY).
+- **Pendiente (Pio, para el 2026-12-09):** autoridad automática de Cofares (que la noche lo lea; hecho el
+  2026-12-09, ver «Cofares: autoridad nocturna») y comprobar que los vencimientos de las facturas de Cofares entran
+  en el cashflow.
+- **Los 8 PDF de Cofares en `REVISION` (sin tocar):** los 8 por `EXTRACCION_LOCAL_ERROR` (`DocumentoNoAptoManual`,
+  `DEFECTO_DOCUMENTO`) en ejecuciones `MANUAL_ONE_SHOT` del 02/11 al 23/11 (de 1 a 4 intentos cada uno), cuando el lector
+  de Cofares de entonces fallaba; hoy `cofares-local` 2.2.1 los lee completos. Detalle en
+  `cofares_tanda_0812\causas_revision_0812.json`.
+
+### Cofares: piezas en sombra y migración 46 preparada (2026-12-07)
+
+- **Decisiones D-A a D-F aprobadas por Pio** tal como se recomendaron (REGLAS_CRITICAS, «Arranque de Cofares»). D-D
+  hecha: Pio corrigió en Farmatic la fecha del albarán 1010444383.
+- **Pieza 1 (varios proveedores con autoridad), en sombra:** `lectores_autorizados_automatico` / `_manual` y
+  `worker_normalizacion.resolver_lector`; `lector_autorizado_*` quedan por compatibilidad y fallan cerrados con
+  varios. Con la autoridad de hoy (solo Alliance), el lector guardado con cada fallo es el mismo de siempre.
+- **Pieza 2 (la noche aparta sin cortar), en sombra:** `noche_automatica.APARTAR_EN_CONCILIACION = False`,
+  `WorkerConciliacion.ejecutar_una(apartadas=...)` y `reclamar_factura_apartando` en el repositorio. Tests sin BD en
+  `test_cofares_piezas_sombra.py`.
+- **Migración 46** (`sql/migrations/46_cf_claim_apartando_y_opcion_c_08014334.sql`, sha256 LF
+  `6df3564f07c1c478f2304e889693c7c6b4c844ca3d53dae8e08acce0d3a15c25`; **desplegada el 2026-12-07**, ver «46-D»).
+  Exige la 45 y la 18.
+  - **Parte 1:** `cf_reclamar_factura_conciliacion_apartando(text, integer, uuid[])`, el selector de la 18 más «no
+    apartada»; EXECUTE con los mismos beneficiarios que la claim AUTOMATICO de la 18 (el grant nombra el rol del
+    sistema solo en la migración, con autorización expresa de Pio del 2026-12-07; `desplegar_46.py` y los tests lo
+    comprueban sin nombrarlo). No redefine ninguna función existente.
+  - **Parte 2, opción C de 08014334** (bae5edd5): los dos abonos de la 1.3.5 incrustados literalmente (generados con
+    `estrategia_facturas\alliance_135\scripts\generar_46.py`; evidencia `movimientos_135_08014334.json`, en
+    `SHA256SUMS.txt`), naturaleza `MIXTA` e historial `FACTURA_COMPLETADA_OPCION_C`. Sin la factura (bases de prueba) no
+    hace nada; con ella distinta de lo medido, falla cerrada y no aplica nada (tampoco la parte 1).
+  - **Efecto del trigger de la 28** (`facturas_materializar_referencia`): al cambiar `datos_extraidos`, el
+    `resultado_json` de la ejecución recibe la factura tal como estaba (lectura 1.3.4, formato 27). Es el diseño de la
+    28: el histórico de la ejecución no cambia de contenido. La barrera de farmacia de la conciliación lo valida igual
+    (comprobado en local: el documento 1.3.4 con 08014334 completada pasa `validar_documento_antes_de_persistir`).
+  - **PostgreSQL 17 local** (`test_integracion_pg17_46.py`, plantillas «46» y «46_rollback»; 29 tests): rollback
+    exacto al esquema 45; el claim salta las apartadas y sin ellas da la misma que la 18; tope 20; con 08014334 sembrada
+    con la lectura 1.3.4 real (espejo), la 46 la completa y **la conciliación real da `CONCILIADA` con 657,44 −
+    106,18 = 551,26 frente a 551,27 (0,01)**; sin la opción C, la misma da `DIFERENCIA` 106,17; la elegibilidad de la 21
+    pasa de `APTA_MERCANCIA` a `APTA_MIXTA`; 8 casos que fallan cerrados; rollback de la opción C (y falla cerrado si
+    ya está conciliada); ensayo completo de `pruebas/auditoria_46/desplegar_46.py` con el rol que imita al postgres
+    de Supabase, segundo intento revertido y rechazo de un SQL distinto del commit.
+- **Ventana de la 46 (`PROPUESTA` para el 2026-12-08 por la mañana; Pio la adelantó al 2026-12-07, ver «46-D»):**
+  1. requisito: el commit de la 46 subido por Pio (`desplegar_46.py` exige el commit en `origin/main`);
+  2. preflight READ_ONLY: noche 7→8 terminada y revisada (*histórico: al adelantar Pio la ventana al 2026-12-07, antes
+     de esa noche, este requisito quedó sin objeto; la noche 7→8 se revisó después, ver «46-D»*), ninguna tarea en
+     ejecución, 0 claims, 08014334 como se midió (incluida la elegibilidad `APTA_MERCANCIA`) y sha256 LF de la
+     migración;
+  3. Pio apaga los flags de normalización y conciliación (precondición 5);
+  4. con el OK de Pio: `python pruebas/auditoria_46/desplegar_46.py <commit> <sha256_lf> <salida.json>`, una vez;
+     error = rollback y parada, sin reintentos;
+  5. postcheck READ_ONLY: postcondiciones `APLICADA`, simulación de 08014334 `CONCILIADA` (0,01), cola de la noche;
+  6. Pio vuelve a encender los flags (`t|t|f|{PIO}`); `APARTAR_EN_CONCILIACION` sigue `False`;
+  7. commit «D»: ESTADO y los ensayos de la 46 en `SUITE_HISTORICA`.
+  Vuelta atrás: `46_..._08014334.rollback.sql` (quita la función y deshace la opción C solo si 08014334 sigue sin
+  conciliar ni reclamar). **08014332:** Pio corrigió el PUC del albarán 08D94873 a 13,08 en
+  Farmatic (2026-12-07, 10:30); entra con la sincronización de la noche del 7/12. Tras la sincronización y la 46, la
+  simulación READ_ONLY de la ventana dirá si 08014332 deja de dar `DIFERENCIA` (+12,99 hasta ahora); si no, la noche
+  concilia 08014334 y 08014335 y para en ella mientras la pieza 2 siga apagada.
+
+### 46-D: migración 46 desplegada en producción y noche 7→8/12 (2026-12-07 y 2026-12-08)
+
+- **Ventana (orden de Pio del 2026-12-07, con flags apagados por Pio, antes de las 20:00; horas locales, UTC+1):**
+  - preflight READ_ONLY `PREFLIGHT_46_OK` (18:39; las 8 precondiciones de `desplegar_46.py`, sha256 LF, commit
+    `fe84600` en `origin/main`, 0 claims, tareas sin ejecutar, flags `f|f|f|{PIO}`);
+  - `desplegar_46.py` lanzado por Pio **una vez**: **`APLICADA`** (19:12:21–19:12:45; 18:12:21–18:12:45 UTC), 8 precondiciones y las
+    postcondiciones (datos sin cambios, completada, estructura, privilegios, propietario) a verdadero. **No se repite
+    nunca**;
+  - postcheck READ_ONLY `POSTCHECK_46_OK` (19:14): función nueva del postgres con los mismos beneficiarios de EXECUTE
+    que la claim de la 18 y nada para anon ni authenticated; 08014334 `MIXTA` con 2 abonos (−106,18), historial
+    `FACTURA_COMPLETADA_OPCION_C` y `APTA_MIXTA`; conteos iguales salvo historial (+1) y movimientos (+2); simulación
+    de 08014334 `PERSISTIR` / `CONCILIADA` (551,27 frente a 551,26, 0,01 con tolerancia 0,05);
+  - flags encendidos por Pio y comprobados READ_ONLY (19:19): `t|t|f|{PIO}`; `APARTAR_EN_CONCILIACION` sigue `False`.
+- **Noche 7→8/12 (REAL, commit `fe84600`), revisada READ_ONLY el 2026-12-08:** `NOCHE_OK`, sin documentos, 0
+  defectos, cola vacía al terminar. **3 conciliaciones automáticas `CONCILIADA`:** 08014334 (0,01), 08014335 (0,00) y
+  08014332 (−0,09). La sincronización de las 21:30 trajo el albarán 08D94873 con PUC 13,08 (corrección de Pio en
+  Farmatic). Siguen sin conciliar en Alliance solo 08005254 y 08006123 (esperan decisión de Pio). 0 facturas en
+  `ERROR`. Cashflow de las 23:45: `SIN_CAMBIOS`.
+- **Ensayos en la histórica:** los de la 46 y, con ellos, los de la 45, que el commit de la 45-D (solo docs) no pasó.
+- **Evidencias** (fuera del repositorio, con `SHA256SUMS.txt`): `C:\ControlFarmacias\evidencias_46` (preflights,
+  despliegue, postcheck, flags y sus scripts) y `C:\ControlFarmacias\evidencias_noche_0712` (revisión de la noche).
+
+### Noches 4→5, 5→6 y 6→7/12 y Cashflow (READ_ONLY, 2026-12-07)
+
+`CONFIRMADO EN PRODUCCIÓN` (lectura READ_ONLY del 2026-12-07; evidencias en
+`C:\ControlFarmacias\evidencias_noche_0412_0612\` con `SHA256SUMS.txt`).
+
+- **Noches:** las tres REAL, **`NOCHE_OK`**, 22:15 (hora local), commit `49ec6bc`. Límites 5 + 5 el 4 y el 5/12 y
+  20 + 20 el 6/12 (por el historial de noches). 0 documentos reclamados, 0 facturas creadas y 0 conciliadas. En las
+  tres, la n.º 1 de la cola de conciliación es **08014334**, que simula `DIFERENCIA` −106,17 y queda para revisar sin
+  reclamarse; cola restante: 0 documentos y 3 facturas conciliables (08014334, 08014335 y 08014332).
+- **Operación:** flags `t|t|f|{PIO}`, contrato en `SOMBRA`, 0 locks y 0 claims, 0 facturas en `ERROR`, ninguna noche
+  `EN_CURSO`. Las 4 tareas, `Ready` con último resultado 0 (últimas ejecuciones del 06/12).
+- **Albaranes:** la sincronización del 04/12 trajo hasta el contador 301318 (fecha 2026-12-04); las del 05 y el 06/12
+  no trajeron albaranes nuevos ni cambios.
+- **Cashflow 23:45:** `SIN_CAMBIOS` las tres noches (`CASHFLOW.xlsm`, hash 975167e4c358, el mismo que la importación
+  vigente d34cd715 del 03/12); nada registrado.
+
+### alliance-local 1.3.5 con autoridad (2026-12-07)
+
+- **Decisión de Pio (2026-12-04, aplicada el 2026-12-07):** las filas `DIRECTO` en ABONOS son abonos sin albarán, como
+  `CARGO/ABONO DIRECT`. La 1.3.5 (`src/facturas/motor_local/adaptadores/alliance_135.py`) sustituye a la 1.3.4 en el
+  registro y la tupla de `compositor_automatico` pasa a `("alliance-local", "1.3.5")`, en el mismo commit; maestro de
+  emisores 1.5.0 con Alliance `CERTIFICADO` 1.3.5. La primera noche con la 1.3.5 es la del commit ya subido por Pio.
+- **Prueba (solo local; `C:\ControlFarmacias\estrategia_facturas\alliance_135\`):** banco del espejo de 183 facturas
+  (82 documentos con salida Alliance): **contrato 183/183** (1.3.4: 182) y literalidad 183/183. Repetición contra la
+  1.3.4 con `certificacion/repeticion.py`: **solo cambia 08014334**: sus dos filas `DIRECTO` (08E12691, −67,51, y
+  08E12692, −38,67) pasan a `ABONO_SIN_ALBARAN` con el motivo de `CARGO/ABONO DIRECT`. Las 23 filas `DIRECTO` del
+  bloque de CARGOS del espejo ya eran albarán de mercancía y no cambian. Tests: `test_alliance_135.py` y el banco de
+  `test_contrato_banco_alliance.py` (registro 1.3.5 con 183; la 1.3.4, de referencia, con 182).
+- **08014334 ya persistida no se relee:** la 1.3.5 solo afecta a lo que se lea desde su commit. Simulación READ_ONLY del
+  2026-12-07 (`alliance_135\simulacion_0801433x_0712.json` y `detalle_08014332_0712.json`):
+  - cola de la noche, en este orden: **08014334** (`DIFERENCIA` −106,17: persistida con 1 albarán de 657,44 y sin los
+    dos abonos), **08014335** (`CONCILIADA`, 0,00) y **08014332** (`DIFERENCIA` +12,99);
+  - **08014332:** el albarán **08D94873** (23/11) está en Farmatic (contador 299684) con PUC **13,00** y el PDF dice
+    **13,08**; con 0,08 de diferencia no casa (`SIN_COINCIDENCIA`) y deja 12,99 sin explicar. Es un caso como el de
+    272506: si Pio corrige el PUC en Farmatic, la sincronización lo trae.
+- `PROPUESTA` (sin aplicar; decide Pio) para 08014334:
+  - **recomendada: la «opción C»** que Pio ya aprobó el 2026-11-25 para 08006123 y 08005254: una migración que
+    completa los movimientos de la factura persistida con la versión certificada, sin borrar nada. Para 08014334:
+    añadir los dos abonos (−106,18), leídos con la 1.3.5 del mismo PDF (sha comprobado), y pedir el reintento
+    (`cf_solicitar_reintento_conciliacion`). Simulado: 657,44 − 106,18 = 551,26 frente a 551,27, diferencia 0,01,
+    dentro de la tolerancia (0,05 con 1 albarán). Migración en PostgreSQL 17 local, preflight y despliegue con el OK de
+    Pio, antes de las 20:00. Puede llevar también 08006123 y 08005254;
+  - **no sirve una 2BP** de 08014334: una `DIFERENCIA` gasta un intento y espera 1 h (después 6 h y 24 h) en
+    `PENDIENTE_CONCILIAR` (D-A del 2AW, migración 18); vuelve a ser la n.º 1 y solo pasa a `REVISION_CONCILIACION` al
+    4.º intento;
+  - **no sirve** reprocesar el documento con `cf_solicitar_reprocesado`: las facturas ya persistidas no se reescriben;
+  - **alternativa sin tocar la factura:** el claim que salta las facturas que la noche aparta (pieza en sombra de
+    Cofares, migración por desplegar), si Pio decide que la noche aparte también una Alliance con `DIFERENCIA`.
+
+### alliance-local 1.3.4 con autoridad (2026-12-02)
+
+- **Decisión de Pio (2026-12-02):** la 1.3.4 sustituye a la 1.3.3 en el registro y la tupla de
+  `compositor_automatico` pasa a `("alliance-local", "1.3.4")`, en el mismo commit; maestro de emisores 1.4.0 con
+  Alliance `CERTIFICADO` 1.3.4. La primera noche con la 1.3.4 es la del commit ya subido por Pio.
+- **Banco del espejo:** a las 12:41 entra un PDF de Alliance de PIO (diciembre, primera decena) con 4 facturas
+  (08014332 a 08014335): 95 documentos y 183 facturas. Contrato con el registro (1.3.4): **182 de 183**; literalidad
+  183/183. Rechazada: **08014334** (106,17), dos filas con tipo de pedido `DIRECTO`, fuera de las listas de la 1.3.4:
+  falla cerrado en el contrato. **Corrección (2026-12-04, medido en la noche 3→4/12):** no va a `REVISION`. Con el
+  contrato en `SOMBRA`, las dos filas son `CANDIDATO_ALBARAN_NO_PROMOVIDO` (aviso, no bloqueante) y la factura se
+  persiste con 1 albarán (ver «Noche 3→4/12»). Con la 1.3.3: 174 de 183 (08014332 también fallaba; la 1.3.4 la
+  explica con un abono sin albarán). Ninguna que cumplía con la 1.3.3 deja de cumplir. El tipo `DIRECTO` queda para
+  decisión de Pio.
+
+### Puente de Cofares, en sombra y sin autoridad (2026-12-02)
+
+- **R18 READ_ONLY** (`C:\ControlFarmacias\estrategia_facturas\cofares_puente_0212\`, `r18_cofares_0212.json`):
+  - 407 albaranes de Cofares de PIO, todos `PENDIENTE`, sin revisiones abiertas ni aprobaciones;
+  - Cofares no tiene fila en `public.proveedores`;
+  - la única factura persistida (`CONCILIADA`) tiene `proveedor_id` nulo y el literal «GRUPO COFARES», que no
+    coincidía con el «7.- COFARES» de Farmatic, así que una factura de mercancía habría tenido 0 candidatos.
+- **Identidad (decisión de Pio, opción b):** en `conciliacion.py`, «GRUPO COFARES», «7.- COFARES» y «COFARES» son el
+  mismo proveedor. Una factura sin `proveedor_id` elige sus albaranes por el id 185 de Farmatic (R9: `0185 ` y `185`).
+  Con `formato_cofares_habilitado`, la regla de formato se activa también con el literal de la factura.
+- **P1, puente por layout en el extractor** (`compositor_manual.adaptar_por_layout`):
+  - `alliance-local` sigue por el puente multifactura, sin cambios;
+  - `cofares-local` (`LAYOUTS_CON_PUENTE_GENERICO`) va por `adaptar_resultado_generico` con la capa de texto PDFium
+    del mismo PDF;
+  - cualquier otro layout falla cerrado.
+
+  Sin autoridad, el extractor sigue dejando Cofares en `PROVEEDOR_NO_SOPORTADO_MANUAL`. Con la autoridad simulada
+  solo en el test, los 23 PDF de Cofares del banco se adaptan igual que con el normalizador directo y las 23
+  facturas cumplen el contrato (`tests/facturas/runtime_supabase/test_puente_cofares.py`).
+- **PostgreSQL 17 local, plantilla «45»** (`tests/facturas/runtime_supabase/test_integracion_pg17_puente_cofares.py`,
+  con la autoridad simulada solo en el test):
+  - **Persistencia.** Los 23 PDF dan 23 documentos `COMPLETA` y 22 facturas: 22 `PERSISTIDAS` y una copia
+    `DUPLICADA` por la identidad económica. Todas con el literal «GRUPO COFARES». Hay 15 de mercancía (14 `MIXTA` y
+    1 `MERCANCIA`), con 380 líneas de albarán, y 7 rectificativas de servicio sin albaranes.
+  - **Bloqueo medido el 02/12, resuelto el 03/12 con `DERIVADO:IVA` (opción (i), decisión de Pio).** La elegibilidad
+    de la base de datos (`cf_evaluar_elegibilidad_conciliacion`, migraciones 14 y 21) exige que, en una factura
+    `MIXTA`, todos sus movimientos tengan importe, y 28 de los 36 movimientos de las `MIXTA` solo traían base. 14 de
+    las 15 de mercancía quedaban `NO_APTA:TRAZABILIDAD_SERVICIO_INSUFICIENTE`.
+
+### `DERIVADO:IVA`, opción (i) de Cofares, en sombra y sin autoridad (2026-12-03)
+
+- **Regla de Pio:** el importe de un movimiento de servicio que solo trae base = base × (1 + IVA de su columna
+  impresa), con procedencia `DERIVADO:IVA`; si la suma de los derivados no cuadra con los totales impresos, falla
+  cerrado.
+- **Implementación** (`normalizador_generico.derivado_iva`, normalizador `generico-local-2`, solo `cofares-local`):
+  - **candidatos:** movimientos del lector de categoría `SERVICIO`, sin importe y con la base en una sola columna de
+    base fiscal (SR, R, N o N sin RE);
+  - **IVA de la columna:** el del único tramo impreso sin recargo cuya base es la suma de las bases de esa columna
+    (no se fija por la letra de la columna);
+  - **importe:** base × (1 + IVA/100), exacto, sin redondear (`facturas_movimientos.importe` es `numeric(14,4)`);
+  - **cuadre:** la suma de los derivados de la columna, al céntimo, tiene que dar el total impreso del tramo; si no,
+    o si el tramo no es único, no se deriva nada en la factura y queda la incidencia no bloqueante
+    `DERIVADO_IVA_NO_CUADRA`;
+  - **evidencia:** la base impresa (su literal en su fila), con `regla` `DERIVADO:IVA`, la columna, el tramo, el IVA
+    y la base y el total del tramo. Queda en `facturas_movimientos.provenance`.
+- **Condición añadida (medida; aprobada por Pio el 2026-12-03, «todos los movimientos o ninguno»):** solo se deriva
+  si, con los derivados, todos los movimientos de la factura quedan con importe. Si no, la factura se queda como sin
+  la regla.
+  - Motivo: las 7 rectificativas de servicio tienen servicios de N sin RE que cuadran con su tramo, pero también
+    condiciones comerciales sin importe.
+  - Derivar solo los servicios las dejaba con unos movimientos con importe y otros sin él. La migración 21 no explica
+    entonces el total por ninguna de sus dos vías, y pasaban de aptas a `NO_APTA:TOTAL_NO_EXPLICADO`.
+- **Literalidad 0.7.0:** `DERIVADO:IVA` en la lista cerrada de reglas derivadas. Recalcula con la base de la fila y
+  su tramo impreso (único sin recargo con esa base), y exige el cuadre al céntimo con el total del tramo.
+- **Banco de certificación (23 PDF):**
+  - 30 importes `DERIVADO`: las 15 lecturas `MIXTA`, con 2 servicios de la columna N cada una (base 85,39, tramo
+    21 % sin RE de total 103,32);
+  - ningún `DERIVADO_IVA_NO_CUADRA`;
+  - literalidad OK en las 23; contrato igual (Cofares, en NETOS, usa la base).
+- **PostgreSQL 17 local, plantilla «45»:**
+  - las 15 de mercancía, aptas: 14 `APTA_MIXTA` y 1 `APTA_MERCANCIA`;
+  - las 7 de servicios, `APTA_GASTO_SERVICIO` como antes, y concilian;
+  - el worker reclama las 22.
+  - **5450054110**, con albaranes sintéticos, queda en `DIFERENCIA` por 142,8781: son las dos líneas de 71,46, cuyo
+    albarán de Farmatic tiene el formato de Cofares, y `FORMATO_COFARES` está apagada en la conciliación productiva.
+    Sin ellas, −0,0419, dentro de la tolerancia de 0,37.
+- **Pendiente para la autoridad, en un solo commit cuando Pio la dé:**
+  - Cofares en `AUTORIDAD_COMPOSITOR_MANUAL`, en `LAYOUTS_CON_PUENTE_CERTIFICADO` y en la tupla automática
+    (`cofares-local` 2.2.1);
+  - `lector_autorizado_*` por layout;
+  - maestro de emisores `CERTIFICADO`;
+  - `FORMATO_COFARES` como constante encendida;
+  - pruebas con PostgreSQL 17 local (persistencia y conciliación).
+
+### Regla de formato de número de Cofares, en sombra (2026-12-02)
+
+- **Orden de Pio (2026-12-02), en sombra y sin autoridad:** en `conciliacion.py`, la clase de número
+  `FORMATO_COFARES`: número del PDF de 10 dígitos y número de Farmatic `1` + esos 10 dígitos + 1 dígito. Cuenta como
+  coincidencia de número (ventana de ±15 días y PUC o PVP); el número exacto se impone y, si el importe no separa dos
+  albaranes con el formato, no casa. Solo con `formato_cofares_habilitado=True` y solo si el proveedor canónico es
+  `COFARES`; por defecto está apagada y `repositorios.py` no la enciende. La variante con `Q` delante no entra. R17,
+  R20 y R21 no la usan.
+- **Tests** (`tests/facturas/runtime_supabase/test_formato_cofares.py`): las 3 líneas del formato de la simulación
+  (las dos de 71,46 del mismo día: `AMBIGUO` sin la regla, separadas con ella), apagada por defecto, el exacto se
+  impone, la `Q` no casa y los demás proveedores no cambian.
+- **Pendiente de Pio:** diseño del puente de Cofares a la persistencia
+  (`C:\ControlFarmacias\estrategia_facturas\cofares_puente_0212\DISENO_PUENTE_COFARES.md`). Búsqueda en Farmatic de
+  las 15 líneas que no casan (sesión RO, `cofares_conciliacion_0212\lineas_sin_casar_cofares_0212_farmatic.csv`): 5
+  dadas de alta con el proveedor 0002 (SAFA) y no con el 185, 4 confirmadas en el 185 y 6 ausentes.
+
+### Simulación de conciliación de Cofares y albaranes HEFAME de formulación (2026-12-02)
+
+- **Simulación READ_ONLY** (orden de Pio; captura de `public.albaranes` a las 08:2x con `transaction_read_only = on`,
+  simulación local con `buscar_albaranes_factura` productiva, R15 con las reservas de PIO, R17/R20/R21 y R11; evidencias
+  en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0212\`, `SHA256SUMS.txt`): de las 22 facturas
+  Cofares del banco de PIO, 7 son rectificativas mensuales sin albaranes y de las **15 de mercancía conciliarían 3**
+  (5450052380, 5450053787, 5450054436). Las 12 restantes fallan por una o dos líneas (15): 10 albaranes ausentes en
+  Farmatic, 1 con otro número, 1 fuera de la ventana de fecha (17 días) y 3 por el **formato del número**: Farmatic
+  guarda `1` + los 10 dígitos del PDF + 1 dígito (también con `Q` delante); 110 líneas con ese formato ya casan hoy, pero
+  solo por PUC a ±3 días. Con ese formato como coincidencia de número conciliarían **5 de 15**. Propuesta para Pio;
+  implementada en sombra el mismo día (sección anterior), sin la variante con `Q`. El importe del albarán impreso es el PUC de Farmatic.
+- **REGLAS_CRITICAS (decisión de Pio):** los albaranes HEFAME de la serie 9146 son de formulación, de alta manual, con
+  coste igual al PVP correcto; nunca sospechosos.
+
+### cofares-local 2.2.1 en el registro y noche 1→2/12 (2026-12-02)
+
+- **Noche 1→2/12, la primera con la 45:** REAL, `NOCHE_OK` (22:15:04–22:15:40), commit `02902c2` (HEAD, origin local
+  y remoto iguales); 3 documentos nuevos reclamados, los 3 `PROVEEDOR_NO_SOPORTADO` (dos `PROVEEDOR_NO_RECONOCIDO` /
+  `PROVEEDOR_NO_SOPORTADO_AUTOMATICO` y uno `REQUIERE_OCR_O_LUNA_NO_AUTORIZADO`), 0 defectos, 0 conciliadas,
+  `POSTCHECK_OK`, cola restante 0. Informe en `C:\ControlFarmacias\noches_auto\2026-12-01`, sha256 comprobado.
+- **Decisión de Pio (2026-12-02):** `cofares-local` 2.2.1 **sustituye** a la 2.2.0 en
+  `registro.REGISTRO_ADAPTADORES_LOCALES` (nunca las dos) y en el maestro de emisores (1.3.0, `SOMBRA`). **Sin
+  autoridad**: Cofares sigue sin autoridad productiva y la noche lo sigue dejando como no soportado.
+- **Efecto medido en el banco de PIO (23 PDF):** literalidad 18 → **23 de 23**; `DERIVADO:SUMA` 85 `DERIVADO` + 5
+  `NO_LITERAL` → 90 `DERIVADO`; contrato 23 de 23, igual. Ningún valor cambia (repetición contra la 2.2.0).
+
+### R18 Cofares: ventana con los flags apagados (2026-12-03)
+
+`CONFIRMADO EN PRODUCCIÓN`, 2026-12-03, con el visto bueno expreso de Pio. Una sola ventana con los flags apagados
+(captura base a las 12:13 UTC; flags encendidos y comprobados READ_ONLY a las 17:08 UTC), fuera de 20:00–23:15.
+Evidencias fuera del repositorio, con `SHA256SUMS.txt`: `C:\ControlFarmacias\evidencias_cofares_r18\` (`ventana\`).
+
+- **Noche 2→3/12 y Cashflow del 02/12 (23:45):** `PARADA` los dos en la puerta git
+  (`GIT_COMMITS_NO_DOCUMENTALES`): el push de los commits de código no había llegado al remoto (origin en `ac84420`).
+  Tras el push de Pio, la puerta pasa. Pio relanzó el Cashflow el 03/12 a las 09:09: OK, `POSTCHECK_OK`, importación
+  vigente (5199 importes, 539 saldos). Alliance no se relanzó de día (puerta de tareas y una noche por fecha): corre
+  sola la noche del 03/12.
+- **Propuesta única R18 de Cofares** (`PROPUESTA_R18_COFARES.md`): 8 contadores y 10 revisiones `CAMBIO_IDENTIDAD` de
+  la sincronización del 02/12 21:30, tras los cambios de Pio en Farmatic (`revision_cofares_0212.xlsx`). Confirmado
+  por Pio en Farmatic: 272506 (1007865880) es el albarán bueno; quitó el descuento y el coste queda en 78,52.
+- **Preflight READ_ONLY con los flags apagados:** `f|f|f|{PIO}`; HEAD = main del remoto (`056ce8d`), árbol limpio,
+  ninguna tarea en ejecución; lectura de los 8 contadores igual a la de la mañana; `CAPTURA_OK`.
+- **`registrar` (Usuari):** aprobaciones 21–28, `REGISTRADA`; comparación `REGISTRO_OK` (solo esas 8, iguales a los
+  borradores; todo lo demás idéntico).
+- **`informe` y `aplicar` (Pio, ControlFarmaciasRO):** las 8 `APLICABLE` y `APLICADA`; comparación `APLICACION_OK`
+  (solo `numero_albaran` y/o `id_proveedor` aprobados y `fecha_actualizacion` de los 8; resto de la base idéntico):
+
+  | Contador | Aprobación | Cambio | Revisiones |
+  |---|---|---|---|
+  | 275949 | 21 | proveedor 0002 → 0185 | 4347 |
+  | 285448 | 22 | proveedor 2 → 0185 | 4353 |
+  | 285447 | 23 | proveedor 2 → 0185 | 4352 |
+  | 289997 | 24 | proveedor 0002 → 0185 | 4354 |
+  | 294578 | 25 | proveedor 0002 → 0185 | 4355 |
+  | 276550 | 26 | Q039663/2026 → 1008916282; proveedor 2 → 0185 | 4348, 4349 |
+  | 280615 | 27 | Q039966/2026 → 1010033786; proveedor 2 → 0185 | 4350, 4351 |
+  | 272506 | 28 | Q039287/2026 → 1007865880 | 4346 |
+
+- **Pendiente de la sincronización del 03/12 (21:30), corregido por Pio en Farmatic:** el importe de 272506 (78,52;
+  la sincronización no lo recogía mientras la revisión de identidad estaba pendiente), el de 300967 (7037746996:
+  61,19 → 48,49) y el nombre del proveedor de los que aún dicen «1.- SAFA». Después: repetir la simulación de
+  conciliación de Cofares (punto 5 de Pio).
+
+### 45-D y R18 HEFAME: ventana con los flags apagados (2026-12-01)
+
+`CONFIRMADO EN PRODUCCIÓN`, 2026-12-01, con el visto bueno expreso de Pio. Una sola ventana con los flags apagados
+(preflight con los flags ya apagados a las 17:20 UTC; flags encendidos y comprobados hacia las 17:52 UTC), fuera de
+20:00–23:15. Evidencias fuera del repositorio, con `SHA256SUMS.txt`:
+`C:\ControlFarmacias\evidencias_45\` y `C:\ControlFarmacias\evidencias_hefame_r18\` (`ventana\`). Sin push.
+
+- **Noche 30/11→1/12 (READ_ONLY), la primera con Alliance 1.3.3:** NOCHE_OK. Puerta git en `29467a6`; 3 documentos
+  de `NOVEMBRE_26/3A_DESENA`, los 3 `PROVEEDOR_NO_SOPORTADO`; 0 conciliadas, POSTCHECK_OK, 0 errores.
+- **Flags:** Pio los apagó (`f|f|f|{PIO}`) y los volvió a encender (`t|t|f|{PIO}`, comprobado READ_ONLY).
+- **Migración 45 (`desplegar_45.py`, ejecutado por Pio):**
+  - preflight READ_ONLY con los flags apagados: `PREFLIGHT_45_OK` (las 8 precondiciones del script, la línea de la
+    28 una sola vez en el núcleo, restricción igual a la del rollback, ningún `OTRA_FARMACIA`);
+  - commit `d02b6206bc73175278805e73ab708fa54824ddff`, SHA256 LF
+    `df107ddd3ba63f2b9b38441ba98e03d5b6f9b0700652f8d508ae408c642073fb`: `APLICADA`, precondiciones y
+    postcondiciones a `true`;
+  - postcheck READ_ONLY `POSTCHECK_45_OK`: las dos funciones (solo su propietario), el núcleo con la línea de la 45,
+    la restricción con `OTRA_FARMACIA`, c3522aac (y solo él) en `OTRA_FARMACIA` con su motivo y una fila
+    `DOCUMENTO_OTRA_FARMACIA`; conteos iguales salvo el historial (1080 → 1081).
+- **R18 HEFAME (migración 23, `pruebas/auditoria_2bf/aplicar_aprobacion.py`):** propuesta única de 9 contadores y 10
+  revisiones `CAMBIO_IDENTIDAD` (sincronizaciones del 28/11 y del 30/11), con las confirmaciones de Pio en Farmatic:
+  281274 es de Alliance y 290921 lo renumeró él.
+  - `registrar` (Usuari): aprobaciones 12–20, `REGISTRADA`; comparación `REGISTRO_OK` (solo esas 9, iguales a los
+    borradores; todo lo demás idéntico);
+  - `informe` y `aplicar` (Pio, ControlFarmaciasRO), en orden, 279648 antes que 279444 por la restricción
+    `UNIQUE (farmacia, id_proveedor, numero_albaran)`: las 9 `APLICADA`; comparación `APLICACION_OK` (solo
+    `numero_albaran`, `id_proveedor` en 281274 y `fecha_actualizacion` de los 9; resto de la base idéntico):
+
+    | Contador | Cambio | Revisiones |
+    |---|---|---|
+    | 279648 | 4125946743 → 4125928429 | 4317 |
+    | 279444 | Q039885/2026 → 4125946743 | 4316 |
+    | 280133 | Q039934/2026 → 4126028343 | 4318 |
+    | 280888 | Q039981/2026 → 4126193239 | 4319 |
+    | 290502 | 004602001000 → 4128046020 | 4328 |
+    | 292869 | 053762101000 → 4128537621 | 4329 |
+    | 281274 | 08C31489 → 08C31489A; proveedor 3 → 0002 (Alliance) | 4320, 4321 |
+    | 287280 | Q040439/2026 → 4127435487 | 4332 |
+    | 290921 | Q040607/2026 → 4128157773 | 4333 |
+
+- **Pendiente en Farmatic, fuera de R18** (lo recoge la sincronización si Pio lo corrige): importes de 290502,
+  292869, 280888, 287280, 300633 y 290921; el número de 297813 (solo cambió su fecha) y el de 290922 (Q040608/2026);
+  la fecha de 300629; filas 3, 4 y 26–33 del Excel sin respuesta. Siguen en REVISION, sin cambios, las revisiones
+  antiguas de Alliance 4290, 4294 (275128 y 275125) y 4315 (299765).
+
+### Literalidad lector por lector (2026-11-30, noche)
+
+- **Cofares 9 → 18 de 23:** la base de cada movimiento es la suma de sus columnas de base de la fila y el lector la
+  documenta con una evidencia por columna; el normalizador la declara como `DERIVADO:SUMA` (valor y literal sin
+  cambios) solo si cada evidencia es un sumando, en su orden, en la misma página y la misma fila.
+- **Lo que queda, sin cambiar ningún dato extraído no se puede cerrar** (pendiente de Pio):
+  - Cofares (5): la fila del lector se lleva una palabra suelta de un texto vecino de otra columna; pypdf no la
+    tiene en la fila. **Resuelto con `cofares-local` 2.2.1** (en el registro desde el 2026-12-02, sin autoridad): fila de la
+    evidencia = su zona de la línea; repetición contra la 2.2.0 sin cambios de valor; literalidad 23/23;
+  - Fedefarma, dirección del destinatario (24): el **valor** extraído repetía la dirección (la cabecera se repite en
+    cada página de la factura y el lector juntaba las dos). **Resuelto con `fedefarma-local` 1.3.2** (decisión de
+    Pio; fuera del registro, sin autoridad): solo la primera página; repetición contra la 1.3.1: solo cambia la
+    dirección; literalidad de Fedefarma 41 → 65 de 91;
+  - Fedefarma, líneas de servicio (26): descripción en dos líneas con los importes de la fila en medio; el
+    verificador exige el literal entero seguido en la página: necesita una regla de literal multilínea.
+    **Resuelto con la literalidad 0.5.0** (orden de Pio, 2026-12-01; sin cambiar ningún dato): un literal que no está
+    seguido en la página vale si se reparte en trozos de líneas seguidas de la fila del lector y cada trozo está
+    literalmente en su fila, sin reutilizar el texto de otro trozo. Fedefarma 1.3.2: **91 de 91**; con la 1.3.1 del
+    registro, 67 de 91 (siguen fallando las 24 direcciones repetidas);
+  - HEFAME, H1 (5): la regla H1 lee la salida propia del lector (bases S.R., RE y No por fila); el modelo
+    normalizado no lleva las bases por categoría. **Resuelto con la literalidad 0.6.0** (orden de Pio, 2026-12-01;
+    sin ampliar el modelo ni cambiar datos): `verificar_documento` recibe la salida propia del lector y H1 se
+    recalcula sobre ella (subtotal de la página 1 con pypdf menos albaranes, abonos por devolución y APROAFA del
+    lector), y ese detalle tiene que ser el de la factura verificada (albaranes con el mismo número y base,
+    movimientos en el mismo orden y con la misma base); el campo tiene que ser del único movimiento normalizado del
+    cargo. Sin la salida del lector o con otro detalle, falla cerrado. HEFAME: **17 de 17**.
+
+### Suavinex: la 1.2.0 en el registro y modo SIN_DESGLOSE (contrato 1.4.0) (2026-11-30, tarde)
+
+- Decisiones de Pio: `suavinex-local` 1.2.0 sustituye a la 1.1.0 en el registro (sin autoridad; maestro de emisores
+  1.2.0) y Suavinex entra en la tabla cerrada del total documental con el modo `SIN_DESGLOSE`: el control queda
+  `NO_APLICA (SIN_DESGLOSE)`, declarado y con motivo, con los apoyos de cuadre fiscal literal, literalidad y
+  conciliación por referencia de pedido con un único candidato (esta última, aún sin implementar).
+- Banco de PIO: Suavinex pasa de 0 a **26 de 26** en el contrato (destinatario PIO por el NIF y total documental
+  NO_APLICA); literalidad 26 de 26.
+
+### alliance-local 1.3.4 en sombra, fuera del registro: 179 de 179 (2026-11-30, tarde)
+
+- `motor_local/adaptadores/alliance_134.py`, con las decisiones de Pio (tipos de pedido, abono y cargo sin albarán y
+  desglose de un concepto del resumen; detalle en REGLAS_CRITICAS, R10). La 1.3.2 gana un punto de extensión
+  (`_clasificar_fila_economica`) sin cambiar su comportamiento. La autoridad sigue en la 1.3.3.
+- Banco de 179 (`tests/facturas/motor_local/test_alliance_134.py`): contrato 172 → **179**, literalidad 179, ninguna
+  que cumplía deja de cumplir. La repetición contra la 1.3.3 cambia solo las 7 rechazadas y 08006123 y 08014266
+  (que ya cumplían). En 08014713, 08001115 y 08006123 las filas CARGO/ABONO DIRECT son el desglose de ABONOS CLUBS.
+
+### suavinex-local 1.2.0: destinatario con evidencia; modo del total documental PARADO (2026-11-30, tarde)
+
+- **`suavinex-local` 1.2.0** (`motor_local/adaptadores/suavinex_120.py`; en sombra, **fuera del registro**, que sigue
+  con la 1.1.0, y sin autoridad): el NIF tras «NIF/DNI:» de la línea «Cliente:» de la primera página y el nombre de la
+  línea de debajo en su columna, con evidencia; falla cerrado con más de una línea así o un NIF sin forma.
+- **Repetición contra la 1.1.0** (`certificacion/repeticion.py`, 19 PDF de PIO, 26 facturas): solo añade
+  `cabecera/destinatario`; nada más cambia. La barrera resuelve las 26 como PIO por el NIF (y las 21 de RITA,
+  `NO_DEMOSTRABLE`: el contrato de PIO las rechaza). El normalizador admite el par 1.2.0.
+- **Modo del total documental: ninguno cuadra 26 de 26 → PARADO, pendiente de Pio.** Con CON_IVA y con NETOS las 26
+  dan `TOTAL_DOCUMENTAL_NO_EVALUABLE`: los albaranes no llevan importe impreso (el lector solo suma sus líneas, sin
+  evidencia por albarán), 5 abonos no tienen ninguna fila y, en NETOS, la cuota única de IVA + RE no demuestra que no
+  haya otros (`OTROS_AUSENTES_NO_DEMOSTRADOS`). Suavinex sigue fuera de `TOTAL_DOCUMENTAL_POR_LECTOR`.
+
+### Orden E de Pio: DERIVADO:SUMA, Sandoz ABONO y contrato 1.3.1 (2026-11-30, tarde)
+
+- **Literalidad 0.4.0:** `DERIVADO:SUMA` en la lista cerrada de derivadas, solo si cada sumando está anclado
+  literalmente en la misma fila (pypdf, banda del `bbox_fila`, y palabra entera de la fila del lector) y la suma da
+  el valor. El normalizador declara la regla y los `sumandos` en la base de los albaranes con varias bases.
+- **D2 de Fedefarma:** «ABONO DTO POR VOLUMEN ADICIONAL GRUPO SANDOZ» es ABONO (`D2_CONCEPTOS`); CF25-016015 cumple.
+- **Contrato 1.3.1 (mejoras del revisor):** en NETOS, una fila sin base no toma su total con IVA (NO_EVALUABLE) y
+  unos otros ausentes solo cuentan como cero si base + IVA + RE = total lo demuestra (si no,
+  `OTROS_AUSENTES_NO_DEMOSTRADOS`). Para eso el normalizador toma como base el importe que el lector declara neto
+  (HEFAME: `TOTAL_BASES_MISMA_FILA` y el cargo H1 `BASE_NETA`) y la retención de la CF (fuera del IVA).
+- **Completitud de Suavinex:** un elemento sin la forma esperada (factura, incidencia o control) la hace fallar.
+- **Bancos de PIO** (Alliance sin cambios; mismos números, fechas, totales e identidades que antes):
+
+  | Lector | Facturas | Cumplen el contrato | Literalidad OK (antes → después) |
+  |---|---|---|---|
+  | Cofares | 23 | 23 | 2 → **9** |
+  | HEFAME | 17 | 17 | 0 → **12** |
+  | Fedefarma | 91 | 90 → **91** | 17 → **41** |
+  | Suavinex | 26 | 0 (sin destinatario ni tabla) | 26 → 26 |
+
+  Las 594 bases con `DERIVADO:SUMA` (Cofares 76, HEFAME 96, Fedefarma 422) salen todas DERIVADO. Lo que queda en la
+  literalidad son evidencias del lector: filas geométricas de Cofares, dirección y líneas de servicio de Fedefarma,
+  H1 de HEFAME.
+
+### Identidad económica con las copias reales de Fedefarma, demostrada en local (2026-11-30)
+
+- **Orden de Pio:** con la migración 45 en `pg17_local`, demostrar con las 13 copias reales que la identidad
+  económica de la RPC deja cada factura una sola vez.
+- **Resultado** (`tests/facturas/runtime_supabase/test_integracion_pg17_identidad_fedefarma.py`, plantilla «45»):
+  los 57 PDF de Fedefarma que el normalizador deja normalizar se persisten uno tras otro con la RPC productiva:
+  57 documentos `COMPLETA`, **78 `PERSISTIDAS` y 13 `DUPLICADAS`**, ningún `REQUIERE_REVISION`, 78 facturas nuevas y
+  ningún número repetido.
+- **La 79.ª factura distinta** (VN2605-0001387-NVE, a cero) no llega a la RPC: el lector la bloquea antes
+  (`DOCUMENTO_INCOMPLETO`), igual que la copia sin el detalle de abonaments.
+- Es la condición para la autoridad de Fedefarma; la autoridad sigue siendo decisión de Pio y necesita la 45
+  desplegada.
+
+### Migración 45: páginas que no son factura y OTRA_FARMACIA (2026-11-30; desplegada el 2026-12-01)
+
+- **Desplegada en producción el 2026-12-01** (ver «45-D y R18 HEFAME»).
+- **Orden de Pio (30/11):** «NO se despliega hoy; mañana por la mañana, con preflight y mi visto bueno».
+- **Ficheros:** `sql/migrations/45_cf_paginas_no_factura_y_otra_farmacia.sql` y su rollback,
+  `pruebas/auditoria_45/desplegar_45.py` (patrón del 42; ejecutado una vez por Pio el 2026-12-01, `APLICADA`) y
+  `tests/facturas/runtime_supabase/test_integracion_pg17_45_paginas_otra_farmacia.py` (plantillas «45» y
+  «45_rollback» en `pg17_local`).
+- **Qué hace:**
+  - la RPC multifactura acepta como inventario las páginas de factura más las declaradas como RESUMEN
+    (`paginas_no_factura`), con la misma regla que `preparar_documento`; una página sin declarar sigue dando
+    `INVENTARIO_INCOMPLETO` y una declaración inválida, `PAGINAS_NO_FACTURA_INVALIDAS`. Sin la clave, igual que la
+    42. Solo cambia una línea del núcleo de la 28, sobre la definición instalada;
+  - estado `OTRA_FARMACIA` y función interna `cf_marcar_documento_otra_farmacia`; marca c3522aac con su motivo.
+- **Pruebas en PostgreSQL 17 local:** la decena real de Fedefarma 72bf72129045 falla con la 42
+  (`INVENTARIO_INCOMPLETO`) y persiste con la 45 (`COMPLETA`); rollback exacto al esquema 42; ensayo de
+  `desplegar_45.py` con el rol que imita al postgres de Supabase, segundo intento revertido.
+
+### Normalizador con las decisiones de Pio del 30/11: contrato 1.3.0 y literalidad 0.3.0 (2026-11-30, tarde)
+
+- **Decisiones aplicadas** (en REGLAS_CRITICAS): total documental por lector (NETOS en Cofares, HEFAME y
+  Fedefarma, frente a la suma de bases), completitud de Suavinex, `DERIVADO:LECTOR` y D1 en la literalidad 0.3.0,
+  bonificación positiva por el cuadre y páginas que no son factura declaradas (`paginas_no_factura`, tipo
+  RESUMEN; la RPC, en la migración 45, sin desplegar). La base de un albarán es la suma de sus bases impresas.
+- **Bancos de PIO** (`test_normalizador_generico_bancos.py`; Alliance sin cambios):
+
+  | Lector | Facturas | Cumplen el contrato | Literalidad OK |
+  |---|---|---|---|
+  | Cofares | 23 | **23** | 2 |
+  | HEFAME | 17 | **17** | 0 |
+  | Fedefarma | 91 | **90** (falta CF25-016015: una fila OTRO fuera de D2) | 17 |
+  | Suavinex | 26 | **0**: el lector no extrae el destinatario y Suavinex no está en la tabla del total documental | 26 |
+
+- **Literalidad:** los fallos que quedan son de evidencias del lector; el más frecuente, la base de los albaranes
+  con varias bases, que el lector documenta con un literal compuesto («3,14+20,92») que no aparece tal cual en la
+  página. `PENDIENTE`: decisión de Pio sobre ese literal compuesto.
+
+### Normalizador genérico y contrato 1.2.0, sin autoridad (2026-11-30)
+
+- **Orden de Pio (2026-11-30):** normalizador genérico según `pruebas/auditoria_normalizador/DISENO.md`, con
+  `DERIVADO:LECTOR` (contrato 1.2.0) y `DERIVADO:R14`, para Cofares 2.2.0, HEFAME 1.3.0, Suavinex 1.1.0 y Fedefarma
+  1.3.1. El de Alliance no se toca. **Sin autoridad para ningún lector nuevo y sin enchufar a la persistencia.**
+- **Código:** `src/facturas/runtime_supabase/normalizador_generico.py` (`generico-local-1`), contrato 1.2.0 y
+  `preparar_documento` con páginas de resumen (desde la tarde, declaradas en `paginas_no_factura`; Alliance sin
+  cambios).
+- **Bancos de PIO** (`tests/facturas/certificacion/test_normalizador_generico_bancos.py`; informe y salida en
+  `C:\ControlFarmacias\estrategia_facturas\normalizador\`, con SHA256SUMS):
+  - Cofares: 23 facturas; 1 cumple el contrato y 22 `TOTAL_DOCUMENTAL_NO_EVALUABLE` (sus movimientos no imprimen
+    importe total); CIF `OK (DERIVADO:LECTOR)` y R14 en las 23;
+  - HEFAME: 17 facturas, las 17 `TOTAL_DOCUMENTAL_NO_EXPLICADO` con diferencia exacta −(IVA + RE);
+  - Fedefarma: 91 facturas de 57 PDF (2 PDF fallan cerrados por el lector); CF26-005132 cumple; 89 con
+    diferencia exacta −(IVA + RE) y CF25-016015 no evaluable (una fila fuera de las listas de D2);
+  - Suavinex: los 19 PDF `DOCUMENTO_INCOMPLETO` (la completitud de `suavinex-local` no está demostrada);
+  - literalidad 0.2.2: Cofares 0/23, HEFAME 12/17 y Fedefarma 38/91, con todos los fallos explicados (CIF derivado,
+    tipo por D1 y evidencias del lector);
+  - testigo de la IA: 56 facturas comparables (55 de Fedefarma y 1 de Cofares), número, fecha y total iguales;
+  - Alliance: el banco de 179 sigue igual (172 en el contrato y 179 en literalidad).
+- **Decisiones pendientes de Pio:** control 5 con la base imponible en HEFAME y Fedefarma; importe de los
+  movimientos de Cofares; completitud de Suavinex; D1 y `DERIVADO:LECTOR` en la lista cerrada de la literalidad;
+  la bonificación positiva de Fedefarma, que sale CARGO por el signo.
+
+### Documento c3522aac, de RITA, en producción como PIO (READ_ONLY, 2026-11-30)
+
+- **Evidencia:** `C:\ControlFarmacias\carga_abril_mayo\revision_3011\documento_c3522aac.json` (READ_ONLY, con
+  SHA256SUMS). Su huella (`f4a047a2a3a0…`) es la del PDF de RITA del espejo (`FACTURES RITA\JUNY 26\3A DESENA`, la
+  Cofares 5450053097, movida por Pio el 29/11).
+- **Estado en producción:** `farmacia` = PIO, `JULIOL_26/3A_DESENA`, `REVISION` / `DEFECTO_DOCUMENTO`
+  (`DocumentoNoAptoManual`), `estado_persistencia` = `PENDIENTE`, 4 ejecuciones `MANUAL_ONE_SHOT` en ERROR (2–4/11).
+  **0 facturas, 0 vencimientos, 0 incidencias**; no lo cita ninguna noche y la noche no lo toma (solo `PENDIENTE` o
+  `ERROR`).
+- **¿Lo cuenta la web como pendiente de PIO? Sí, como PDF de PIO con defecto**, no como pendiente de procesar
+  (`Programa_web/web/app/server/contrato.ts`: los documentos se filtran por `farmacia = 'PIO'`; `REVISION` está en
+  `LECTURA_CON_DEFECTO`):
+  - en Inicio, en «Con defecto» (es 1 de los 35 en `REVISION`);
+  - en «Necesita tu atención», como `DOCUMENTOS_DEFECTO` («El PDF necesita revisión manual»);
+  - en Facturas, entre los «PDF sin factura».
+- **¿Entra en el cashflow? No.** El cashflow de la web lee sus tablas `cf_cashflow_*` (Excel y apuntes) y, para la
+  sustitución, solo vencimientos de facturas de PIO; este documento no tiene ninguna factura y ningún apunte lo
+  referencia.
+- **Propuesta para marcarlo como «documento de otra farmacia» (`PROPUESTA`, sin escribir; decide Pio):**
+  - **migración nueva** (número a decidir por Pio; la 43 es «Actualizar ahora» y la 44, `cf_lecturas_ia`):
+    - `estado_lectura` admite `OTRA_FARMACIA` (hoy el CHECK no lo permite; tampoco `ultima_clase_fallo`);
+    - RPC `cf_marcar_documento_otra_farmacia(documento, motivo)`: solo para un documento **sin facturas** en
+      `REVISION`, `PROVEEDOR_NO_SOPORTADO` o `PENDIENTE`; pone `OTRA_FARMACIA`, guarda el motivo en
+      `observaciones` y un evento en `historial_facturas` con el estado anterior, el actor y el motivo;
+      idempotente; **no borra nada**: la fila, sus ejecuciones y el PDF de Storage se quedan;
+    - motivo propuesto para c3522aac: «Cofares 5450053097 de RITA: el PDF se movió el 29/11 a la carpeta de RITA;
+      decisión de Pio»;
+  - **web:** un grupo propio «De otra farmacia», fuera de «Con defecto» y de «Necesita tu atención»;
+  - **noche:** sin cambios; la cola no toma ese estado;
+  - **descartado:** cambiar `farmacia` a RITA (RITA sigue bloqueada fuera de Trabajadores y Cashflow, y metería el
+    documento en su cola), dejar solo una nota en `observaciones` (la web lo seguiría contando) y borrar (prohibido).
+
+### alliance-local 1.3.3 con autoridad (2026-11-30)
+
+- **Decisión de Pio (2026-11-30), tras dos noches limpias (28 y 29/11):** la 1.3.3 **sustituye** a la 1.3.2 en
+  `registro.REGISTRO_ADAPTADORES_LOCALES` (nunca las dos, para evitar `LAYOUT_AMBIGUO`) y la tupla de
+  `compositor_automatico` pasa a `("alliance-local", "1.3.3")`, en el mismo commit. El maestro de emisores lleva
+  Alliance como `CERTIFICADO` con la 1.3.3. La ruta manual toma la versión del registro: también la 1.3.3.
+- **Prueba:** `C:\ControlFarmacias\estrategia_facturas\alliance_133\INFORME_ALLIANCE_133.md` y el banco de 179
+  facturas en `test_contrato_banco_alliance.py`, ahora con el motor por defecto: **172 en el contrato y 179 en
+  literalidad 0.2.2**; la 1.3.2, con lista explícita, sigue dando 168 y su lista cerrada de 11. Suites: completa,
+  histórica.
+- **Efecto:** solo en los documentos que se lean desde ese commit (la noche usa el commit subido por Pio). Las
+  facturas ya persistidas con la 1.3.2 no se releen; 08005254, que pasa el contrato con la 1.3.3, sigue en producción
+  como está (opción C).
+
+### Noches 28→29/11 y 29→30/11 (revisión READ_ONLY, 2026-11-30)
+
+- **Evidencias:** `C:\ControlFarmacias\carga_abril_mayo\revision_3011` (con SHA256SUMS). Informes de las noches en
+  `C:\ControlFarmacias\noches_auto\2026-11-28` y `\2026-11-29`, con su sha256 comprobado e igual al de la fila.
+- **Noche del 28/11:** REAL, `NOCHE_OK` (22:15:04–22:15:32), commit ae92301, 0 documentos, 0 conciliadas,
+  `para_revisar` vacío, cola 0 y POSTCHECK_OK sin filas cambiadas.
+- **Noche del 29/11:** REAL, `NOCHE_OK` (22:15:04–22:15:39), commit 06ea9c9, 3 documentos reclamados y los 3
+  `PROVEEDOR_NO_SOPORTADO`; 0 conciliadas, `para_revisar` vacío, cola 0 y POSTCHECK_OK (solo las filas de esos 3
+  documentos: 3 en `documentos_facturas`, 3 en `normalizacion_ejecuciones` y 6 en `historial_facturas`).
+- **Las 3 facturas que Pio subió el 29/11** son esos 3 documentos (cruzados por sha256 con el espejo):
+  - `ef16de30` = VN2605-0003814 (MAIG 26/3A) y `fb6e9a1c` = VN2605-0004590 (JUNY 26/3A): reconocidas por
+    `fedefarma-local`, sin autoridad;
+  - `97c8ac11` = Cofares 5460016872 (MAIG 26/3A, fichero «COFARES VTO 15.6.26»; 31/05/2026, 182,12): reconocida por
+    `cofares-local`, sin autoridad;
+  - las 3 quedan en `PROVEEDOR_NO_SOPORTADO`, como corresponde: solo `alliance-local` 1.3.2 tiene autoridad.
+- **Contrato mínimo en SOMBRA:** todavía no hay informe. `contrato_minimo` = `SOMBRA`, pero ninguna de las dos
+  noches persistió un documento Alliance, así que el contrato no se ejecutó (sin `contrato_minimo` en el informe).
+- **Los 8 cambios de albarán HEFAME en REVISION** (`CAMBIO_IDENTIDAD`, sincronización del 28/11 a las 21:30; los 7
+  albaranes siguen `PENDIENTE` y sin factura HEFAME que los use; **resueltos por R18 el 2026-12-01**, ver «45-D y
+  R18 HEFAME»):
+  - 6 renumeraciones en Farmatic al formato de HEFAME `41…`: 279444 (Q039885/2026 → 4125946743), 279648
+    (4125946743 → 4125928429), 280133 (Q039934/2026 → 4126028343), 280888 (Q039981/2026 → 4126193239), 290502
+    (004602001000 → 4128046020) y 292869 (053762101000 → 4128537621);
+  - 281274 cambia de proveedor y de número: de HEFAME (3) a SAFA/Alliance (0002) y de 08C31489 a 08C31489A (dos
+    filas de cambio). `PENDIENTE`: que Pio confirme en Farmatic si es un albarán de Alliance mal asignado;
+  - antes había 14 `CAMBIO_IDENTIDAD` (28/10–11/11, sobre todo SAFA) y 1 `AUSENTE_EN_FARMATIC` (11/11).
+- **Estado operativo:** sin locks, claims, NORMALIZANDO ni workers; 0 facturas y 0 documentos en ERROR; flags
+  `t|t|f|{PIO}`. Facturas: 92 `CONCILIADA` y 3 `PENDIENTE_CONCILIAR` (08005254 y 08006123, opción C, y HEFAME
+  0563834757). Documentos: 27 NORMALIZADA, 209 `PROVEEDOR_NO_SOPORTADO` y 35 REVISION. Albaranes nuevos desde el
+  27/11: 85 (`id_contador` 300151–300445).
+
+### FACTURAS-0: fábrica de lectores, Paso 0 diseñado (2026-11-27)
+
+**Solo diseño y una lectura READ_ONLY autorizada por Pio.** Sin código.
+
+- **Estrategia e inventario** (fuera del repositorio, `C:\ControlFarmacias\estrategia_facturas\`):
+  - 239 documentos de PIO sin lector o en revisión, de 49 proveedores, por unos 119.000 €/año (`INFERIDO`);
+  - 8 proveedores cubren el 80 % del importe y 22 el 95 %.
+- **Decisiones de Pio:** en REGLAS_CRITICAS («Extractores locales» y HEFAME):
+  - lectores deterministas, nunca IA por la noche;
+  - Paso 0 aprobado;
+  - RE «No.» de HEFAME al 5,2 %;
+  - orden de lectores.
+- **Lectura READ_ONLY** (`estrategia_facturas\lectura_ro\documentos.json`; `CONFIRMADO POR LECTURA`):
+  - PIO: 27 `NORMALIZADA`, 204 `PROVEEDOR_NO_SOPORTADO` y 35 `REVISION`;
+  - los 239 con `DocumentoNoAptoManual`;
+  - 238 con PDF en el espejo.
+- **HEFAME: 16 documentos `PROVEEDOR_NO_SOPORTADO`**:
+  - los 13 del diseño, más 3 importados después: la del 30.09 el 18/11 y las de noviembre el 16/11 y el 24/11;
+  - los 22 del inventario inicial atribuían 6 documentos por el nombre del fichero (R13).
+- **Diseño del Paso 0** en `pruebas/auditoria_facturas0/DISENO.md`:
+  - verificador de literalidad con `pypdf`, independiente del lector;
+  - contrato mínimo y migración 42 (propuesta);
+  - aviso `PROVEEDOR_SIN_LECTOR` en `para_revisar`;
+  - maestro de emisores;
+  - implantación en sombra con banco Alliance antes de bloquear.
+- **Decisiones de Pio (2026-11-27, segunda tanda):**
+  - HEFAME, página 2: 0,01 en lo recalculado y exacto en lo impreso;
+  - HEFAME, conciliación: sin ceros a la izquierda, 0 a +4 días, 0,01 por fila y candidato único;
+  - redondeo documental `mín(0,01 × filas; 0,50)`;
+  - la 42 corrige `tipo_documento` de las facturas existentes, con aviso a la web;
+  - **42 = Paso 0 y «Actualizar ahora» = 43.**
+- **Paso 0a: verificador de literalidad implementado** (`src/facturas/certificacion/literalidad.py`, pypdf):
+  - solo local, sin migración y no enchufado a la noche ni a la persistencia;
+  - banco Alliance 1.3.2 (94 PDF, 81 con salida, 179 facturas): **179/179 `LITERALIDAD_OK`**, con 48.835 valores
+    literales, 179 derivados por R14 y 0 fallos;
+  - 38.700 de 38.700 mutaciones detectadas;
+  - límite: el payload contra el PDF de otro documento deja pasar un 7 % de literales cortos o repetidos (falta
+    anclar la fila; mejora 0.2.0 pendiente de Pio).
+
+  Detalle en `pruebas/auditoria_facturas0/DISENO.md` §0a; evidencias en
+  `C:\ControlFarmacias\estrategia_facturas\banco_literalidad\`.
+- **Verificador 0.2.0, aprobado por Pio e implementado:** ancla cada literal a su fila o bloque y exige la fila
+  entera del lector en su posición.
+  - Banco: 179/179 OK, 0 fallos.
+  - Mutaciones: 38.700/38.700 detectadas.
+  - Prueba cruzada: baja del 7 % al 2,6 %. Lo que queda es todo el mismo dato impreso en la misma fila de los dos
+    PDF, o la cabecera fija de porcentajes. Coincidencias reales: 0. Detalle en DISENO §0b.
+- **HEFAME, vía B, primera parte** (`hefame-local` 1.3.0, solo local, sin autoridad, sin migración y sin noche;
+  `pruebas/auditoria_hefame/DISENO.md` §4b):
+  - el lector aplica H1–H7, el RE al 5,2 % y los controles de la página 2;
+  - banco de los 16 documentos `PROVEEDOR_NO_SOPORTADO`: 16 leídos y los tres cuadres OK en todos;
+  - literalidad 0.2.0: 12/16 OK. Las 4 de fin de mes fallan solo en el cargo H1, un derivado que aún no está en la
+    lista del verificador;
+  - simulación de 0563834757: 8 de 9 líneas casan. La 4127750839 (25,01) tiene en Farmatic el mismo número e
+    importe con fecha 09.11 (+70 días) y la ventana de 0 a +4 la rechaza: NO CONCILIARÍA. Decisión de Pio.
+  - evidencias en `C:\ControlFarmacias\estrategia_facturas\hefame\`, con una lectura READ_ONLY de albaranes a las
+    19:27.
+- **Suavinex, siguiente lector de la fábrica** (`suavinex-local` 1.0.0, solo local, sin registrar hasta la 1.1.0, sin
+  autoridad, sin migración y sin noche; `pruebas/auditoria_suavinex/DISENO.md`):
+  - banco del espejo por CIF: 19 PDF y 26 documentos (19 facturas y 7 abonos), con un PDF de 8 documentos y una
+    factura duplicada en dos PDF;
+  - verdad conocida escrita a mano: **26/26 iguales**; cuadres C1/C2/C3 26/26 (Σ líneas frente a bruto con F0-8);
+  - literalidad 0.2.1: 24/26. Fallan 3 filas partidas por pdfium, explicadas;
+  - **simulación de la conciliación PENDIENTE:** el encargo llegó a las 20:00, dentro de la franja sin producción;
+  - **verificador 0.2.1** (OK de Pio). Bancos repetidos: Alliance 179/179, mutaciones 38.700/38.700, prueba
+    cruzada igual, HEFAME 12/16 (cargo H1).
+  - evidencias en `C:\ControlFarmacias\estrategia_facturas\suavinex\`.
+- **Verificador 0.2.2** (decisión de Pio, 2026-11-28): H1 en la lista cerrada de reglas derivadas, recalculado con
+  pypdf desde la fila «Desglose importes pedidos» de la página 1 (DISENO de FACTURAS-0 §0b).
+  - HEFAME: **16/16 `LITERALIDAD_OK`** (24 valores H1 `DERIVADO`); 56/56 mutaciones del cargo detectadas.
+  - Alliance 179/179, mutaciones 38.700/38.700, prueba cruzada y Suavinex (24/26): sin cambios.
+- **Suavinex 1.1.0 y reglas de conciliación** (decisiones de Pio, 2026-11-28, F0-12 a F0-14; DISENO de Suavinex
+  §3b y §5, DISENO de HEFAME §4.1 y §4b):
+  - `suavinex-local` 1.1.0 recoge la «Su Referencia: O-…» de cada albarán y está **registrado en sombra** en lugar
+    de `suavinex-historico-local`, **retirado del código** con su texto fijo de datos personales. Sin autoridad y con
+    la completitud fallando cerrado;
+  - banco con la 1.1.0: 26/26 iguales a la verdad; literalidad 24/26, como antes; las 22 referencias, `LITERAL`;
+  - **la «Su Referencia» es el pedido de la farmacia**, no el albarán: se repite entre facturas;
+  - simulación READ_ONLY (captura de las 08:47) con las reglas nuevas:
+    - Suavinex: **11 facturas conciliarían** (antes 8); no conciliarían 0702629217, 0702654770 y el abono
+      0722610593;
+    - HEFAME, con los formatos `0…01nnn` y `/001`: 54/87 líneas casan (antes 46), **2/16 facturas conciliarían**;
+  - CSV para revisar en Farmatic las 33 líneas HEFAME sin casar:
+    `C:\ControlFarmacias\estrategia_facturas\hefame\revision_farmatic_hefame_2811.csv`;
+  - las reglas nuevas están `NO IMPLEMENTADO` en la conciliación productiva;
+  - script de FEDICOM-0 corregido (fuera del repositorio): suma los tramos del mismo tipo y omite los tipos a cero;
+    con los datos ya extraídos, 7/7 facturas con los impuestos iguales (antes 2/7).
+- **Regla de referencia de Suavinex confirmada por Pio (2026-11-28):** la `O-…` casa solo con importe dentro de 0,05
+  y candidato único, y nunca da `DIFERENCIA`.
+- **Paso 0b implementado en local, migración 42 SIN DESPLEGAR** (orden de Pio, 2026-11-28; DISENO de FACTURAS-0 §0c;
+  `CONFIRMADO POR TEST`):
+  - **contrato mínimo** `certificacion/contrato.py` 1.0.0, **maestro de emisores** (26 CIF; Alliance `CERTIFICADO`,
+    los lectores registrados `SOMBRA`, el resto `SIN_LECTOR`) e **identificador de emisor**
+    (`certificacion/emisor.py`, solo CIF de personas jurídicas);
+  - **enchufe** en `persistir_documento_automatico` y en la noche, con `cf_configuracion.contrato_minimo`
+    (`APAGADO`, `SOMBRA` o `BLOQUEANTE`) y `aviso_proveedor_sin_lector`. Sin la 42, o con las marcas como nacen
+    (`APAGADO` y `false`), nada cambia;
+  - **migración 42 + rollback + `desplegar_42.py`**, ensayados en PostgreSQL 17 con la imitación del `postgres` de
+    Supabase (32 tests):
+    - la RPC escribe `proveedor_cif`, `FACTURA_DUPLICADO` → `FACTURA` y `origen_importe`;
+    - con `BLOQUEANTE` rechaza `CUADRE_FISCAL_FALLIDO`;
+    - la 42 corrige la columna `tipo_documento` de las facturas ya persistidas, con historial;
+    - el rollback vuelve al esquema 41;
+  - **banco Alliance 1.3.2:** 168/179 cumplen. Las **11 rechazadas** son todas `TOTAL_DOCUMENTAL_NO_EXPLICADO` con
+    causa explicada: PACTO COMERCIAL o RAPPEL MENSUAL solo en el resumen fiscal, o filas no promovidas. **08005254
+    falla por el PACTO COMERCIAL.** Evidencias en `C:\ControlFarmacias\estrategia_facturas\contrato_42\`;
+  - **`hefame-local` 1.3.0 registrado en sombra:** el puente lo compara sin errores y sin autoridad.
+- **42-D (2026-11-28, confirmación explícita de Pio; evidencias `C:\ControlFarmacias\evidencias_42\`,
+  `SHA256SUMS.txt`; `CONFIRMADO POR LECTURA`):**
+  - preflight READ_ONLY `PREFLIGHT_42_OK` (7/7) y preflight del 2AT `PREFLIGHT_OK`, con los flags apagados por Pio;
+  - suite histórica en verde sobre el árbol desplegado (162), exigida por la barrera;
+  - `desplegar_42.py` (de83ac0, SHA LF `cd6aa7b0…`) **APLICADA** una sola vez: 7/7 y 5/5. No se vuelve a ejecutar;
+  - **postcheck por fila `POSTCHECK_42_OK`:** las 91 facturas Alliance previstas (89 `CONCILIADA` y 2
+    `PENDIENTE_CONCILIAR`) pasan de `OTRO` a `FACTURA`, y en ellas solo cambian `tipo_documento` y `updated_at`;
+    importes, estados, conciliaciones, detalles, albaranes, vencimientos y demás tablas, idénticos por fila; 91 filas
+    nuevas de historial `TIPO_DOCUMENTO_CORREGIDO_42`; marcas `APAGADO` y `false`; ACL del núcleo sin cambios;
+  - la rectificativa de condiciones comerciales de Cofares sigue en `OTRO`;
+  - aviso a la web entregado por Pio;
+  - **Pio encendió los flags y puso `contrato_minimo = SOMBRA`** (comprobado READ_ONLY a las 14:38 UTC:
+    `t|t|f|{PIO}`, `SOMBRA`, aviso `false`).
+- **Fallo cerrado del contrato (decisión de Pio, 2026-11-28; `CONFIRMADO POR TEST`):** con `BLOQUEANTE` configurado
+  en las puertas de la noche, una detección del modo fallida, ausente, desconocida o distinta para la noche
+  (`CONTRATO_MINIMO_NO_DETERMINABLE`) antes de reclamar, o tras una persistencia que no llega a la RPC. Nunca vuelve a
+  `APAGADO` en silencio.
+- **Identificador de emisor 1.1.0** (orden de Pio, 2026-11-28; `listas_2811\emisor_110_sin_cif.json`): con
+  separadores y más allá de la página 1. De los 150 PDF sin CIF del espejo se identifican 69 (55 Fedefarma, 8
+  Beiersdorf…), todos en la página 1; **quedan 81** (HEFAME 24 y Cofares 22, entre otros), que no llevan el CIF del
+  emisor en la capa de texto de ninguna página. `aviso_proveedor_sin_lector` sigue en `false`.
+- **`alliance-local` 1.3.3 fuera del registro y sin autoridad (decisión de Pio, 2026-11-28; `CONFIRMADO POR TEST` y
+  `CONFIRMADO POR MEDICIÓN`; evidencias en `C:\ControlFarmacias\estrategia_facturas\alliance_133\`):**
+  - repetición fuera de línea 1.3.2 → 1.3.3 sobre los 94 PDF (179 facturas): 1.020 diferencias esperadas en las 6
+    facturas con PACTO COMERCIAL o RAPPEL MENSUAL, y 34 más que son solo la renumeración (`orden`) de los movimientos
+    posteriores en esas mismas 6;
+  - contrato: 168 → **172/179** (pasan 08005254, 08016545, 08013786 y 08002532; 08001115 y 08010973 quedan por sus
+    filas no promovidas, 1,82 y 478,80); literalidad 0.2.2: 179/179;
+  - la tupla de autoridad sigue en 1.3.2.
+- **Emisor por reconocimiento del lector** (`listas_2811\emisor_por_lector_81.json`): de los 81 sin CIF por texto,
+  `cofares-local` reconoce 23 (Cofares, sin CIF en el maestro: proveedor identificado, CIF no); los 58 restantes no
+  los reconoce ningún lector (HEFAME 24 con un formato que el 1.3.0 no reconoce, SISFARMA 7, CINFA 6, NEO 4, ISDIN 3
+  y otros). `aviso_proveedor_sin_lector` sigue en `false`.
+- **Primer intento de la 1.3.3 «en sombra» (misma tarde): parado, como ordenó Pio.** El registro elige un solo lector
+  por contenido y un segundo Alliance empataría con el 1.3.2 (`LAYOUT_AMBIGUO`) también en la ruta con autoridad; de
+  ahí la 1.3.3 fuera del registro y la repetición versión contra versión.
+- **`cofares-local` 2.2.0, sin autoridad (decisión de Pio, 2026-11-29; `CONFIRMADO POR TEST` y `CONFIRMADO POR
+  MEDICIÓN`; evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_220\`):**
+  - «Resumen de Suministros» es el título de las 15 facturas de mercancía. Las 9 que la 2.1.0 no leía son el mismo
+    formato sin `TOTAL DEVOLUCIONES` (y dos sin los cargos de servicio), y la 2.1.0 salía con `StopIteration`;
+  - repetición 2.1.0 → 2.2.0 sobre los 23 PDF de Cofares del espejo: **solo cambian esos 9**; los otros 14, iguales
+    campo a campo. Los 9 cuadran sin las líneas ausentes (`COFARES_LINEAS_AUSENTES_VALOR_CERO`) y salen completos;
+  - 5450053097 es de otra cuenta de cliente: **es de RITA** (Pio, 2026-11-29; el PDF se movió ese día de
+    `FACTURES PIO\JULIOL 26\3A DESENA` a la carpeta de RITA). Se lee, pero la barrera de farmacia la rechaza para
+    PIO antes de persistir. En producción sigue el documento `c3522aac…` como PIO, en `REVISION` /
+    `PENDIENTE` y sin factura (READ_ONLY del 29/11); la noche no lo toma (la cola solo coge `PENDIENTE` o `ERROR`)
+    y el PDF está en Storage. **Qué hacer con él: decisión de Pio pendiente para el lunes; no se toca;**
+  - efecto en la noche: un Cofares nuevo sin esas líneas ya no cae como `EXTRACCION_LOCAL_ERROR` (defecto, a
+    `REVISION`), sino como Cofares sin autoridad (`PROVEEDOR_NO_SOPORTADO`), igual que los que ya se leían;
+  - contrato y literalidad 0.2.2 **no evaluables** en Cofares: `adaptar_resultado_local` solo admite `alliance-local`
+    (`ADAPTADOR_MULTIFACTURA_NO_CERTIFICADO`); hace falta un normalizador Cofares, que decide Pio.
+- **Maestro de emisores 1.1.0 (orden de Pio, 2026-11-29):** `A80904576` (Cofares, `cofares-local` en SOMBRA),
+  comprobado en la imagen de la página 1 de la 5450054269; `F30004444` (HEFAME) ya estaba, comprobado en la
+  0563820041. Con él, los 23 PDF de Cofares de los 81 sin CIF por texto pasan a
+  `IDENTIFICADO_POR_LECTOR`. El CIF de
+  Cofares no está en la capa de texto: el contrato seguiría dando `CIF_EMISOR_NO_CERTIFICADO` (`SIN_CIF`).
+- **Contrato mínimo 1.1.0 (orden de Pio, 2026-11-29; `CONFIRMADO POR TEST`):** sexto control
+  `DESTINATARIO_NO_ES_PIO`, con la regla de la barrera de farmacia. Banco Alliance sin cambios (172/179 con la
+  1.3.3, 168 con la 1.3.2: las 179 tienen PIO de destinatario); la 5450053097 de Cofares sale rechazada. En la
+  noche ya filtraba la autorización de segmentos por farmacia; el contrato lo comprueba también.
+- **Tests con PDF del espejo (orden de Pio, 2026-11-29; `CONFIRMADO POR TEST`):** `tests/espejo_local.py`. Se
+  saltan solo si falta el espejo entero (ni `FACTURES PIO` ni `FACTURES RITA`); con el espejo presente, un PDF que
+  no aparece hace FALLAR el test. La búsqueda por sha cubre `FACTURES PIO` y `FACTURES RITA` (solo lectura). En
+  `test_cofares_220.py` la 5450054436 y la 5450053097 tienen preparaciones separadas. El banco Alliance del contrato
+  sigue recorriendo solo `FACTURES PIO`.
+- **`fedefarma-local` 1.3.0 (orden de Pio, 2026-11-29, tarde; sin autoridad; `CONFIRMADO POR TEST`; evidencias en
+  `C:\ControlFarmacias\estrategia_facturas\fedefarma_130\`):**
+  - arregla las 4 causas (C1 dos páginas, C2 sin abonaments, C3 `-NVE` y C4 serie CF), aplica la retención del
+    capital social y da un código propio cuando falta un elemento obligatorio;
+  - **repetición 1.2.0 → 1.3.0 sobre los 58 PDF:**
+    - los 30 que ya trataba salen iguales;
+    - de los 28 que caían, 27 se leen completos y 1 falla cerrado (VN2605-0001387-NVE, a cero);
+    - el banco de las 56 lecturas de la IA coincide 56 de 56;
+  - contrato y literalidad no evaluables (normalizador multifactura solo para Alliance);
+  - la versión es la 1.3.0 y no la «1.1.0» que pidió Pio, porque la vigente ya era la 1.2.0.
+  - **Los 25 PDF que no reconoce** (`fedefarma_130\NO_RECONOCIDOS.md`, solo análisis):
+    - son 25 facturas de Fedefarma, sin extractos ni albaranes;
+    - 13 son copias de facturas ya leídas en otro PDF;
+    - 12 PDF traen 11 facturas nuevas: 10 se leerían si el reconocimiento admitiera decenas sin abonaments, y la
+      VN2605-0006519, en castellano, es de otra titular y falla cerrada;
+    - VN2605-0003814 y VN2605-0004590 no están en ningún PDF del espejo.
+- **`fedefarma-local` 1.3.1 (orden de Pio, 2026-11-29, tarde; sin autoridad; `CONFIRMADO POR TEST`; evidencias en
+  `C:\ControlFarmacias\estrategia_facturas\fedefarma_131\`):**
+  - reconoce la decena sin abonaments y la factura suelta, y lee las variantes de servicio (sin fecha de impresión;
+    en dos páginas con TOTFACT);
+  - **sobre los 60 PDF:**
+    - los 33 que ya se leían salen iguales;
+    - 25 más se leen con todos sus controles OK, entre ellos VN2605-0003814 y VN2605-0004590;
+    - la VN2605-0006519 (otra titular) y una copia incompleta fallan cerrado;
+  - **92 lecturas de 79 facturas distintas, con 13 copias.** La deduplicación la hace la identidad económica de la
+    RPC (confirmado por Pio). Demostrarla con las 13 copias, con el normalizador genérico, es condición para la
+    autoridad.
+- **Normalizador genérico y `DERIVADO:LECTOR` (orden de Pio, 2026-11-29; `PROPUESTA`, solo diseño):**
+  `pruebas/auditoria_normalizador/DISENO.md`, para construirlo el lunes.
+  - Lista cerrada de pares lector–versión: Cofares 2.2.0, HEFAME 1.3.0, Suavinex 1.1.0 y Fedefarma 1.3.0.
+  - Misma salida que `adaptar_resultado_local`, que no se toca.
+  - Contrato 1.2.0 con `DERIVADO:LECTOR`.
+  - Decisiones pendientes de Pio: tipo y sentido por lector (D1–D4). Sin el sentido, el control 5 del contrato da
+    `TOTAL_DOCUMENTAL_NO_EVALUABLE`.
+- **Lector genérico con IA (orden de Pio, 2026-11-29; `PROPUESTA`, solo diseño):** `pruebas/auditoria_generico/DISENO.md`.
+  - **Medición v2 aceptada** (`C:\ControlFarmacias\estrategia_facturas\generico\INFORME_MEDICION.md`): 268 de 296
+    facturas AUTO_OK (90,5 %) y 0 AUTO_OK falsos en las 223 con verdad.
+    - Alliance: 179 de 179, iguales al lector 1.3.2.
+    - Fedefarma: 56 de 58.
+    - HEFAME antiguo: 17 de 24, con `DERIVADO:TIPO`.
+  - **Decisiones de Pio** (29/11, tarde; en REGLAS_CRITICAS):
+    - N = 5 y K = 12;
+    - de lunes a viernes a las 10:30 y a las 16:00, con un tope de 20 PDF o 120 páginas y `claude -p` sin API;
+    - staging en local durante la sombra y migración 44 después de la 43;
+    - promoción automática de las AUTO_OK no aprobada: se decide tras dos semanas de sombra con 0 falsos;
+    - las facturas de otra titular fallan cerradas y van a una lista;
+    - la retención de Fedefarma CF queda pendiente del concepto que diga Pio.
+  - **Banco de regresión saneado:** las 296 lecturas y las 56 de Fedefarma, sin NIF ni nombres
+    (`C:\ControlFarmacias\estrategia_facturas\generico\banco_regresion\`). Reproduce `validacion_v2.json` con 0
+    diferencias.
+  - **Base de Fedefarma frente a Fedicom:** 18 de 19 iguales en fecha, total, base total y base por tipo.
+    - La CF26-005132 solo difiere en la base por tipo: Fedicom registra la retención como un tramo al −19 %.
+    - 0 AUTO_OK falsos.
+    - Fedicom no cuadra por dentro en 4 facturas (lista en `INFORME_MEDICION.md` §A).
+  - **Validadores v2 en `src/facturas/certificacion/validadores_ia.py` 2.1.0 (orden de Pio, 29/11, noche):** funciones
+    puras, sin conectar a nada. Sobre el banco saneado dan el mismo resultado que `validacion_v2.json`: 268 AUTO_OK y las
+    mismas causas factura a factura (`tests/facturas/certificacion/test_validadores_ia_banco.py`, que lee el banco por
+    sha256 y falla si falta). La retención de Fedefarma CF solo se aplica si la lectura la trae transcrita; la
+    CF26-005132 del banco no la trae y sigue en REVISION.
+    La 2.1.0 contrasta la clasificación del destinatario con su NIF (si discrepan, REVISION) y da
+    `OK_VENCIMIENTO_COMUN` en lugar de `OK_R14` a los vencimientos comunes; el banco sigue en 268 y mismas causas.
+  - **Sin conexión a la noche, a la persistencia ni a ninguna tarea; sin migración ni tarea programada.**
+- **Listas para Pio (fuera del repositorio, `C:\ControlFarmacias\estrategia_facturas\listas_2811\`):** tipos de pedido
+  Alliance no promovidos (7 tipos, 29 filas) y emisores nuevos (30 CIF fuera del maestro en 97 PDF, 35 ambiguos, 150
+  sin CIF y 16 sin texto).
+- **Pendientes de Pio:**
+  - cuándo encender `aviso_proveedor_sin_lector` (antes, completar el maestro);
+  - los dos huecos del lector Alliance que ve el contrato: PACTO COMERCIAL y RAPPEL MENSUAL del resumen sin
+    movimiento, y filas con tipo de pedido no certificado. Sin decidirlos, `BLOQUEANTE` pararía esas 11 Alliance;
+  - el albarán 4127750839;
+  - revisar en Farmatic las 33 líneas del CSV de HEFAME.
+
+### PERMISOS-1: permisos de Claude Code (2026-11-27)
+
+- **Decisiones de Pio sobre `C:\ControlFarmacias\permisos_0\INFORME_PERMISOS_0.md`**, aplicadas con su OK para
+  tocar `.claude/`. El detalle vigente está en REGLAS_CRITICAS, «Seguridad y operación» e «Hito SUITE».
+- **`settings.json`:**
+  - deny de `git push`/`reset` en todas las formas, de los cmdlets que cambian tareas programadas, de las URL de
+    Supabase, de todo `logs/` y de `find -delete/-exec` y `grep` recursivo;
+  - ask de `rm -rf` y `Remove-Item -Recurse`;
+  - allow de lectura, git de lectura y `add`, pytest con `--basetemp` y `Edit` en el repositorio;
+  - hook `Notification` (`notificar.ps1`).
+- **Hooks:**
+  - `barreras_agentes.py`: `barrera_permisos_1` como segunda capa de esas deny;
+  - `estado_git.py`: histórica solo por rutas, sin regla semanal; `REGLAS_DE_PROCESO = {T2}`; marcas de suite en
+    curso.
+- **Suite en curso:** `registro_suite.py` y `tests/conftest.py` marcan la suite; `consultar_suite.py` responde
+  `EN_CURSO` y el revisor (`revisor-reglas.md`) marca T2 `INCONCLUSO`.
+- `*supabase.co*` se aplica como `*.supabase.co*`, con el punto de la orden de Pio. Sin él, la deny casaba con el
+  módulo `src.facturas.runtime_supabase.compositor_manual`.
+- **`PENDIENTE` (hito, decisión de Pio):** los scripts READ_ONLY de producción **no** se permiten por ruta exacta.
+  Antes tienen que conectarse con `cf_lectura` en lugar de `postgres` + `SET TRANSACTION READ ONLY`, para poder
+  permitirlos sin preguntar.
+- **Incidente:** durante la edición, `barreras_agentes.py` quedó un momento sin importar (uso antes que definición),
+  con todo bloqueado por fallo cerrado. Pio lo restauró con `git restore` y se rehízo con definiciones primero,
+  comprobando la importación tras cada edición.
 
 ### 41-D: migración 41 de Trabajadores desplegada en producción (2026-11-26)
 

@@ -1,0 +1,5 @@
+# Dependencias de ejecucion anadidas con version fija (las de la suite estan en requirements-tests.txt).
+# xlrd: lectura del extracto .xls de CaixaBankNow para el importador del extracto del banco (plan aprobado por Pio el
+# 2026-12-11; estrategia_facturas\banco_extracto_1112\PLAN_EXTRACTO_BANCO.md). La instala Pio:
+#   .venv\Scripts\python.exe -m pip install xlrd==2.0.1
+xlrd==2.0.1

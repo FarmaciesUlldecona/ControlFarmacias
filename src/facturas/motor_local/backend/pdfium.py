@@ -14,6 +14,24 @@ from ..ocr.windows_media import MotorWindowsMediaOcr
 
 
 VERSION_PYPDFIUM2_REQUERIDA = "5.12.1"
+MENSAJE_DESALINEADO = "Texto y cajas de caracteres no estan alineados"
+
+
+class ErrorLecturaPdf(ValueError):
+    """Error del lector SIN texto del documento (barrera de datos personales, decision de Pio del 2026-12-16).
+
+    Se lanza desde ``cargar_pdf`` con ``from None``: la traza no lleva el marco de ``_palabras``, cuyo argumento es el
+    texto de la pagina (pytest lo mostraba en su traza larga). Sigue siendo ``ValueError`` para quien ya lo captura.
+
+    Quien lo recibe (comprobado el 2026-12-17; el mensaje no lleva «:», asi que el motivo clasificado no cambia):
+    - src/facturas/lector_ia/orquestador_staging.py (``cargar_documento``): captura ``ValueError`` y carga solo el
+      texto por pagina (``minimo``);
+    - src/facturas/runtime_supabase/compositor_automatico.py (y el compositor de la ruta manual, en el mismo
+      directorio, igual): capturan ``Exception`` como ``EXTRACCION_LOCAL_ERROR`` y guardan el nombre de la clase en el
+      campo informativo ``error`` (antes ``ValueError``, ahora ``ErrorLecturaPdf``);
+    - src/facturas/runtime_supabase/clasificacion_fallos.py (``clasificar_fallo``): clasifica por el motivo anterior
+      a «:» y por dos nombres de error concretos, ninguno de este lector.
+    """
 
 
 class BackendPdfium:
@@ -39,7 +57,11 @@ class BackendPdfium:
                 text_page = page.get_textpage()
                 try:
                     text = text_page.get_text_range()
-                    palabras = self._palabras(text_page, text, height, index + 1)
+                    try:
+                        palabras = self._palabras(text_page, text, height, index + 1)
+                    except ValueError as exc:
+                        motivo = MENSAJE_DESALINEADO if str(exc) == MENSAJE_DESALINEADO else "ValueError"
+                        raise ErrorLecturaPdf(f"{motivo} (pagina {index + 1})") from None
                 finally:
                     text_page.close()
                     page.close()
@@ -60,7 +82,7 @@ class BackendPdfium:
     @staticmethod
     def _palabras(text_page, text: str, height: float, page_number: int) -> list[PalabraLocal]:
         if len(text) != text_page.count_chars():
-            raise ValueError("Texto y cajas de caracteres no estan alineados")
+            raise ValueError(MENSAJE_DESALINEADO)
         palabras: list[PalabraLocal] = []
         start: int | None = None
         for index in range(len(text) + 1):

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from src.facturas.completitud_documental import validar_documento_antes_de_persistir
 
+from .clasificacion_fallos import NO_SOPORTADO, clasificar_fallo
 from .extraccion_productiva import OrquestadorExtraccionProductiva
 from .modelos import DocumentoTrabajo
 from .repositorios import RepositorioNormalizacion
@@ -15,6 +16,25 @@ from .repositorios import RepositorioNormalizacion
 
 MaterializadorPdf = Callable[[DocumentoTrabajo], Path]
 EnsambladorDocumento = Callable[[DocumentoTrabajo, object], dict]
+
+
+def resolver_lector(lectores: Mapping[str, Mapping[str, Any]], layout: str | None) -> dict:
+    """Lector que se guarda con un fallo (migracion 37) cuando puede haber varios proveedores con autoridad.
+
+    - layout con autoridad: su propio lector;
+    - un solo lector con autoridad: ese, como hasta ahora (aunque el layout sea otro o no se haya reconocido);
+    - varios y el layout no es de ninguno (o no se reconocio): sin adaptador ni version y con la lista de los
+      autorizados; nunca se atribuye el fallo a un lector que no lo leyo.
+    """
+    if not lectores:
+        raise ValueError("SIN_LECTORES_AUTORIZADOS")
+    if layout is not None and layout in lectores:
+        return dict(lectores[layout])
+    if len(lectores) == 1:
+        [unico] = lectores.values()
+        return dict(unico)
+    return {"adaptador": None, "version_adaptador": None,
+            "autorizados": sorted(f"{l['adaptador']} {l['version_adaptador']}" for l in lectores.values())}
 
 
 @dataclass(slots=True)
@@ -28,16 +48,48 @@ class WorkerNormalizacion:
     # Migracion 37 (D2/D6): lector autorizado del compositor (``adaptador`` y ``version_adaptador``). En cada fallo se
     # guarda con el ``layout`` reconocido (null si el fallo es anterior a reconocerlo). Sin el, el fallo va sin lector.
     lector_autorizado: Mapping[str, Any] | None = None
+    # Aviso PROVEEDOR_SIN_LECTOR (FACTURAS-0, migracion 42): solo si la deteccion (sesion de solo lectura) da la marca
+    # ``aviso_proveedor_sin_lector`` a true. Entonces, en cada fallo NO_SOPORTADO, el lector guardado (37) lleva ademas
+    # el ``emisor`` identificado en la pagina 1 (``certificacion/emisor.py``: CIF de persona juridica o null). Sin
+    # deteccion, o si falla, nada cambia.
+    aviso_sin_lector: Callable[[], bool] | None = None
+    # Pieza 1 de Cofares (orden de Pio del 2026-12-07, EN SOMBRA): los lectores con autoridad por layout, para que
+    # puedan convivir varios proveedores. Si se da, sustituye a ``lector_autorizado`` (ver ``resolver_lector``).
+    lectores_autorizados: Mapping[str, Mapping[str, Any]] | None = None
 
     def _lector(self, resultado) -> dict | None:
-        if self.lector_autorizado is None:
-            return None
         layouts = [paso.provenance.get("layout") for paso in getattr(resultado, "pasos", ())
                    if paso.provenance.get("layout")]
-        return {**self.lector_autorizado, "layout": layouts[-1] if layouts else None}
+        layout = layouts[-1] if layouts else None
+        if self.lectores_autorizados is not None:
+            return {**resolver_lector(self.lectores_autorizados, layout), "layout": layout}
+        if self.lector_autorizado is None:
+            return None
+        return {**self.lector_autorizado, "layout": layout}
 
-    def _fallar(self, documento, codigo, detalle, worker_id, disparador, idempotency_key, resultado) -> None:
+    def _aviso_habilitado(self) -> bool:
+        if self.aviso_sin_lector is None:
+            return False
+        try:
+            return self.aviso_sin_lector() is True
+        except Exception:  # noqa: BLE001 - deteccion fallida = sin aviso
+            return False
+
+    def _emisor(self, ruta) -> dict:
+        # Por texto y, si no da un CIF, por reconocimiento del lector registrado (orden de Pio del 2026-11-28).
+        from src.facturas.certificacion.emisor_por_lector import identificar
+
+        try:
+            return identificar(ruta)
+        except Exception as exc:  # noqa: BLE001 - el aviso solo informa: nunca cambia el fallo
+            return {"estado": "NO_DISPONIBLE", "cif": None, "error": type(exc).__name__}
+
+    def _fallar(self, documento, codigo, detalle, worker_id, disparador, idempotency_key, resultado,
+                ruta=None) -> None:
         lector = self._lector(resultado)
+        if (lector is not None and ruta is not None and self._aviso_habilitado()
+                and clasificar_fallo(codigo, detalle) == NO_SOPORTADO):
+            lector = {**lector, "emisor": self._emisor(ruta)}
         # Sin lector, la misma llamada de siempre (los repositorios anteriores a la 37 no conocen ``lector``).
         extra = {"lector": lector} if lector is not None else {}
         self.repositorio.fallar_ejecucion(documento, codigo, detalle, worker_id, disparador, idempotency_key, **extra)
@@ -72,6 +124,7 @@ class WorkerNormalizacion:
     ) -> bool:
         idempotency_key = f"normalizacion:{documento.documento_id}:{disparador}:fallo"
         resultado = None
+        ruta = None
         try:
             ruta = self.materializar_pdf(documento)
             resultado = self.orquestador.extraer(ruta, self.campos_requeridos)
@@ -115,7 +168,8 @@ class WorkerNormalizacion:
             )
             return True
         except Exception as exc:
-            self._fallar(documento, type(exc).__name__, str(exc), worker_id, disparador, idempotency_key, resultado)
+            self._fallar(documento, type(exc).__name__, str(exc), worker_id, disparador, idempotency_key, resultado,
+                         ruta)
             return False
         except (KeyboardInterrupt, SystemExit) as exc:
             # 2BI: Ctrl+C o salida forzada tras el claim. Se registra el fallo (cuenta como intento, R3)

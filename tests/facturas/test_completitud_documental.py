@@ -119,3 +119,35 @@ def test_los_17_adaptadores_registrados_tienen_clasificacion_sin_peligrosos():
     assert len(ids) == 17
     assert ids == set(COBERTURA_ADAPTADORES)
     assert "COBERTURA_PARCIAL_PELIGROSA" not in COBERTURA_ADAPTADORES.values()
+
+
+def _suavinex(**cambios):
+    f = {"paginas": [1], "numero_factura": {"valor": "0702638508"}, "totales": {"total": {"valor": "670.45"}},
+         "incidencias": [], "controles": [{"codigo": "NETO_MAS_IMPUESTOS", "resultado": "OK"}]}
+    f.update(cambios)
+    return f
+
+
+def test_suavinex_completo_con_sus_controles_en_ok():
+    assert evaluar_completitud_local("suavinex-local", documento_local(1), segmentos((1, 1)), [_suavinex()], [])
+
+
+@pytest.mark.parametrize("facturas, incidencias", [
+    # Revisor (Pio, 2026-11-30): un elemento sin la forma esperada hace fallar la completitud, no se salta.
+    (["no es una factura"], []),
+    ([_suavinex(), "no es una factura"], []),
+    ([_suavinex()], ["no es una incidencia"]),
+    ([_suavinex(incidencias=["no es una incidencia"])], []),
+    ([_suavinex(incidencias="texto")], []),
+    ([_suavinex(controles=[{"resultado": "OK"}, "no es un control"])], []),
+    ([_suavinex(controles={"resultado": "OK"})], []),
+    ([_suavinex(controles=[])], []),
+    ([_suavinex(controles=[{"resultado": "FALLO"}])], []),
+    ([_suavinex(totales="670.45")], []),
+    ([_suavinex(numero_factura="0702638508")], []),
+    ([_suavinex(paginas=[])], []),
+    ([_suavinex(incidencias=[{"bloqueante": True}])], []),
+])
+def test_suavinex_elemento_sin_forma_esperada_falla(facturas, incidencias):
+    segs = segmentos(*[(1, 1)] * len(facturas))
+    assert not evaluar_completitud_local("suavinex-local", documento_local(1), segs, facturas, incidencias)

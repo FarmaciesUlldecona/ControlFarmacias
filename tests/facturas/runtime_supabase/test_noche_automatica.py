@@ -175,13 +175,35 @@ def test_cashflow_fuera_del_2ax_y_comparado_aparte():
     """H7 (DISENO §6, decision de Pio 2026-11-22): Cashflow se informa aparte, como Pagos, sin veredicto."""
     assert na.TABLAS_CASHFLOW == {"cf_cashflow_importaciones", "cf_cashflow_cuentas", "cf_cashflow_importes",
                                   "cf_cashflow_saldos", "cf_cashflow_conceptos", "cf_cashflow_recurrentes",
-                                  "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial"}
+                                  "cf_cashflow_apuntes", "cf_cashflow_apuntes_historial", "cf_cashflow_cif_fila"}
     assert na.TABLAS_CASHFLOW <= na.TABLAS_FUERA_DEL_SNAPSHOT
     assert not na.TABLAS_CASHFLOW & (na.TABLAS_TRABAJADORES | na.TABLAS_PAGOS)
     pre = {"tablas": {"cf_cashflow_importaciones": {}}}
     post = {"tablas": {"cf_cashflow_importaciones": {"i1": "h1"}, "cf_cashflow_saldos": {"1": "h"}}}
     assert na.cambios_trabajadores(pre, post) == {"afecta_al_veredicto": False, "filas_cambiadas_por_tabla": {
         "cf_cashflow_importaciones": 1, "cf_cashflow_saldos": 1}}
+
+
+def test_alta_web_en_cif_fila_durante_la_noche_no_es_fila_ajena():
+    """Migracion 51 de la web (revision del 2026-12-16): un alta o baja de Pio en cf_cashflow_cif_fila mientras corre
+    la noche no entra en el 2AX (no la para) y se informa aparte, sin veredicto."""
+    leidas = []
+
+    class _Lector:
+        def filas(self, sql, params=None):
+            if "information_schema.tables" in sql:
+                return [("albaranes",), ("cf_cashflow_cif_fila",)]
+            if "information_schema.columns" in sql:
+                leidas.append(params[0])
+                return [("id",)]
+            return []
+
+    pre = na.snapshot_por_fila(_Lector())
+    assert leidas == ["albaranes"] and "cf_cashflow_cif_fila" not in pre
+    assert na.postcheck_por_fila(pre, dict(pre), set(), set())["veredicto"] == "POSTCHECK_OK"
+    aparte = na.cambios_trabajadores({"tablas": {"cf_cashflow_cif_fila": {}}},
+                                     {"tablas": {"cf_cashflow_cif_fila": {"u1": "h1"}}})
+    assert aparte == {"afecta_al_veredicto": False, "filas_cambiadas_por_tabla": {"cf_cashflow_cif_fila": 1}}
 
 
 def test_snapshot_cashflow_solo_lee_tablas_de_cashflow_existentes():
@@ -272,6 +294,19 @@ def test_es_alliance_con_el_criterio_de_la_conciliacion(nombre, alliance):
     assert na.es_alliance({"proveedor_nombre": nombre, "proveedor_literal": None}) is alliance
 
 
+@pytest.mark.parametrize("nombre, literal, concilia", [
+    ("ALLIANCE HEALTHCARE ESPANA", None, True), ("CENCORA", None, True), ("COFARES", None, True),
+    (None, "GRUPO COFARES", True), ("7.- COFARES", None, True),
+    (None, "COFARES CATALUNA Y ARAGON", False),  # fuera de la lista cerrada de alias: falla cerrado
+    ("3.- HEFAME", None, False), ("FEDEFARMA", None, True), ("2.- FEDERACIO FARMACEUTICA S C", None, True),
+    ("FEDEFARMA NORTE", None, False),  # fuera de la lista cerrada de alias: falla cerrado
+    (None, None, False)])
+def test_concilia_de_noche_alliance_o_cofares(nombre, literal, concilia):
+    # DECISION DE PIO del 2026-12-09 (N1): la noche concilia Alliance y Cofares; Fedefarma desde el 2026-12-11 (N1); los
+    # demas siguen con NO_ALLIANCE (N2).
+    assert na.concilia_de_noche({"proveedor_nombre": nombre, "proveedor_literal": literal}) is concilia
+
+
 def test_numeros_de_un_cambio_r18():
     assert na._numeros_de_cambio("numero_albaran", "0008D33181") == {"8D33181"}
     assert na._numeros_de_cambio("identidad", '{"numero_albaran": "08D33182", "proveedor": "SAFA"}') == {"8D33182"}
@@ -282,10 +317,17 @@ def test_numeros_de_un_cambio_r18():
 # --------------------------------------------------------------------------- compositor automatico (D1)
 
 
-def test_autoridad_automatica_solo_alliance_certificada():
-    assert dict(AUTORIDAD_COMPOSITOR_AUTOMATICO) and all(
-        v == ("alliance-local", "1.3.2") for v in AUTORIDAD_COMPOSITOR_AUTOMATICO.values())
-    assert autoridad_automatica_habilitada("alliance-local", "1.3.2") is True
+def test_autoridad_automatica_alliance_y_cofares_certificadas():
+    # Cofares desde el 2026-12-09 y Fedefarma desde el 2026-12-11 (DECISIONES DE PIO, N1).
+    assert set(AUTORIDAD_COMPOSITOR_AUTOMATICO.values()) == {("alliance-local", "1.3.5"), ("cofares-local", "2.2.2"),
+                                                             ("fedefarma-local", "1.3.2")}
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.5") is True
+    # Pio, 2026-12-07: la 1.3.5 sustituye a la 1.3.4, que deja de estar certificada para la ruta automatica.
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.4") is False
+    # Pio, 2026-12-02: la 1.3.4 sustituye a la 1.3.3, que deja de estar certificada para la ruta automatica.
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.3") is False
+    # Pio, 2026-11-30: la 1.3.3 sustituye a la 1.3.2, que deja de estar certificada para la ruta automatica.
+    assert autoridad_automatica_habilitada("alliance-local", "1.3.2") is False
     # Pio, 2026-11-24: la 1.3.1 (sin "ABONOS CLUBS" -> ABONO) deja de estar certificada para la ruta automatica.
     assert autoridad_automatica_habilitada("alliance-local", "1.3.1") is False
     # Pio, 2026-11-14: la 1.3.0 (sin "ENCARGO") deja de estar certificada para la ruta automatica.
@@ -293,7 +335,7 @@ def test_autoridad_automatica_solo_alliance_certificada():
     assert autoridad_automatica_habilitada("alliance-local", "1.2.0") is False
     assert autoridad_automatica_habilitada("alliance-local", None) is False
     for layout in ("hefame-local", "cofares-local", "fedefarma-local", None, "inventado"):
-        assert autoridad_automatica_habilitada(layout, "1.3.2") is False
+        assert autoridad_automatica_habilitada(layout, "1.3.5") is False
     # El compositor manual no cambia.
     assert autoridad_manual_habilitada("alliance-local") is True
 

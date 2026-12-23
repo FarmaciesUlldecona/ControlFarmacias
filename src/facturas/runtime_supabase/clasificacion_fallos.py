@@ -49,6 +49,32 @@ MOTIVOS_DEFECTO_DOCUMENTO = frozenset({
     # Lista B: identidad de farmacia.
     "FARMACIA_DOCUMENTO_NO_DEMOSTRABLE",
     "FARMACIA_DOCUMENTO_CONTRADICTORIA",
+    # Contrato minimo (FACTURAS-0, migracion 42; solo con contrato_minimo = BLOQUEANTE): un PDF no cambia al
+    # reintentar, asi que va directo a REVISION (DISENO de FACTURAS-0 §3.4).
+    "CIF_EMISOR_NO_CERTIFICADO",
+    "TIPO_DOCUMENTO_NO_ADMITIDO",
+    "SIGNO_INCOHERENTE_CON_TIPO",
+    "VENCIMIENTO_DERIVADO_SIN_REGLA_APROBADA",
+    "VENCIMIENTOS_NO_CUADRAN",
+    "CUADRE_FISCAL",
+    "TOTAL_DOCUMENTAL_NO_EXPLICADO",
+    "TOTAL_DOCUMENTAL_NO_EVALUABLE",
+    "DESTINATARIO_NO_ES_PIO",  # contrato 1.1.0 (orden de Pio del 2026-11-29)
+    # F2 (a) de Fedefarma nocturno (DECISION DE PIO del 2026-12-11): documento con factura de servicio sin regla.
+    "FACTURA_SERVICIO_SIN_REGLA",
+    # Regla FACTURA DE SERVICIO (servicio_pio 1.1.0, migracion 48; DECISIONES DE PIO del 2026-12-11): una factura de
+    # Fedefarma sin albaranes que no cumple la regla lleva el documento entero a REVISION. MARCA_SERVICIO_INVALIDA es
+    # el rechazo del servidor (V1-V8) si llega con ese prefijo.
+    "CONCEPTO_SERVICIO_DESCONOCIDO",
+    "RETENCION_SERVICIO_NO_CUADRA",
+    "SERVICIO_SIN_LINEAS",
+    "PROVEEDOR_DE_SERVICIOS_CON_ALBARANES",
+    "SERVICIO_TIPO_DOCUMENTO_NO_ADMITIDO",
+    "SERVICIO_NATURALEZA_NO_SERVICIOS",
+    "SERVICIO_INCIDENCIA_BLOQUEANTE",
+    "SERVICIO_CUADRE_FISCAL_NO_CUADRA",
+    "SERVICIO_VENCIMIENTOS_NO_CUADRAN",
+    "MARCA_SERVICIO_INVALIDA",
 })
 
 # Lista C (almacenamiento, D1 y D5): TRANSITORIO, con reintentos y espera (R3).

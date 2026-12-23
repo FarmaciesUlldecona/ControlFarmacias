@@ -66,11 +66,11 @@ def test_modelos_geometria_y_serializacion_deterministas():
 def test_registro_local_contiene_cofares_hefame_fedefarma_y_alliance():
     motor = MotorDocumentoLocal(BackendFalso(_documento_cofares_falso()))
     assert [(a.id, a.version) for a in motor.adaptadores] == [
-        ("cofares-local", "2.1.0"),
-        ("hefame-local", "1.2.0"),
+        ("cofares-local", "2.2.2"),  # 2.2.0: lineas opcionales y codigo propio (Pio, 2026-11-29); 2.2.1: fila de la evidencia (Pio, 2026-12-02); 2.2.2: cargo impreso en negativo = ABONO (Pio, 2026-12-10)
+        ("hefame-local", "1.3.0"),
         ("hplus-consumo-local", "1.0.0"),
-        ("fedefarma-local", "1.2.0"),
-        ("alliance-local", "1.3.2"),  # 2AZ: R10, D8 y R14; 1.3.1: R10 + "ENCARGO" (Pio, 2026-11-14); 1.3.2: ABONOS CLUBS
+        ("fedefarma-local", "1.3.2"),  # 1.3.2: direccion sin repetir, en el registro (Pio, 2026-12-10); 1.3.1: sin abonaments, suelta, variantes de servicio; 1.3.0: dos paginas, lineas opcionales, -NVE, serie CF y retencion (Pio, 2026-11-29)
+        ("alliance-local", "1.3.5"),  # 2AZ: R10, D8 y R14; 1.3.1: "ENCARGO"; 1.3.2: ABONOS CLUBS; 1.3.3: PACTO/RAPPEL (Pio, 2026-11-30); 1.3.4: tipos de pedido (Pio, 2026-12-02); 1.3.5: DIRECTO en ABONOS (Pio, 2026-12-07)
         ("ecoceutics-local", "1.1.0"),
         ("eports-local", "1.1.0"),
         ("logista-pharma-local", "1.0.0"),
@@ -82,7 +82,7 @@ def test_registro_local_contiene_cofares_hefame_fedefarma_y_alliance():
         ("dermofarm-historico-local", "1.0.0"),
         ("gas-casa-historico-local", "1.0.0"),
         ("pierre-fabre-historico-local", "1.0.0"),
-        ("suavinex-historico-local", "1.0.0"),
+        ("suavinex-local", "1.2.0"),  # 1.1.0 sustituyo al historico (28/11); la 1.2.0 a la 1.1.0 (Pio, 2026-11-30)
     ]
 
 

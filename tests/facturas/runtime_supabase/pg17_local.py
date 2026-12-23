@@ -153,6 +153,48 @@ def cerrar_sesiones(contenedor: str | None = None, db: str | None = None) -> Non
         _SESIONES.pop(clave).cerrar()
 
 
+# P1 (DECISION DE PIO, 2026-12-13): las bases se crean y se borran con SQL por una sesion larga sobre ``postgres``
+# (una por contenedor) en lugar de ``docker exec createdb``/``dropdb``, que en el servidor ejecutan esas mismas
+# sentencias. Medido en un contenedor desechable: crear ~264 ms -> ~44 ms, borrar ~239 ms -> ~13 ms. Esta sesion no
+# es de ninguna base de test: ``cerrar_sesiones()`` no la cierra entre tests; ``cerrar_admin`` la cierra al retirar
+# el contenedor. Ante un error psql termina (ON_ERROR_STOP) y la siguiente llamada abre otra.
+_ADMIN: dict[str, _Sesion] = {}
+_NOMBRE_BASE = re.compile(r"^[a-z0-9_]{1,63}$")
+
+
+def _identificador(nombre: str) -> str:
+    if not isinstance(nombre, str) or not _NOMBRE_BASE.match(nombre):
+        raise ValueError(f"nombre de base no admitido: {nombre!r}")
+    return f'"{nombre}"'
+
+
+def sql_admin(contenedor: str, sentencia: str) -> str:
+    sesion = _ADMIN.get(contenedor)
+    if sesion is None or not sesion.viva():
+        sesion = _ADMIN[contenedor] = _Sesion(contenedor, "postgres")
+    try:
+        return sesion.ejecutar(sentencia)
+    except RuntimeError:
+        _ADMIN.pop(contenedor, None)
+        raise
+
+
+def crear_base(contenedor: str, nombre: str, plantilla: str | None = None) -> None:
+    """``CREATE DATABASE`` (lo que hace ``createdb [-T plantilla]``); nadie puede estar conectado a la plantilla."""
+    sql_admin(contenedor, f"create database {_identificador(nombre)}"
+              + (f" template {_identificador(plantilla)}" if plantilla is not None else ""))
+
+
+def borrar_base(contenedor: str, nombre: str, *, forzar: bool = True) -> None:
+    """``DROP DATABASE IF EXISTS`` (lo que hace ``dropdb --if-exists [--force]``)."""
+    sql_admin(contenedor, f"drop database if exists {_identificador(nombre)}" + (" with (force)" if forzar else ""))
+
+
+def cerrar_admin(contenedor: str | None = None) -> None:
+    for clave in [k for k in _ADMIN if contenedor in (None, k)]:
+        _ADMIN.pop(clave).cerrar()
+
+
 class _Pg:
     def __init__(self, contenedor: str, db: str):
         self.contenedor = contenedor
@@ -223,6 +265,28 @@ MIGRACION_40 = MIG / "40_cf_cashflow_prevision.sql"
 ROLLBACK_40 = MIG / "40_cf_cashflow_prevision.rollback.sql"
 MIGRACION_41 = MIG / "41_cf_trabajadores_guardias_estado.sql"
 ROLLBACK_41 = MIG / "41_cf_trabajadores_guardias_estado.rollback.sql"
+MIGRACION_42 = MIG / "42_cf_contrato_minimo.sql"
+ROLLBACK_42 = MIG / "42_cf_contrato_minimo.rollback.sql"
+MIGRACION_45 = MIG / "45_cf_paginas_no_factura_y_otra_farmacia.sql"
+ROLLBACK_45 = MIG / "45_cf_paginas_no_factura_y_otra_farmacia.rollback.sql"
+MIGRACION_46 = MIG / "46_cf_claim_apartando_y_opcion_c_08014334.sql"
+ROLLBACK_46 = MIG / "46_cf_claim_apartando_y_opcion_c_08014334.rollback.sql"
+MIGRACION_47 = MIG / "47_cf_vencimientos_r14_y_tipo_5460017198.sql"
+ROLLBACK_47 = MIG / "47_cf_vencimientos_r14_y_tipo_5460017198.rollback.sql"
+MIGRACION_48 = MIG / "48_cf_factura_servicio_sin_conciliacion.sql"
+ROLLBACK_48 = MIG / "48_cf_factura_servicio_sin_conciliacion.rollback.sql"
+MIGRACION_49 = MIG / "49_cf_lecturas_ia.sql"
+ROLLBACK_49 = MIG / "49_cf_lecturas_ia.rollback.sql"
+MIGRACION_50 = MIG / "50_cf_lector_ia_escritura.sql"
+ROLLBACK_50 = MIG / "50_cf_lector_ia_escritura.rollback.sql"
+MIGRACION_51 = MIG / "51_cf_cashflow_cif_fila.sql"
+ROLLBACK_51 = MIG / "51_cf_cashflow_cif_fila.rollback.sql"
+MIGRACION_54 = MIG / "54_cf_normalizar_cif.sql"
+ROLLBACK_54 = MIG / "54_cf_normalizar_cif.rollback.sql"
+MIGRACION_52 = MIG / "52_cf_promocion_lecturas_ia.sql"
+ROLLBACK_52 = MIG / "52_cf_promocion_lecturas_ia.rollback.sql"
+MIGRACION_56 = MIG / "56_cf_abonos_siguiente_factura.sql"
+ROLLBACK_56 = MIG / "56_cf_abonos_siguiente_factura.rollback.sql"
 
 
 # Norma de Pio (2BN-D): todo ensayo de despliegue se hace con un rol que imita al postgres de Supabase. Alli postgres
@@ -461,6 +525,8 @@ class ClientePg17:
                 texto = _lit(json.dumps(valor, ensure_ascii=False, default=str)) + "::jsonb"
             elif clave == "p_segmentos_autorizados":
                 texto = ("array[" + ",".join(_lit(v) for v in valor) + "]::text[]") if valor else "'{}'::text[]"
+            elif clave == "p_apartadas":  # 46: como PostgREST, la lista JSON llega como uuid[]
+                texto = ("array[" + ",".join(_lit(v) for v in valor) + "]::uuid[]") if valor else "'{}'::uuid[]"
             elif isinstance(valor, (dict, list)):  # 2AZ: p_enriquecimiento y otros jsonb
                 texto = _lit(json.dumps(valor, ensure_ascii=False, default=str)) + "::jsonb"
             else:
@@ -566,7 +632,9 @@ VARIANTES = ("16", "17", "16_rollback", "18", "17_rollback", "19", "20", "20_rol
              "23", "23_rollback", "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback",
              "30", "30_rollback", "31", "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback",
              "35", "35_rollback", "36", "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback",
-             "40", "40_rollback", "41", "41_rollback")
+             "40", "40_rollback", "41", "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback",
+             "47", "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
+             "54", "54_rollback", "52", "52_rollback", "56", "56_rollback")
 
 
 def construir_plantilla(contenedor: str, variante: str) -> str:
@@ -599,6 +667,24 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
     40 (H7b, prevision de Cashflow): 39 + migracion 40 aplicada dos veces (como postgres); 40_rollback: 40 + rollback.
     41 (TA4-2, guardias por asignar y estado): 40 + migracion 41 aplicada dos veces (como postgres); 41_rollback: 41 +
     rollback.
+    42 (FACTURAS-0, contrato minimo): 41 + migracion 42 aplicada dos veces (como postgres); 42_rollback: 42 + rollback.
+    45 (paginas no factura y OTRA_FARMACIA; la 43 y la 44 reservadas): 42 + migracion 45 dos veces; 45_rollback: 45 +
+    rollback.
+    46 (pieza 2 de Cofares y opcion C de 08014334): 45 + migracion 46 dos veces; 46_rollback: 46 + rollback.
+    47 (R14 de los 8 vencimientos sin importe y 5460017198 FACTURA; solo datos): 46 + migracion 47 dos veces;
+    47_rollback: 47 + rollback.
+    48 (FACTURA DE SERVICIO sin conciliacion): 47 + migracion 48 dos veces; 48_rollback: 48 + rollback.
+    49 (diseno B, lecturas IA y confirmaciones): 48 + migracion 49 dos veces; 49_rollback: 49 + rollback.
+    50 (diseno B, paso 2: rol cf_lector_ia y sus funciones de registro): 49 + migracion 50 dos veces; 50_rollback: 50 +
+    rollback.
+    51 (H7-LAB-1 de la web, fila del Cashflow por CIF): 50 + migracion 51 dos veces; 51_rollback: 51 +
+    rollback.
+    54 (CIF normalizado al grabar; la 52 reservada y la 53 solo datos): 51 + migracion 54 dos veces; 54_rollback: 54 +
+    rollback.
+    52 (promocion de lecturas IA confirmadas; va despues de la 54, que exige): 54 + migracion 52 dos veces;
+    52_rollback: 52 + rollback.
+    56 (abonos de Dermofarm con el vencimiento de la siguiente factura; la 55 es del banco F2): 52 + migracion 56 dos
+    veces; 56_rollback: 56 + rollback.
     Idempotente: si la plantilla ya existe en el contenedor, se reutiliza.
     """
     assert variante in VARIANTES
@@ -610,7 +696,9 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                     "24", "24_rollback", "25", "25_rollback", "26", "26_rollback", "27", "27_rollback", "28", "28_rollback", "29", "29_rollback", "30", "30_rollback", "31",
                     "31_rollback", "32", "32_rollback", "33", "33_rollback", "34", "34_rollback", "35", "35_rollback", "36",
                     "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback", "40", "40_rollback", "41",
-                    "41_rollback"):
+                    "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback", "47",
+                    "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
+                    "54", "54_rollback", "52", "52_rollback", "56", "56_rollback"):
         nombre = f"cf_plantilla_{variante}"
         base = construir_plantilla(contenedor, {"19": "18", "20": "19", "20_rollback": "20",
                                                  "21": "20", "21_rollback": "21",
@@ -633,9 +721,20 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "38": "37", "38_rollback": "38",
                                                  "39": "38", "39_rollback": "39",
                                                  "40": "39", "40_rollback": "40",
-                                                 "41": "40", "41_rollback": "41"}[variante])
-        cerrar_sesiones(contenedor, base)  # createdb -T exige que nadie este conectado al origen
-        _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", base, nombre)
+                                                 "41": "40", "41_rollback": "41",
+                                                 "42": "41", "42_rollback": "42",
+                                                 "45": "42", "45_rollback": "45",
+                                                 "46": "45", "46_rollback": "46",
+                                                 "47": "46", "47_rollback": "47",
+                                                 "48": "47", "48_rollback": "48",
+                                                 "49": "48", "49_rollback": "49",
+                                                 "50": "49", "50_rollback": "50",
+                                                 "51": "50", "51_rollback": "51",
+                                                 "54": "51", "54_rollback": "54",
+                                                 "52": "54", "52_rollback": "52",
+                                                 "56": "52", "56_rollback": "56"}[variante])
+        cerrar_sesiones(contenedor, base)  # CREATE DATABASE ... TEMPLATE exige que nadie este conectado al origen
+        crear_base(contenedor, nombre, base)
         pg = _Pg(contenedor, nombre)
         if variante == "19":
             pg.sql(ROLLBACK_19.read_text(encoding="utf-8"))
@@ -749,13 +848,68 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
         elif variante == "41":
             pg.sql(MIGRACION_41.read_text(encoding="utf-8"))
             pg.sql(MIGRACION_41.read_text(encoding="utf-8"))
-        else:
+        elif variante == "41_rollback":
             pg.sql(ROLLBACK_41.read_text(encoding="utf-8"))
+        elif variante == "42":
+            pg.sql(MIGRACION_42.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_42.read_text(encoding="utf-8"))
+        elif variante == "42_rollback":
+            pg.sql(ROLLBACK_42.read_text(encoding="utf-8"))
+        elif variante == "45":
+            pg.sql(MIGRACION_45.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_45.read_text(encoding="utf-8"))
+        elif variante == "45_rollback":
+            pg.sql(ROLLBACK_45.read_text(encoding="utf-8"))
+        elif variante == "46":
+            pg.sql(MIGRACION_46.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_46.read_text(encoding="utf-8"))
+        elif variante == "46_rollback":
+            pg.sql(ROLLBACK_46.read_text(encoding="utf-8"))
+        elif variante == "47":
+            pg.sql(MIGRACION_47.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_47.read_text(encoding="utf-8"))
+        elif variante == "47_rollback":
+            pg.sql(ROLLBACK_47.read_text(encoding="utf-8"))
+        elif variante == "48":
+            pg.sql(MIGRACION_48.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_48.read_text(encoding="utf-8"))
+        elif variante == "48_rollback":
+            pg.sql(ROLLBACK_48.read_text(encoding="utf-8"))
+        elif variante == "49":
+            pg.sql(MIGRACION_49.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_49.read_text(encoding="utf-8"))
+        elif variante == "49_rollback":
+            pg.sql(ROLLBACK_49.read_text(encoding="utf-8"))
+        elif variante == "50":
+            pg.sql(MIGRACION_50.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_50.read_text(encoding="utf-8"))
+        elif variante == "50_rollback":
+            pg.sql(ROLLBACK_50.read_text(encoding="utf-8"))
+        elif variante == "51":
+            pg.sql(MIGRACION_51.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_51.read_text(encoding="utf-8"))
+        elif variante == "51_rollback":
+            pg.sql(ROLLBACK_51.read_text(encoding="utf-8"))
+        elif variante == "54":
+            pg.sql(MIGRACION_54.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_54.read_text(encoding="utf-8"))
+        elif variante == "52":
+            pg.sql(MIGRACION_52.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_52.read_text(encoding="utf-8"))
+        elif variante == "52_rollback":
+            pg.sql(ROLLBACK_52.read_text(encoding="utf-8"))
+        elif variante == "56":
+            pg.sql(MIGRACION_56.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_56.read_text(encoding="utf-8"))
+        elif variante == "56_rollback":
+            pg.sql(ROLLBACK_56.read_text(encoding="utf-8"))
+        else:
+            pg.sql(ROLLBACK_54.read_text(encoding="utf-8"))
         cerrar_sesiones(contenedor, nombre)
         return nombre
     assert variante in VARIANTES
     nombre = f"cf_plantilla_{variante}"
-    _docker("exec", contenedor, "createdb", "-U", "postgres", nombre)
+    crear_base(contenedor, nombre)
     pg = _Pg(contenedor, nombre)
     for path in CADENA:
         pg.sql(_expandir(path))
@@ -778,7 +932,7 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
 def base_desde(contenedor: str, plantilla: str) -> _Pg:
     db = "cf_caso_" + uuid.uuid4().hex[:12]
     cerrar_sesiones(contenedor, plantilla)  # el origen puede ser otra base de test con sesion abierta
-    _docker("exec", contenedor, "createdb", "-U", "postgres", "-T", plantilla, db)
+    crear_base(contenedor, db, plantilla)
     return _Pg(contenedor, db)
 
 
