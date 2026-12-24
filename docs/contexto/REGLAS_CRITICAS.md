@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA: aplicación calculada de los abonos de Dermofarm, con
+Actualizado: 2026-12-24 (orquestador 0.13.0: `--sha` en todo FACTURES PIO y la IA sin las subcarpetas excluidas de
+la importación; decisiones de Pio); 2026-12-23 (migración 56B PREPARADA, NO APLICADA: aplicación calculada de los abonos de Dermofarm, con
 sus scripts de la ventana y su ensayo en PG17; decisiones de Pio D56B-1 a D56B-7; por la tarde, ventana única con la
 migración 57 del diseño B y abonos que se promueven, decisiones de Pio; orquestador 0.12.1: Excel abierto); 2026-12-22, noche (orquestador 0.12.0: hoja Facturas con ruta completa del PDF, QUÉ MIRAR y lectura
 doble, y `--solo-excel`; decisión de Pio); 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
@@ -347,8 +348,12 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         noche y sin leer ni escribir Farmatic**: ningún estado de documento cambia y no se persiste ninguna factura.
         En Supabase, desde el orquestador 0.9.0, solo el escritor de la migración 50 (abajo); desde el 2026-12-16 el
         .bat lanza `ejecutar_lector_ia.ps1`, que le da la conexión cifrada con DPAPI (abajo, migración 50);
-      - **selector local:** los PDF de PIO del Drive, con el mismo recorrido que la importación (corte, RITA y
-        subcarpetas excluidas), del mes más reciente al más antiguo. **Desde la 0.11.0 (DECISIONES DE PIO,
+      - **selector local:** los PDF de PIO del Drive desde el 2026-04-01 y sin RITA, como la importación, del mes
+        más reciente al más antiguo. **Desde la 0.13.0 (DECISIÓN DE PIO, 2026-12-23), sin `SUBCARPETAS_EXCLUIDAS`:**
+        la exclusión de `ABRIL 26\1A DESENA` (decisión de Pio del 2026-11-23, por la factura de Alliance de 21-31/03)
+        se mantiene para la importación de la noche (`importar_facturas_drive.py` no cambia), pero no para la IA. Los
+        documentos que reconoce un lector con autoridad siguen apartados (`CON_LECTOR`), como siempre. El PDF
+        retirado se mira contra todos los PDF de PIO de FACTURES PIO, también los de fuera del recorrido. **Desde la 0.11.0 (DECISIONES DE PIO,
         2026-12-22):** solo los que reconoce un lector **con autoridad productiva** quedan `CON_LECTOR` y no van a la
         IA. Son los `CERTIFICADO` del maestro de emisores, que un test exige iguales a los de los compositores
         automático y manual: hoy Alliance, Cofares y Fedefarma. Si no se puede saber qué lectores tienen autoridad, todo
@@ -396,7 +401,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           abono dentro de la racha. Los proveedores con pocos documentos siguen con la IA;
       - **`--sha` (0.11.0):** la pasada solo mira los PDF con esos prefijos de sha256: de 1 a 20 prefijos, de 12 a 64
         cifras hexadecimales. Si un prefijo no da exactamente un PDF, la pasada no lee nada (`SHA_NO_ENCONTRADO` o
-        `SHA_AMBIGUO`). Un PDF ya en estado final se informa en `sha_no_elegibles`;
+        `SHA_AMBIGUO`). Un PDF ya en estado final se informa en `sha_no_elegibles`. **Desde la 0.13.0 (DECISIÓN DE
+        PIO, 2026-12-23),** `--sha` busca en todo `FACTURES PIO`: sin el corte del 2026-04-01 y sin las subcarpetas
+        excluidas, pero nunca un PDF de RITA. La regla del prefijo no cambia: si no da exactamente un PDF, no se lee
+        nada. El recorrido normal sigue desde el 2026-04-01;
       - **lectura:** `claude -p` con el prompt versionado (`prompt_v3.txt` desde la 0.3.0, que añade
         `condiciones_pago`; solo transcribe). **Relectura (DECISIÓN DE PIO, 2026-12-08; orquestador 0.4.0):** se
         releen con el prompt vigente, una sola vez **con éxito** (si falla, se reintenta en la pasada siguiente; una

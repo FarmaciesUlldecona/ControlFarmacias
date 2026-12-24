@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
+Actualizado: 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
+sin las subcarpetas excluidas de la importación); 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
 decisiones de Pio; lector IA 0.12.1: Excel abierto; noche 22→23 PARADA por la puerta git; F1 y pasada
 IA de la mañana); 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
 aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
@@ -738,14 +739,32 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   extracto confirme el cargo del 23/12; el del 16/04, cuando estén guardadas las dos facturas de Dermofarm que faltan.
   Esas dos no están en las lecturas de la IA: la de febrero es anterior al corte (2026-04-01) y la de abril está en
   `ABRIL 26\1A DESENA`, subcarpeta excluida entera del recorrido (`SUBCARPETAS_EXCLUIDAS`, decisión de Pio del
-  2026-11-23 por la factura de Alliance de 21-31/03). `--sha` solo elige entre los PDF del recorrido, así que hoy
-  tampoco las lee.
+  2026-11-23 por la factura de Alliance de 21-31/03). `--sha` solo elegía entre los PDF del recorrido, así que el
+  23/12 tampoco las leía; desde la 0.13.0 (abajo) busca en todo FACTURES PIO.
 - **Lector IA, orquestador 0.12.1 (orden de Pio, 2026-12-23):** la pasada de las 16:00 del 23/12 encontró el Excel
   abierto por Pio; su informe decía `REESCRITO`, pero Windows no dejó sustituirlo, quedó `revision_ia.xlsx.tmp` y la
   pasada se cayó antes de las sumas. Ahora el informe dice `NO_REESCRITO:EXCEL_ABIERTO`, no queda el `.tmp`, el
   Excel anterior sigue intacto y la pasada termina con su informe y sus sumas (también `--solo-excel`). Tests en
   `tests/facturas/lector_ia/test_orquestador_staging.py`. Los SÍ de Pio a los 3 abonos no llegaron a esa pasada
   (estaban en el Excel abierto, sin guardar); Pio lo guardó y cerró el 23/12 por la tarde.
+- **Lector IA, orquestador 0.13.0 (DECISIONES DE PIO, 2026-12-23), en sombra:** `--sha` busca en todo
+  `FACTURES PIO`, sin el corte y sin las subcarpetas excluidas, pero nunca un PDF de RITA. Si un prefijo no da
+  exactamente un PDF, no se lee nada. El recorrido normal sigue desde el 2026-04-01, ya sin `SUBCARPETAS_EXCLUIDAS`:
+  la IA lee `ABRIL 26\1A DESENA`, pero la importación de la noche la sigue excluyendo. Lo que reconoce un lector con
+  autoridad (Alliance, Cofares y Fedefarma) sigue apartado (`CON_LECTOR`). El PDF retirado se mira contra todos los
+  PDF de PIO de FACTURES PIO, así que una lectura hecha con `--sha` fuera del recorrido no se retira en la pasada
+  siguiente. Los prefijos de las dos facturas de Dermofarm que faltan, `6c284361bddf` (FEBRER 26) y `35c0703bcaa1`
+  (ABRIL 26), dan un solo PDF cada uno (comprobado en local el 24/12). Las lanza Pio, en la franja de 08:00 a
+  19:30: `.venv\Scripts\python.exe -B -m src.facturas.lector_ia.orquestador_staging --sha 6c284361bddf,35c0703bcaa1`.
+  Tests en `tests/facturas/lector_ia/test_orquestador_staging.py`.
+- **Noche 23→24 (revisada el 24/12 con `revisar_noche.py` 1.2.0):** `ATENCIÓN: NOCHE_FIN_LIMITE; APARTADAS_NUEVAS:3`.
+  Modo REAL, commit `82aa14b`. 5 documentos reclamados (el límite de la noche; no queda ninguno en la cola), 6
+  facturas creadas, 4 conciliadas, 2 no soportados y 0 defectos. Las 6 facturas tienen el CIF normalizado (0 sin CIF y 0
+  sin normalizar: trigger de la 54). Apartadas: `VN2605-0005112` (5,31) y `VN2605-0008346` (13,49), las de siempre, y
+  la nueva `5450055051` de Cofares (diferencia 5,0481). Cashflow OK (5321). La tarea del lector IA quedó con código 1
+  (la pasada de las 16:00 del 23/12 con el Excel abierto, que corrige la 0.12.1). F1 del 24/12: extracto `SIN_CAMBIOS`,
+  saldo 12.421,62 € a 21/12; `ATENCIÓN` por 4 vencidos sin cargo (3 de Fedefarma y `2001475903` de Dermofarm, con su
+  abono del 17/07 pendiente de la 56B) y 3 cargos de HEFAME sin vencimiento.
 - **Noche 22→23 PARADA por la puerta git** (cdb3b03, commit de código, aún sin subir a las 22:15; las tareas de Alliance
   y de Cashflow, código 3). Sin documentos reclamados ni facturas; quedan para la noche 23→24 3 documentos
   `PENDIENTE` de DESEMBRE 26/3A y 2 facturas conciliables. Pio subió cdb3b03 el 23/12 por la mañana (hacia las 11:00). F1 del 23/12:

@@ -7,8 +7,8 @@ de lunes a viernes a las 10:30 y a las 16:00; orden de Pio del 2026-12-07; la cr
    Pio, nunca una API), franja de 08:00 a 19:30 (Europe/Madrid), al empezar y antes de cada documento (desde la
    0.2.0: fuera de la franja la pasada termina con ``FIN_HORARIO`` y el resto queda para la siguiente), y un solo
    orquestador a la vez (bloqueo exclusivo);
-2. selector: los PDF de PIO del Drive (mismo recorrido que la importacion: desde 2026-04-01, sin RITA ni las
-   subcarpetas excluidas) que aun no estan en el staging y que ningun lector con autoridad productiva reconoce. Los
+2. selector: los PDF de PIO del Drive (desde 2026-04-01 y sin RITA, como la importacion; desde la 0.13.0, sin las
+   subcarpetas excluidas de la importacion, que la IA si lee; con ``--sha``, en todo FACTURES PIO) que aun no estan en el staging y que ningun lector con autoridad productiva reconoce. Los
    que reconoce un lector con autoridad se apuntan como ``CON_LECTOR`` y no van a la IA. Desde la 0.11.0, los que
    reconoce un lector sin autoridad si van a la IA, con lectura doble (``lectura_doble``), y los ``CON_LECTOR`` de un
    lector sin autoridad vuelven a la cola (``RELECTURA_SIN_AUTORIDAD``). Desde la 0.4.0 tambien vuelven los
@@ -57,7 +57,7 @@ from typing import Any, Callable
 from src.facturas.certificacion import validadores_ia as v
 from src.facturas.lector_ia import lectura_doble as ld
 
-VERSION = "0.12.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
+VERSION = "0.13.0"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de cada documento; SHA256SUMS en LF
 # 0.3.0 (Pio, 2026-12-07): prompt v3 con ``condiciones_pago`` (la IA copia, no calcula); el vencimiento DERIVADO:PLAZO
 # o DECLARADO:PIO lo calculan los validadores 2.2.0.
 # 0.4.0 (DECISION DE PIO, 2026-12-08): se releen con el prompt vigente las lecturas de un prompt anterior que quedaron
@@ -113,6 +113,13 @@ VERSION = "0.12.1"  # 0.2.0 (Pio, 2026-12-07): tarea programada; franja antes de
 # 0.12.1 (orden de Pio, 2026-12-23): si el Excel no se puede sustituir (Pio lo tiene abierto), el informe lo dice
 # (``NO_REESCRITO:EXCEL_ABIERTO``), no queda ``revision_ia.xlsx.tmp`` a medias y la pasada termina con sus sumas.
 # Antes el informe decia ``REESCRITO`` y la pasada se caia (pasada de las 16:00 del 2026-12-23).
+# 0.13.0 (DECISIONES DE PIO, 2026-12-23): (1) ``--sha`` elige en todo FACTURES PIO, sin el corte del 2026-04-01 ni las
+# subcarpetas excluidas y sin RITA; cada prefijo, exactamente un PDF, o no se lee nada (como antes). (2) El recorrido
+# normal de la IA sigue desde el 2026-04-01 pero ya no aplica ``SUBCARPETAS_EXCLUIDAS`` (``listar_pdfs_drive``): la
+# exclusion de ABRIL 26\1A DESENA se mantiene para la importacion de la noche (``importar_facturas_drive`` no cambia).
+# Los documentos que reconoce un lector con autoridad siguen apartados (``CON_LECTOR``), como siempre. (3) El PDF
+# retirado se mira contra todos los PDF de PIO de FACTURES PIO: una lectura hecha con ``--sha`` fuera del recorrido no
+# se marca retirada en la pasada siguiente.
 PROMPT_RUTA = Path(__file__).with_name("prompt_v4.txt")
 PROMPT_VERSION = "v4-2026-12-20"
 MAX_CONDICIONES_PAGO = 200
@@ -191,24 +198,36 @@ def entorno_hijo(entorno: dict[str, str]) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------- dependencias reales
 
 
-def listar_pdfs_drive() -> tuple[Path, list[Path]]:
-    """(raiz FACTURES PIO, PDF de PIO): el mismo recorrido que la importacion de Drive (corte, RITA, exclusiones),
-    del mes mas reciente al mas antiguo (lo nuevo primero; el historico, en pasadas posteriores).
+def listar_pdfs_drive() -> tuple[Path, list[Path], list[Path]]:
+    """(raiz FACTURES PIO, todos los PDF de PIO, los del recorrido normal), 0.13.0 (DECISIONES DE PIO, 2026-12-23):
 
-    Usa ``src/facturas/importar_facturas_drive.py`` solo para el recorrido de carpetas: ``RUTA_FACTURAS``,
-    ``obtener_facturas_pdf`` y ``obtener_fecha_carpeta_mes``, que leen el sistema de ficheros. No llama a nada que
-    conecte con Supabase ni toque su indice SQLite. Al importarse, ese modulo carga el ``.env`` en el entorno de este
-    proceso; por eso el hijo de ``claude -p`` recibe solo ``VARIABLES_HEREDADAS``."""
+    - todos: los PDF de PIO de FACTURES PIO, de cualquier carpeta y sin corte ni exclusiones; sin los de RITA (nombre
+      que termina en RITA, la regla de la importacion). Con ellos elige ``--sha`` y se mira el PDF retirado;
+    - recorrido normal de la IA: los de las carpetas mensuales desde el 2026-04-01 (``FECHA_INICIO_IMPORTACION``)
+      SIN ``SUBCARPETAS_EXCLUIDAS``: esa exclusion (ABRIL 26\\1A DESENA) sigue para la importacion de la noche, no
+      para la IA. Carpeta sin mes reconocible: fuera, como en la importacion.
+
+    Los dos, del mes mas reciente al mas antiguo (lo nuevo primero; las carpetas sin mes reconocible, al final).
+
+    Usa ``src/facturas/importar_facturas_drive.py`` solo para ``RUTA_FACTURAS``, ``FECHA_INICIO_IMPORTACION``,
+    ``es_factura_rita`` y ``obtener_fecha_carpeta_mes`` (no llama a nada que conecte con Supabase ni toque su indice
+    SQLite). Al importarse, ese modulo carga el ``.env`` en el entorno de este proceso; por eso el hijo de
+    ``claude -p`` recibe solo ``VARIABLES_HEREDADAS``."""
     from src.facturas import importar_facturas_drive as imp
 
     raiz = imp.RUTA_FACTURAS
 
-    def clave(ruta: Path):
+    def mes(ruta: Path) -> dt.date | None:
         partes = ruta.relative_to(raiz).parts
-        mes = imp.obtener_fecha_carpeta_mes(partes[0]) or dt.date.min
-        return mes, tuple(p.upper() for p in partes[1:])
+        return imp.obtener_fecha_carpeta_mes(partes[0]) if len(partes) > 1 else None
 
-    return raiz, sorted(imp.obtener_facturas_pdf(), key=clave, reverse=True)
+    def clave(ruta: Path):
+        return mes(ruta) or dt.date.min, tuple(p.upper() for p in ruta.relative_to(raiz).parts[1:])
+
+    todos = sorted((r for r in raiz.rglob("*")
+                    if r.is_file() and r.suffix.lower() == ".pdf" and not imp.es_factura_rita(r)), key=clave, reverse=True)
+    recorrido = [r for r in todos if (m := mes(r)) is not None and m >= imp.FECHA_INICIO_IMPORTACION]
+    return raiz, todos, recorrido
 
 
 def cargar_documento(ruta: Path):
@@ -310,7 +329,7 @@ def ejecutar_claude(directorio: Path, prompt: str, entorno: dict[str, str], time
 
 @dataclass
 class Dependencias:
-    listar_pdfs: Callable[[], tuple[Path, list[Path]]] = listar_pdfs_drive
+    listar_pdfs: Callable[[], tuple[Path, list[Path], list[Path]]] = listar_pdfs_drive  # 0.13.0: (raiz, todos, recorrido)
     cargar_documento: Callable[[Path], Any] = cargar_documento
     lector_registrado: Callable[[Any], str | None] = lector_registrado
     renderizar: Callable[[Path, Path], int] = renderizar_paginas
@@ -632,13 +651,16 @@ def seleccionar_shas(pdfs: list[Path], shas: dict[Path, str], prefijos: tuple[st
 def _pasada(salida, dep, informe, max_pdf, max_paginas, timeout, solo_seleccion, prefijos=()) -> None:
     prompt = PROMPT_RUTA.read_text(encoding="utf-8")
     indice = leer_indice(salida)
-    raiz, pdfs = dep.listar_pdfs()
+    raiz, todos, recorrido = dep.listar_pdfs()  # 0.13.0: todos los PDF de PIO de FACTURES PIO y el recorrido normal
     informe["raiz_drive"] = str(raiz)  # 0.12.0: para la ruta completa del PDF en el Excel
-    shas = {ruta: _sha256(ruta) for ruta in pdfs}
-    # 0.7.0: lecturas cuyo PDF ya no esta (borrado o movido): marcadas en el indice, fuera del Excel y de N=5.
+    shas = {ruta: _sha256(ruta) for ruta in todos}
+    # 0.7.0: lecturas cuyo PDF ya no esta en FACTURES PIO (borrado o movido): marcadas en el indice, fuera del Excel y
+    # de N=5. 0.13.0: con todos los PDF de PIO, tambien los de fuera del recorrido (los leidos con --sha no se retiran).
     informe["pdf_retirados"] = marcar_retirados(indice, set(shas.values()))
-    if prefijos:
-        pdfs = seleccionar_shas(pdfs, shas, prefijos)
+    if prefijos:  # 0.13.0: --sha elige en todo FACTURES PIO (sin corte ni exclusiones; sin RITA)
+        pdfs = seleccionar_shas(todos, shas, prefijos)
+    else:
+        pdfs = list(recorrido)
     autoridad = _autoridad(dep)
     informe["lectores_con_autoridad"] = None if autoridad is None else sorted(autoridad)
     if not solo_seleccion:
@@ -1482,7 +1504,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=int, default=TIMEOUT_SEGUNDOS)
     p.add_argument("--solo-seleccion", action="store_true", help="lista los PDF que leeria, sin llamar a la IA")
     p.add_argument("--sha", default="", help="0.11.0: prefijos de sha256 (12 a 64 cifras hex) separados por comas; "
-                                             "la pasada solo mira esos PDF")
+                                             "la pasada solo mira esos PDF; 0.13.0: los busca en todo FACTURES PIO, "
+                                             "sin corte ni exclusiones (sin RITA)")
     p.add_argument("--solo-excel", action="store_true",
                    help="0.12.0: reescribe el Excel con las lecturas guardadas (sin IA, sin abrir PDF, sin Supabase)")
     a = p.parse_args(argv)

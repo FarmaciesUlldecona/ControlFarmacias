@@ -54,6 +54,7 @@ class Escenario:
         self.raiz.mkdir(parents=True)
         self.salida = tmp_path / "ia"
         self.pdfs: list[Path] = []
+        self.fuera: set[Path] = set()
         self.meta: dict[str, dict] = {}
         self.llamadas: list[dict] = []
         self.hora = dt.datetime(2026, 12, 4, 10, 30, tzinfo=MADRID)
@@ -61,11 +62,17 @@ class Escenario:
         self.base_tmp = tmp_path / "temporal_sistema"
         self.temporales: list[Path] = []
 
-    def pdf(self, nombre, *, lector=None, paginas=1, respuesta=None, texto="FACTURA F-1 01/12/2026"):
-        ruta = self.raiz / "DESEMBRE_26" / "1A_DESENA" / nombre
+    def pdf(self, nombre, *, lector=None, paginas=1, respuesta=None, texto="FACTURA F-1 01/12/2026",
+            fuera_del_recorrido=False):
+        """``fuera_del_recorrido`` (0.13.0): un PDF de PIO de FACTURES PIO que el recorrido normal no mira (p. ej.
+        FEBRER 26, antes del corte): solo lo puede elegir ``--sha``."""
+        carpeta = ("FEBRER_26", "2A_DESENA") if fuera_del_recorrido else ("DESEMBRE_26", "1A_DESENA")
+        ruta = self.raiz.joinpath(*carpeta, nombre)
         ruta.parent.mkdir(parents=True, exist_ok=True)
         ruta.write_bytes(f"%PDF ficticio {nombre}".encode())
         self.pdfs.append(ruta)
+        if fuera_del_recorrido:
+            self.fuera.add(ruta)
         self.meta[ruta.name] = {"lector": lector, "paginas": paginas, "respuesta": respuesta, "texto": texto}
         return ruta
 
@@ -90,7 +97,9 @@ class Escenario:
             return self.temporales[-1]
 
         self.respuestas = [m["respuesta"] for m in self.meta.values() if m["respuesta"] is not None]
-        return o.Dependencias(listar_pdfs=lambda: (self.raiz, list(self.pdfs)), cargar_documento=cargar,
+        return o.Dependencias(listar_pdfs=lambda: (self.raiz, list(self.pdfs),
+                                                   [p for p in self.pdfs if p not in self.fuera]),
+                              cargar_documento=cargar,
                               lector_registrado=lambda d: self.meta[d.nombre]["lector"], renderizar=renderizar,
                               claude=claude, ahora=lambda: self.hora, entorno=dict(self.entorno),
                               directorio_temporal=directorio_temporal)
@@ -341,15 +350,28 @@ def test_pdf_que_el_motor_no_carga_va_a_la_ia_con_su_texto(tmp_path, monkeypatch
 
 
 def test_selector_del_drive_del_mes_mas_reciente_al_mas_antiguo(tmp_path, monkeypatch):
+    """0.13.0 (DECISIONES DE PIO, 2026-12-23): todos los PDF de PIO de FACTURES PIO (sin RITA) para --sha y el PDF
+    retirado; el recorrido normal, desde el 2026-04-01 y CON ABRIL 26\\1A DESENA, que la importacion sigue excluyendo."""
     from src.facturas import importar_facturas_drive as imp
 
     raiz = tmp_path / "FACTURES PIO"
-    rutas = [raiz / "ABRIL 26" / "2A DESENA" / "a.pdf", raiz / "DESEMBRE 26" / "1A DESENA" / "b.pdf",
-             raiz / "NOVEMBRE 26" / "3A DESENA" / "c.pdf", raiz / "NOVEMBRE 26" / "1A DESENA" / "d.pdf"]
+    rutas = {n: raiz / c / s / n for n, c, s in [
+        ("a.pdf", "ABRIL 26", "2A DESENA"), ("b.pdf", "DESEMBRE 26", "1A DESENA"), ("c.pdf", "NOVEMBRE 26", "3A DESENA"),
+        ("d.pdf", "NOVEMBRE 26", "1A DESENA"), ("e.pdf", "ABRIL 26", "1A DESENA"), ("f.pdf", "FEBRER 26", "2A DESENA"),
+        ("g.pdf", "2025", "VARIS"), ("h RITA.pdf", "DESEMBRE 26", "1A DESENA"), ("nota.txt", "DESEMBRE 26", "1A DESENA")]}
+    for ruta in rutas.values():
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(b"%PDF")
     monkeypatch.setattr(imp, "RUTA_FACTURAS", raiz)
-    monkeypatch.setattr(imp, "obtener_facturas_pdf", lambda: list(rutas))
-    r, pdfs = o.listar_pdfs_drive()
-    assert r == raiz and [p.name for p in pdfs] == ["b.pdf", "c.pdf", "d.pdf", "a.pdf"]
+    # obtener_facturas_pdf anota en su log las carpetas que ignora (2025, FEBRER 26): en el test no se escribe ningun log.
+    monkeypatch.setattr(imp, "logger", SimpleNamespace(warning=lambda *a, **k: None, info=lambda *a, **k: None))
+    r, todos, recorrido = o.listar_pdfs_drive()
+    assert r == raiz
+    assert [p.name for p in todos] == ["b.pdf", "c.pdf", "d.pdf", "a.pdf", "e.pdf", "f.pdf", "g.pdf"]
+    assert [p.name for p in recorrido] == ["b.pdf", "c.pdf", "d.pdf", "a.pdf", "e.pdf"]
+    # La importacion de la noche no cambia: sigue sin ABRIL 26\1A DESENA, sin lo anterior al corte y sin RITA.
+    assert sorted(p.name for p in imp.obtener_facturas_pdf()) == ["a.pdf", "b.pdf", "c.pdf", "d.pdf"]
+    assert imp.SUBCARPETAS_EXCLUIDAS == frozenset({(dt.date(2026, 4, 1), "1A DESENA")})
 
 
 # -------------------------------------------------------------------------------------------- llamada y CLI
@@ -1710,6 +1732,47 @@ def test_sha_que_no_da_un_solo_pdf_no_lee_nada(tmp_path, prefijo, puerta):
     e.pdf("b.pdf", respuesta=respuesta_ok(factura()))
     informe = o.pasada(e.salida, _dep_doble(e), shas=(prefijo,))
     assert informe["resultado"] == "PUERTA_CERRADA" and informe["puerta"].startswith(puerta)
+    assert e.llamadas == [] and not (e.salida / "lecturas").exists()
+
+
+def test_sha_busca_en_todo_factures_pio_y_el_recorrido_normal_no(tmp_path):
+    """0.13.0 (DECISION DE PIO, 2026-12-23): --sha elige tambien un PDF de fuera del recorrido (antes del corte); la
+    pasada normal no lo mira, y su lectura no se marca PDF retirado en la pasada siguiente."""
+    e = Escenario(tmp_path)
+    e.pdf("a.pdf", respuesta=respuesta_ok(factura(numero="A-1")))
+    feb = e.pdf("feb.pdf", respuesta=respuesta_ok(factura(numero="F-2")), fuera_del_recorrido=True)
+    d = e.dep()
+    informe = o.pasada(e.salida, d)
+    assert [x["ruta"].replace("\\", "/") for x in informe["documentos"]] == ["DESEMBRE_26/1A_DESENA/a.pdf"]
+    assert _sha(feb) not in o.leer_indice(e.salida) and len(e.llamadas) == 1
+    informe = o.pasada(e.salida, d, shas=(_sha(feb)[:12],))
+    [doc] = informe["documentos"]
+    assert doc["estado"] == "LEIDO" and doc["ruta"].replace("\\", "/") == "FEBRER_26/2A_DESENA/feb.pdf"
+    assert len(e.llamadas) == 2
+    informe = o.pasada(e.salida, d)
+    assert informe["documentos"] == [] and informe["pdf_retirados"] == 0 and len(e.llamadas) == 2
+    assert o.MARCA_RETIRADO not in o.leer_indice(e.salida)[_sha(feb)]
+    assert o.fuera_del_excel(e.salida) == {}
+
+
+def test_sha_fuera_del_recorrido_con_lector_con_autoridad_sigue_apartado(tmp_path):
+    e = Escenario(tmp_path)
+    alliance = e.pdf("alliance.pdf", lector="alliance-local", fuera_del_recorrido=True)
+    informe = o.pasada(e.salida, _dep_doble(e), shas=(_sha(alliance)[:12],))
+    assert [x["estado"] for x in informe["documentos"]] == ["CON_LECTOR"] and e.llamadas == []
+
+
+def test_sha_ambiguo_entre_recorrido_y_fuera_no_lee_nada(tmp_path):
+    e = Escenario(tmp_path)
+    a = e.pdf("a.pdf", respuesta=respuesta_ok(factura()))
+    copia = e.raiz / "FEBRER_26" / "2A_DESENA" / "a.pdf"  # el mismo PDF en otra carpeta: el mismo sha256
+    copia.parent.mkdir(parents=True)
+    copia.write_bytes(a.read_bytes())
+    e.pdfs.append(copia)
+    e.fuera.add(copia)
+    e.meta[copia.name] = e.meta[a.name]
+    informe = o.pasada(e.salida, _dep_doble(e), shas=(_sha(a)[:12],))
+    assert informe["resultado"] == "PUERTA_CERRADA" and informe["puerta"].startswith("SHA_AMBIGUO")
     assert e.llamadas == [] and not (e.salida / "lecturas").exists()
 
 
