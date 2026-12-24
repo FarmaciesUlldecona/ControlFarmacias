@@ -1,5 +1,5 @@
 # Programa_web/web — reglas
-- Web ControlFarmacias fase 1: solo lectura, solo en el PC de Pío (127.0.0.1). Nunca nube ni Vercel.
+- Web ControlFarmacias fase 1: solo lectura. La web corre solo en el PC de Pío y escucha solo en 127.0.0.1:4747. Nunca hosting en la nube ni Vercel. Acceso remoto únicamente por Cloudflare Tunnel + Access (gestio.farmaciespuigsoler.org), decisión de Pío del 24/12/2026, con verificación del JWT de Access en el servidor (server/internet.ts). Ningún cambio puede abrir otro puerto, otra interfaz ni otro Host.
 - Identidad: MOSTRADOR\Usuari. Nunca ControlFarmaciasRO, service_role ni el .env de Programa.
 - Datos reales: solo rol cf_lectura; contraseña en web\app\.env.web (gitignored). Code nunca lee, crea ni edita .env*. Solo Pío ejecuta modo REAL y check:real.
 - Code trabaja y verifica solo en modo FIXTURES. Nunca abre, captura ni lee datos reales.
