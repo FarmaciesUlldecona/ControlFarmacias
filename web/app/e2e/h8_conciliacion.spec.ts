@@ -1,6 +1,6 @@
 // H8: pantalla Conciliación (doble comprobación por factura). Cuatro pestañas en la URL, enlaces, grupo de la noche en
 // Doble comprobación y Albaranes, acciones deshabilitadas y móvil 390 sin desbordar. Solo FIXTURES.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

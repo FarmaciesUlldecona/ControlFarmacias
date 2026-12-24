@@ -2,7 +2,7 @@
 // una línea de resumen por tipo (tramos y peor/mayor importe con su decena). Al pulsar, la lista de siempre; al volver
 // a pulsar, se pliega. Se recuerda por navegador. «Próximo aviso» y los avisos de vencimientos de la cabecera no cambian.
 // Solo FIXTURES.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { CLAVE_PLEGADO } from '../src/avisos_saldo.ts';
 import { entrar } from './sesion.ts';

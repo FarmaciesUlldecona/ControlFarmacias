@@ -4,7 +4,7 @@
 // factura con la marca S4 y otro CIF es una factura normal. Solo FIXTURES: variante dto/h7_s4.json (juego base + F13,
 // ABONO −98,76 € vencido el 05/07/2026, y F14, S4 con otro CIF, 50,00 € el 04/12/2026) servida en el navegador; nunca
 // datos reales.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DIR_DTO } from '../server/adaptador_fixtures.ts';

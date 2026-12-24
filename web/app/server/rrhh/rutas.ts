@@ -25,6 +25,7 @@
  * Se registra sobre cualquier instancia de Fastify (pruebas con instancia propia, sin BD).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { origenPermitido } from '../internet.ts';
 import {
   ERROR_FALTA_CREDENCIAL, MENSAJE_FALTA_CREDENCIAL, TEXTO_BANNER_REAL, filtroFarmacia, validarAjuste, validarAnulacion, validarCompletarVacaciones,
   validarCrearConvenio, validarFechaBaja, validarTrabajadora, type EstadoRrhhDTO,
@@ -111,10 +112,13 @@ export interface OpcionesRrhh {
   sinConexion?: { codigo: string; mensaje: string };
 }
 
-/** Origen de la escritura: Origin obligatorio e igual al host; Sec-Fetch-Site same-origin si viene. */
+/**
+ * Origen de la escritura: Origin obligatorio e igual al host; Sec-Fetch-Site same-origin si viene. H10-1: con el Host
+ * del dominio de internet, el origen es https://gestio.farmaciespuigsoler.org (en local ese Host ya se rechaza antes).
+ */
 export function origenEscrituraValido(req: Pick<FastifyRequest, 'headers'>): boolean {
   const origen = req.headers.origin;
-  if (origen === undefined || origen !== `http://${req.headers.host}`) return false;
+  if (origen === undefined || origen !== origenPermitido(req.headers.host, true)) return false;
   const sitio = req.headers['sec-fetch-site'];
   return sitio === undefined || sitio === 'same-origin';
 }

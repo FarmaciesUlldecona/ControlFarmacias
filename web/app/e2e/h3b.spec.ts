@@ -1,5 +1,5 @@
 // H3b: arranque, navegación del menú a las 8 rutas y capturas PC 1440 / móvil 390. Solo FIXTURES.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

@@ -1,6 +1,6 @@
 // H4c: vencimientos en el detalle de factura (importe pendiente, total factura como referencia aparte y sentido
 // no documentado). Solo FIXTURES (playwright.config.ts lo exige).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

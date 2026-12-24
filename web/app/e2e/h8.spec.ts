@@ -1,6 +1,6 @@
 // H8 (migración 36): R20 en el detalle (albarán partido en Farmatic) y «Revisar: detectado por la noche» en Conciliación
 // e Inicio. Solo FIXTURES (playwright.config.ts lo exige); el caso «nada para revisar» se simula interceptando la API.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

@@ -3,7 +3,7 @@
 // desde la celda, anular con motivo, recurrente (el 31 en meses cortos), anular una ocurrencia, concepto nuevo,
 // vencimiento mayor que el apunte y sustitución confirmada, credencial ausente, rótulo REAL y móvil 390.
 // Cada prueba crea sus propios apuntes (notas «(e2e)»): el almacén es el mismo en todo el servidor de Playwright.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { MENSAJE_FALTA_CREDENCIAL_CASHFLOW } from '../server/cashflow/errores_bd.ts';
 import { entrar } from './sesion.ts';

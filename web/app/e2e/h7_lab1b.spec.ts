@@ -3,7 +3,7 @@
 // CIF sin fila, un abono pendiente de aplicar (HEFAME, GANA_MAYOR) y un ambiguo («LOGISTA PHARMA» con dos filas).
 // Bloque gris «Facturas sin fila del cashflow» con el total en euros y la nota de que NO suman. 2.ª parte: avisos de
 // cabecera (uno por caso, con importe; pulsar lleva a su bloque) y bloque propio «Vencimientos ambiguos».
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calcularCashflow, type CashflowDTO, type ImporteCashflow, type VencimientoCashflow } from '../server/cashflow/cashflow.ts';

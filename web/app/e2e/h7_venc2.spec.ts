@@ -5,7 +5,7 @@
 // paralelo. H7-VENC-3 (corrección 2): decena PARCIAL / CERRADA (plazos de los fixtures: ALLIANCE 30 días, COFARES 45,
 // FEDEFARMA 60): 11–20/11/2026 cerrada (manda la factura, aviso); las de 2027, parciales (el mayor, marca «p», sin aviso
 // ni Excel absorbido); captura pc1440_venc3_parcial.png. Solo FIXTURES; nunca datos reales.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

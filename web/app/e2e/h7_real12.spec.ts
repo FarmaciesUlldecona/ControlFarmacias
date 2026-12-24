@@ -3,7 +3,7 @@
 // COFARES de RITA reclasificado a «Pago mayorista» con el saldo idéntico, bajas de DERMOFARMACIA y «Sueldo titular» y
 // sección «Apuntes manuales» plegada por defecto (recordada; las sugerencias siguen en el desglose de la celda). Solo
 // FIXTURES; la sugerencia, con la respuesta de FIXTURES modificada en el navegador (nunca datos reales).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { calcularCashflow, type CashflowDTO } from '../server/cashflow/cashflow.ts';
 import { apuntesMotor } from '../server/cashflow/apuntes.ts';

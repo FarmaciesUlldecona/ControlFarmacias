@@ -3,7 +3,7 @@
 // vacío, aviso con salto a las fechas con pagos. Resumen junto al título: Total = Pagado + Domiciliado previsto + Falta
 // por pagar (− Abonos por compensar), sin desbordar a 1440, 1024 y 390.
 // Solo FIXTURES (playwright.config.ts lo exige). Referencia de FIXTURES: lunes 16/11/2026.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DIR_DTO } from '../server/adaptador_fixtures.ts';

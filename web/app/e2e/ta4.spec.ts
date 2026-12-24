@@ -1,7 +1,7 @@
 // TA4: guardia festiva de un día (herramienta del calendario), colores de guardia editables y vista de impresión del
 // año en una hoja A4. Solo FIXTURES (playwright.config.ts lo exige); el servidor es común: la prueba de la guardia
 // festiva deshace todo lo que crea (2027, sin guardias en los fixtures).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
@@ -355,7 +355,10 @@ test.describe('TA4 PC 1440', () => {
     await page.emulateMedia({ media: 'print' });
     expect(await page.locator('.imp-mes').evaluateAll((els) => els.every((el) => el.scrollHeight <= el.clientHeight + 1))).toBe(true);
     expect(await page.locator('.imp-barra-semana').evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
-    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_byn.png'), style: 'html { filter: grayscale(1); }' });
+    // H10-1b: gris por CSSOM (la opción «style» de screenshot inserta un <style> en línea, que la CSP bloquea).
+    await page.evaluate(() => { document.documentElement.style.filter = 'grayscale(1)'; });
+    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'guardias_calendario_byn.png') });
+    await page.evaluate(() => { document.documentElement.style.filter = ''; });
     await page.emulateMedia({ media: 'screen' });
   });
 

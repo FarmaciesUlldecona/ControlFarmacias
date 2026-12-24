@@ -1,6 +1,6 @@
 // H4d: "Necesita tu atención" agrupado y ordenado, MONEDA_NO_DOCUMENTADA solo en el detalle, posible duplicado en
 // próximos vencimientos y nombres largos truncados. Solo FIXTURES (playwright.config.ts lo exige).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

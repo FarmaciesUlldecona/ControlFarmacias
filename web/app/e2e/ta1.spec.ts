@@ -1,6 +1,6 @@
 // TA1 Trabajadores: fichas con datos de ejemplo en memoria del servidor FIXTURES. Solo FIXTURES (playwright.config.ts
 // lo exige). El modo REAL se simula interceptando la API: nunca se arranca ni se lee el modo REAL.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

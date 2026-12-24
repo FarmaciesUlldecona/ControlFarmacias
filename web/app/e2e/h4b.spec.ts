@@ -1,6 +1,6 @@
 // H4b: acceso con contraseña, Salir, cookie de sesión, rutas sin sesión, bloqueo, lateral en páginas largas
 // e Inicio sin incidencias INFO. Solo FIXTURES (playwright.config.ts lo exige).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { CLAVE_FIXTURES, entrar } from './sesion.ts';
 

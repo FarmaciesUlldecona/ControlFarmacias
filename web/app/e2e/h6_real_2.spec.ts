@@ -1,6 +1,6 @@
 // H6-REAL-2: rótulo de modo en el pie del lateral. Solo FIXTURES (playwright.config.ts lo exige); el modo REAL se
 // simula interceptando /api/estado: nunca se arranca ni se lee el modo REAL.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

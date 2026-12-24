@@ -1,5 +1,5 @@
 // H5: pantalla Facturas (listado + detalle) e Inicio "IA no utilizada". Solo FIXTURES (playwright.config.ts lo exige).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

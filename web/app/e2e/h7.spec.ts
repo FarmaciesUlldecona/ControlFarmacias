@@ -1,6 +1,6 @@
 // H7: pantalla Cashflow (solo FIXTURES; REAL simulado con 503). Vistas decenas / mes y PIO / RITA / consolidado,
 // desglose de la fuente, avisos y móvil 390 sin desbordar. H7-REAL-9: sin selector «Media / Excel».
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

@@ -2,7 +2,7 @@
 // (playwright.config.ts lo exige). El modo REAL se simula interceptando la API.
 // Las pruebas que escriben usan diciembre de 2026 y los años 2027–2028 (fuera de la semilla de noviembre).
 // TA2-2: mañana y tarde por separado: en la semana, celda = persona|día|franja; en mes y por persona, persona|día.
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

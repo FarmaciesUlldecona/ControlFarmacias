@@ -3,7 +3,7 @@
 // coberturas y de «Necesita tu atención»; visibles en Facturas (con su opción del filtro), en el detalle y en Vencimientos
 // (pagos). Solo FIXTURES: variante dto/h7_lab2.json (juego base + F12, LABORATORIO DEMO, 1.234,56 €) servida en el
 // navegador; nunca datos reales.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DIR_DTO } from '../server/adaptador_fixtures.ts';

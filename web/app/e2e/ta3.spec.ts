@@ -1,7 +1,7 @@
 // TA3 Trabajadores: guardias y festivos con los datos de ejemplo del servidor FIXTURES. Solo FIXTURES
 // (playwright.config.ts lo exige). El modo REAL se simula interceptando la API.
 // TA3-4: la pestaña es de consulta; pintar guardias y festivos en el calendario se prueba en ta3_4.spec.ts.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

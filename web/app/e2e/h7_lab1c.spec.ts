@@ -1,7 +1,7 @@
 // H7-LAB-1c: el CIF que guarda la web, normalizado (sin ES ni signos) y con el formato del CHECK de la migración 54.
 // Solo FIXTURES (almacén en memoria). En «Añadir apunte» → concepto nuevo: debajo del CIF, «Se guardará como …» antes
 // de guardar; un CIF que no cumple el formato no se envía (mensaje claro en el campo).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { MENSAJE_CIF_NO_VALIDO } from '../server/cashflow/cif_fila.ts';
 import { entrar } from './sesion.ts';

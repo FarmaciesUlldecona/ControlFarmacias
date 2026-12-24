@@ -1,7 +1,7 @@
 // H7-NAV-1 (Pío, 18/12/2026): Cashflow, meses y decenas pasados (solo lectura). Con «◀ Anterior», hasta 12 meses atrás;
 // en una columna pasada, lo real y, debajo, la previsión reconstruida (decisión de Pío, 18/12: sin Excel previsto, que no
 // está disponible; apuntes, vencimientos y media o año anterior) con su marca y la diferencia. Solo FIXTURES.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { TEXTO_EXCEL_NO_DISPONIBLE } from '../server/cashflow/pasado.ts';
 import { entrar } from './sesion.ts';

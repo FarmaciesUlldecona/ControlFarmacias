@@ -3,7 +3,7 @@
 // (FD-SRV-26/0912, 42,35 €), un vencimiento FACTURA el 28/12/2026. Fuera de la bandeja de Conciliación, sus tramos y
 // coberturas (nota gris «1 factura sin conciliación, excluida») y de «Necesita tu atención»; visible en Facturas, en el
 // detalle (insignia gris) y en Vencimientos (pagos). Contador gris en Inicio. Solo FIXTURES; nunca datos reales.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

@@ -3,7 +3,7 @@
 // «Solo semanas», y Deshacer robusto (el paso se queda si falla; vuelta atrás fallida con «Reintentar anulación»;
 // registro cambiado después: no se deshace y se lista). Solo FIXTURES (playwright.config.ts lo exige); el servidor es
 // común: cada prueba deja 2027 como estaba (semanas de marzo de 2027, sin guardias en los fixtures).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
@@ -114,7 +114,10 @@ test.describe('TA4-4 PC 1440', () => {
     await page.evaluate(() => document.fonts.ready);
     await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'impresion_ta4_4_planificado_por_asignar.png') });
     await page.emulateMedia({ media: 'print' });
-    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'impresion_ta4_4_planificado_byn.png'), style: 'html { filter: grayscale(1); }' });
+    // H10-1b: gris por CSSOM (la opción «style» de screenshot inserta un <style> en línea, que la CSP bloquea).
+    await page.evaluate(() => { document.documentElement.style.filter = 'grayscale(1)'; });
+    await page.locator('[data-hoja-a4]').screenshot({ path: join(CAPTURAS, 'impresion_ta4_4_planificado_byn.png') });
+    await page.evaluate(() => { document.documentElement.style.filter = ''; });
     await page.emulateMedia({ media: 'screen' });
 
     // Deshacer todo.

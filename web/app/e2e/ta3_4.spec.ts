@@ -2,7 +2,7 @@
 // sábado, Guardia otra farmacia y Festivo; Goma sobre sus marcas; deshacer en la pila (también restaurar tras la goma);
 // vista año con selector de guardia y apoyo; capa de marcas que no tapa jornada ni ausencias. Solo FIXTURES
 // (playwright.config.ts lo exige); el servidor es común: cada prueba deshace todo lo que crea (semanas de 2027).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

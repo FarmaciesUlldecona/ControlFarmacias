@@ -11,6 +11,11 @@
  * de pago y la forma de pago por proveedor (/api/pagos/…, mismas condiciones; en REAL, con la credencial de pagos).
  *
  * Sirve la API /api/* y, si existe, el front compilado (dist/).
+ *
+ * H10-1, modo internet (npm run start:internet = vite build + node, sin servidor de desarrollo ni recarga en caliente;
+ * solo REAL): sigue escuchando en 127.0.0.1:4747 y añade la segunda capa tras Cloudflare Tunnel + Access
+ * (server/internet.ts): Host permitido (421), JWT de Access en toda petición (403), cookie Secure, 30 min de
+ * inactividad, bloqueo de 15 min por IP real y registro de método, ruta, estado y tiempo. GET /salud: «ok» sin sesión.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,9 +25,13 @@ import fastifyStatic from '@fastify/static';
 import { FARMACIA, UUID_RE, type Contrato } from './contrato.ts';
 import { crearAdaptadorFixtures } from './adaptador_fixtures.ts';
 import {
-  CLAVE_FIXTURES, CSP_ACCESO, USUARIO, cookieBorrada, cookieSesion, crearAcceso, crearHash, destinoSeguro,
-  leerHash, paginaAcceso, tokenDeCookie, verificarClave, type Acceso, type AvisoAcceso, type FuentesAcceso,
+  BLOQUEO_INTERNET_MS, CLAVE_FIXTURES, CSP_ACCESO, INACTIVIDAD_INTERNET_MS, USUARIO, cookieBorrada, cookieSesion, crearAcceso,
+  crearHash, destinoSeguro, leerHash, paginaAcceso, tokenDeCookie, verificarClave, type Acceso, type AvisoAcceso, type FuentesAcceso,
 } from './acceso.ts';
+import {
+  CABECERAS_SEGURIDAD, CABECERA_IP, CABECERA_JWT, HOSTS_INTERNET, crearVerificadorAccess, hostDe, ipCliente, lineaRegistro,
+  origenPermitido, prepararInternet, type ConfigAccess, type OpcionesVerificador,
+} from './internet.ts';
 import { esEscrituraRrhh, registrarRrhh } from './rrhh/rutas.ts';
 import { AUTOR_HISTORIAL } from './rrhh/contrato.ts';
 import type { AdaptadorRrhh } from './rrhh/adaptador_fixtures.ts';
@@ -35,11 +44,13 @@ import type { PrevisionesCashflow } from './cashflow/apuntes.ts';
 import type { AlmacenCashflowAsync } from './cashflow/almacen.ts';
 import type { AsignacionCifFila } from './cashflow/cif_fila.ts';
 
-const HOST = '127.0.0.1';
+/** Siempre 127.0.0.1, también en modo internet (H10-1: el túnel entra desde dentro del PC). Nunca 0.0.0.0. */
+export const HOST = '127.0.0.1';
 export const PUERTO_FIJO = 4747;
 const MODOS = ['FIXTURES', 'REAL'] as const;
 type Modo = (typeof MODOS)[number];
 const POST_PERMITIDOS = new Set(['/api/login', '/api/logout']);
+export const RUTA_SALUD = '/salud';
 
 /**
  * Modo: argumento --modo=REAL|FIXTURES (lo usa `npm run dev:real`, portable a cmd de Windows) o CF_MODO.
@@ -107,13 +118,23 @@ async function crearAlmacenCashflow(modo: Modo): Promise<AlmacenCashflowAsync | 
  * Hash de acceso. FIXTURES: contraseña ficticia fija. REAL: CF_WEB_PASSWORD_HASH leído del propio .env.web
  * (no del entorno del proceso); sin hash válido no arranca, y tampoco si el hash admite la contraseña ficticia.
  */
-async function crearGestorAcceso(modo: Modo): Promise<Acceso> {
-  if (modo === 'FIXTURES') return crearAcceso(leerHash(await crearHash(CLAVE_FIXTURES)));
+async function crearGestorAcceso(modo: Modo, internet: boolean, ahora?: () => number): Promise<Acceso> {
+  // H10-1: en modo internet, bloqueo de 15 min (por IP) y caducidad por 30 min de inactividad.
+  const opciones = internet ? { bloqueoMs: BLOQUEO_INTERNET_MS, inactividadMs: INACTIVIDAD_INTERNET_MS } : {};
+  if (modo === 'FIXTURES') return crearAcceso(leerHash(await crearHash(CLAVE_FIXTURES)), ahora, opciones);
   const { RUTA_ENV_WEB } = await import('./adaptador_real.ts');
   if (!existsSync(RUTA_ENV_WEB)) throw new Error('ENV_WEB_AUSENTE');
   const hash = leerHash(parseEnv(readFileSync(RUTA_ENV_WEB, 'utf8')).CF_WEB_PASSWORD_HASH);
   if (await verificarClave(CLAVE_FIXTURES, hash)) throw new Error('HASH_ACCESO_ES_EL_DE_FIXTURES');
-  return crearAcceso(hash);
+  return crearAcceso(hash, ahora, opciones);
+}
+
+/**
+ * H10-1: modo internet. `access`: equipo y AUD de Cloudflare Access (prepararInternet, de .env.web). En pruebas se
+ * inyectan las claves públicas y el reloj. Sin `internet`, el servidor local de siempre.
+ */
+export interface OpcionesServidor {
+  internet?: { access: ConfigAccess; obtenerClaves?: OpcionesVerificador['obtenerClaves']; ahora?: () => number };
 }
 
 /** Figtree empaquetada por Vite (dist/assets): única cosa pública además del formulario. */
@@ -172,15 +193,24 @@ export function modulosEscritura(
   return m;
 }
 
-export async function crearServidor(modo: Modo) {
+export async function crearServidor(modo: Modo, opciones: OpcionesServidor = {}) {
+  const internet = opciones.internet !== undefined;
+  const verificador = opciones.internet === undefined ? null
+    : crearVerificadorAccess(opciones.internet.access, { obtenerClaves: opciones.internet.obtenerClaves, ahora: opciones.internet.ahora });
   const { contrato, cerrar, leerPagos, leerCashflow } = await crearContrato(modo);
   const rrhh = await crearRrhh(modo);
   const almacenPagos = await crearAlmacenPagos(modo, leerPagos);
   const almacenCashflow = await crearAlmacenCashflow(modo);
-  const acceso = await crearGestorAcceso(modo);
+  const acceso = await crearGestorAcceso(modo, internet, opciones.internet?.ahora);
   const dist = join(import.meta.dirname, '..', 'dist');
   const { fuentes, publicas } = fuentesAcceso(dist);
+  /** H10-1: peticiones que pasaron el JWT de Access (solo entonces se lee CF-Connecting-IP). */
+  const conJwt = new WeakSet<FastifyRequest>();
 
+  // H10-1: sin registro de peticiones de Fastify (llevaría URL con valores); el propio, en modo internet, solo con
+  // método, patrón de ruta, estado y tiempo.
+  // Nivel warn: los registros de petición de Fastify (nivel info, con URL y cabeceras) no se emiten; en modo internet,
+  // solo la línea de lineaRegistro (H10-1).
   const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 4096 });
   app.addHook('onClose', async () => { await cerrar(); await rrhh.adaptador?.cerrar?.(); await almacenPagos?.cerrar?.(); await almacenCashflow?.cerrar?.(); });
 
@@ -191,11 +221,32 @@ export async function crearServidor(modo: Modo) {
       .type('text/html; charset=utf-8')
       .send(paginaAcceso({ aviso, destino, modo, fuentes }));
 
-  // Solo peticiones dirigidas a la máquina local (defensa frente a DNS rebinding).
+  // Cabeceras de seguridad comunes (H10-1: CSP del propio origen, X-Frame-Options, nosniff, Referrer-Policy
+  // same-origin (H10-1b) y Permissions-Policy mínima). Fastify no envía cabeceras de versión. La pantalla de acceso sustituye
+  // la CSP por la suya (CSP_ACCESO).
+  app.addHook('onRequest', async (_req, reply) => {
+    for (const [k, v] of Object.entries(CABECERAS_SEGURIDAD)) reply.header(k, v);
+  });
+  // Solo peticiones dirigidas a la máquina local (defensa frente a DNS rebinding). H10-1, modo internet: además el
+  // dominio; cualquier otro Host → 421 sin cuerpo.
   app.addHook('onRequest', async (req, reply) => {
-    const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+    const host = hostDe(req.headers.host);
+    if (internet) { if (!HOSTS_INTERNET.has(host)) return reply.code(421).send(); return; }
     if (host !== '127.0.0.1' && host !== 'localhost') return reply.code(403).send({ error: 'HOST_NO_LOCAL' });
   });
+  // H10-1, modo internet: segunda capa tras Cloudflare Access. Toda petición (también /salud y la pantalla de acceso)
+  // exige un JWT de Access válido; si falta o no vale → 403 sin cuerpo.
+  if (verificador !== null) {
+    app.addHook('onRequest', async (req, reply) => {
+      const v = req.headers[CABECERA_JWT];
+      const r = await verificador.verificar(typeof v === 'string' ? v : undefined);
+      if (!r.ok) return reply.code(403).header('cache-control', 'no-store').send();
+      conJwt.add(req);
+    });
+    app.addHook('onResponse', async (req, reply) => {
+      console.log(lineaRegistro(req.method, req.routeOptions?.url, reply.statusCode, reply.elapsedTime));
+    });
+  }
   // Solo lectura: GET/HEAD; POST únicamente en /api/login y /api/logout, y solo desde el mismo origen.
   // TA1/TA2: única excepción, la escritura del módulo Trabajadores (esEscrituraRrhh: POST/PUT en /api/rrhh/trabajadoras…
   // y, TA2, POST /api/rrhh/eventos y /api/rrhh/eventos/deshacer),
@@ -209,19 +260,16 @@ export async function crearServidor(modo: Modo) {
     const escrituraRrhh = esEscrituraRrhh(req.method, ruta(req)) || esEscrituraPagos(req.method, ruta(req)) || esEscrituraCashflow(req.method, ruta(req));
     if (!escrituraRrhh && (req.method !== 'POST' || !POST_PERMITIDOS.has(ruta(req)))) return reply.code(405).send({ error: 'SOLO_LECTURA' });
     const origen = req.headers.origin;
-    if (origen !== undefined && origen !== `http://${req.headers.host}`) return reply.code(403).send({ error: 'ORIGEN_NO_PERMITIDO' });
     const sitio = req.headers['sec-fetch-site'];
+    // H10-1b: origen exacto en todos los formularios (también entrar y salir); «Origin: null» se rechaza siempre.
+    if (origen !== undefined && origen !== origenPermitido(req.headers.host, internet)) return reply.code(403).send({ error: 'ORIGEN_NO_PERMITIDO' });
     if (sitio !== undefined && sitio !== 'same-origin' && sitio !== 'none') return reply.code(403).send({ error: 'ORIGEN_NO_PERMITIDO' });
   });
-  // Cabeceras comunes. Referrer-Policy same-origin (no no-referrer: con él Chrome envía Origin: null en los
-  // POST de formulario y la comprobación de origen los rechazaría).
-  app.addHook('onRequest', async (_req, reply) => {
-    reply.header('x-frame-options', 'DENY').header('referrer-policy', 'same-origin').header('x-content-type-options', 'nosniff');
-  });
-  // Sesión obligatoria salvo login, logout y las fuentes de la pantalla de acceso.
+  // Sesión obligatoria salvo login, logout, /salud (H10-1) y las fuentes de la pantalla de acceso.
   app.addHook('onRequest', async (req, reply) => {
     const r = ruta(req);
     if (req.method === 'POST' && POST_PERMITIDOS.has(r)) return; // login/logout; la escritura RRHH sí exige sesión
+    if ((req.method === 'GET' || req.method === 'HEAD') && r === RUTA_SALUD) return;
     if (publicas.has(r)) return;
     if (acceso.sesionValida(tokenDeCookie(req.headers.cookie))) return;
     if (r.startsWith('/api/') || r.startsWith('/assets/')) {
@@ -237,14 +285,18 @@ export async function crearServidor(modo: Modo) {
   app.post<{ Body: Record<string, string> | undefined }>('/api/login', async (req, reply) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const destino = destinoSeguro(b.destino);
-    const r = await acceso.entrar(typeof b.usuario === 'string' ? b.usuario : '', typeof b.clave === 'string' ? b.clave : '');
-    if (r.tipo === 'ok') return reply.code(303).header('set-cookie', cookieSesion(r.token)).header('cache-control', 'no-store').redirect(destino, 303);
+    // H10-1: en modo internet, los fallos se cuentan por IP real de Cloudflare (solo si pasó el JWT); en local, como antes.
+    const origen = internet ? ipCliente(req.headers[CABECERA_IP], conJwt.has(req), req.ip) : undefined;
+    const r = await acceso.entrar(typeof b.usuario === 'string' ? b.usuario : '', typeof b.clave === 'string' ? b.clave : '', origen);
+    if (r.tipo === 'ok') return reply.code(303).header('set-cookie', cookieSesion(r.token, internet)).header('cache-control', 'no-store').redirect(destino, 303);
     return enviarAcceso(reply, r.tipo === 'bloqueado' ? 429 : 401, r.tipo, destino);
   });
   app.post('/api/logout', async (req, reply) => {
     acceso.salir(tokenDeCookie(req.headers.cookie));
-    return reply.header('set-cookie', cookieBorrada()).header('cache-control', 'no-store').redirect('/', 303);
+    return reply.header('set-cookie', cookieBorrada(internet)).header('cache-control', 'no-store').redirect('/', 303);
   });
+  // H10-1: comprobación del túnel: «ok», sin datos y sin sesión (en modo internet, con el JWT de Access).
+  app.get(RUTA_SALUD, async (_req, reply) => reply.header('cache-control', 'no-store').type('text/plain; charset=utf-8').send('ok'));
 
   // H6-REAL-2: `escritura` = módulos con credencial de escritura configurada (solo REAL; en FIXTURES, []).
   const escritura = modulosEscritura(modo, { trabajadores: rrhh.adaptador !== undefined, pagos: almacenPagos, cashflow: almacenCashflow });
@@ -295,10 +347,21 @@ export async function crearServidor(modo: Modo) {
   return app;
 }
 
+/** H10-1: modo internet con --internet (npm run start:internet). */
+export function leerInternet(argv: readonly string[] = process.argv): boolean {
+  return argv.includes('--internet');
+}
+
 if (import.meta.main) {
   const modo = leerModo();
   const puerto = leerPuerto(modo);
-  const app = await crearServidor(modo);
+  // H10-1: modo internet solo en REAL y con CF_ACCESS_TEAM y CF_ACCESS_AUD válidos en .env.web; si no, no arranca.
+  let opciones: OpcionesServidor = {};
+  if (leerInternet()) {
+    const { leerEnvWeb } = await import('./rrhh/adaptador_real.ts');
+    opciones = { internet: { access: prepararInternet(modo, leerEnvWeb()) } };
+  }
+  const app = await crearServidor(modo, opciones);
   await app.listen({ host: HOST, port: puerto });
-  console.log(`ControlFarmacias web · modo ${modo} · http://${HOST}:${puerto}`);
+  console.log(`ControlFarmacias web · modo ${modo}${opciones.internet ? ' · internet (Cloudflare Access)' : ''} · http://${HOST}:${puerto}`);
 }

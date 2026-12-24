@@ -3,7 +3,7 @@
 // «DERMOFARM (SENSILIS)» unidas en una fila, un CIF, GANA_MAYOR): la suma de sus vencimientos frente a la media de la
 // fila; el origen y la marca de cada vencimiento; bloques grises «Abonos pendientes de aplicar» y «Facturas sin fila del
 // cashflow»; y, con la tabla no disponible, el aviso gris y la regla vigente.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { CITA_DERMOFARM, ORIGEN_VENCIMIENTO, ORIGEN_VENCIMIENTO_VALIDADO, type CashflowDTO, type VencimientoCashflow } from '../server/cashflow/cashflow.ts';
 import { TEXTO_ABONOS_PENDIENTES, TEXTO_CIF_FILA_NO_DISPONIBLE, TEXTO_SIN_FILA } from '../server/cashflow/cif_fila.ts';

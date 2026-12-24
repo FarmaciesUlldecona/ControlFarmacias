@@ -1,5 +1,5 @@
 // H4: pantalla Inicio sobre el contrato `inicio`. Solo FIXTURES (playwright.config.ts lo exige).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

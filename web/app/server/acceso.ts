@@ -7,6 +7,8 @@
  *  - Sesión en memoria del servidor (se pierde al reiniciarlo). Cookie HttpOnly, SameSite=Strict, Path=/,
  *    sin Expires ni Max-Age: muere al cerrar el navegador.
  *  - 5 intentos fallidos seguidos → bloqueo de 5 minutos (también para la contraseña correcta).
+ *  - H10-1, modo internet (server/internet.ts): bloqueo de 15 minutos por IP real de Cloudflare, caducidad por 30 min
+ *    de inactividad y cookie Secure.
  *  - Mensajes de error genéricos.
  *
  * Solo sintaxis TypeScript borrable (Node la ejecuta sin compilar).
@@ -71,43 +73,78 @@ export type ResultadoEntrada =
   | { tipo: 'bloqueado' };
 
 export interface Acceso {
-  /** Intento de entrada. Cuenta los fallos y aplica el bloqueo. */
-  entrar(usuario: string, clave: string): Promise<ResultadoEntrada>;
-  /** true si la cookie corresponde a una sesión viva. */
+  /**
+   * Intento de entrada. Cuenta los fallos y aplica el bloqueo. `origen`: de quién se cuentan los fallos (H10-1: en modo
+   * internet, la IP real de Cloudflare; en local, siempre el mismo, como antes: un contador único).
+   */
+  entrar(usuario: string, clave: string, origen?: string): Promise<ResultadoEntrada>;
+  /** true si la cookie corresponde a una sesión viva (H10-1: y, con inactividad, la renueva). */
   sesionValida(token: string | null): boolean;
   salir(token: string | null): void;
-  bloqueado(): boolean;
+  bloqueado(origen?: string): boolean;
 }
+
+/** H10-1: opciones del modo internet. Sin ellas, como en local (bloqueo de 5 min y sin caducidad por inactividad). */
+export interface OpcionesAcceso {
+  bloqueoMs?: number;
+  /** Caducidad por inactividad (ms desde la última petición con la sesión); null = sin caducidad. */
+  inactividadMs?: number | null;
+}
+/** H10-1: modo internet: bloqueo de 15 min tras 5 fallos y caducidad por 30 min de inactividad. */
+export const BLOQUEO_INTERNET_MS = 15 * 60 * 1000;
+export const INACTIVIDAD_INTERNET_MS = 30 * 60 * 1000;
+const ORIGEN_LOCAL = 'local';
+const MAX_ORIGENES = 1000;
 
 function huella(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
 /** Gestor de acceso: un hash, sesiones en memoria y bloqueo por intentos. `ahora` es inyectable para pruebas. */
-export function crearAcceso(hash: HashScrypt, ahora: () => number = Date.now): Acceso {
-  const sesiones = new Map<string, number>(); // huella(token) → creada
-  let fallos = 0;
-  let bloqueadoHasta = 0;
-  const bloqueado = () => ahora() < bloqueadoHasta;
+export function crearAcceso(hash: HashScrypt, ahora: () => number = Date.now, opciones: OpcionesAcceso = {}): Acceso {
+  const bloqueoMs = opciones.bloqueoMs ?? BLOQUEO_MS;
+  const inactividadMs = opciones.inactividadMs ?? null;
+  const sesiones = new Map<string, number>(); // huella(token) → última actividad
+  const intentos = new Map<string, { fallos: number; hasta: number }>(); // origen → fallos y bloqueo
+  const de = (origen: string) => {
+    let x = intentos.get(origen);
+    if (x === undefined) {
+      x = { fallos: 0, hasta: 0 };
+      intentos.set(origen, x);
+      // Tope de memoria: fuera los más antiguos que no estén bloqueados.
+      for (const [k, v] of intentos) { if (intentos.size <= MAX_ORIGENES) break; if (k !== origen && ahora() >= v.hasta) intentos.delete(k); }
+    }
+    return x;
+  };
+  const bloqueado = (origen: string = ORIGEN_LOCAL) => ahora() < (intentos.get(origen)?.hasta ?? 0);
   return {
-    async entrar(usuario, clave) {
-      if (bloqueado()) return { tipo: 'bloqueado' };
+    async entrar(usuario, clave, origen = ORIGEN_LOCAL) {
+      if (bloqueado(origen)) return { tipo: 'bloqueado' };
       // Siempre se deriva (aunque el usuario no sea Pío) para no distinguir casos por tiempo.
       const okClave = await verificarClave(clave.slice(0, 1024), hash);
-      if (bloqueado()) return { tipo: 'bloqueado' };
+      if (bloqueado(origen)) return { tipo: 'bloqueado' };
+      const x = de(origen);
       if (!okClave || usuario.trim() !== USUARIO) {
-        fallos += 1;
-        if (fallos >= MAX_FALLOS) { fallos = 0; bloqueadoHasta = ahora() + BLOQUEO_MS; return { tipo: 'bloqueado' }; }
+        x.fallos += 1;
+        if (x.fallos >= MAX_FALLOS) { x.fallos = 0; x.hasta = ahora() + bloqueoMs; return { tipo: 'bloqueado' }; }
         return { tipo: 'error' };
       }
-      fallos = 0;
+      x.fallos = 0;
       const token = randomBytes(32).toString('base64url');
       sesiones.set(huella(token), ahora());
       while (sesiones.size > MAX_SESIONES) sesiones.delete(sesiones.keys().next().value as string);
       return { tipo: 'ok', token };
     },
     sesionValida(token) {
-      return token !== null && /^[A-Za-z0-9_-]{43}$/.test(token) && sesiones.has(huella(token));
+      if (token === null || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+      const h = huella(token);
+      const ultima = sesiones.get(h);
+      if (ultima === undefined) return false;
+      if (inactividadMs !== null) {
+        if (ahora() - ultima > inactividadMs) { sesiones.delete(h); return false; }
+        sesiones.set(h, ahora());
+      }
+      return true;
     },
     salir(token) {
       if (token !== null) sesiones.delete(huella(token));
@@ -125,12 +162,15 @@ export function tokenDeCookie(cabecera: string | undefined): string | null {
   return null;
 }
 
-/** Cookie de sesión: sin Expires ni Max-Age (cookie de sesión del navegador). */
-export function cookieSesion(token: string): string {
-  return `${COOKIE_SESION}=${token}; Path=/; HttpOnly; SameSite=Strict`;
+/**
+ * Cookie de sesión: sin Expires ni Max-Age (cookie de sesión del navegador). H10-1: en modo internet, además Secure
+ * (solo viaja por HTTPS, el tramo navegador → Cloudflare). En local, sin Secure (http://127.0.0.1), como antes.
+ */
+export function cookieSesion(token: string, segura = false): string {
+  return `${COOKIE_SESION}=${token}; Path=/; HttpOnly;${segura ? ' Secure;' : ''} SameSite=Strict`;
 }
-export function cookieBorrada(): string {
-  return `${COOKIE_SESION}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+export function cookieBorrada(segura = false): string {
+  return `${COOKIE_SESION}=; Path=/; HttpOnly;${segura ? ' Secure;' : ''} SameSite=Strict; Max-Age=0`;
 }
 
 /** Destino tras entrar: solo rutas locales de la web (nunca /api ni otro origen). */

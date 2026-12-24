@@ -2,7 +2,7 @@
 // FIXTURES (fixtures/rrhh/ficha_anual.json: solo fichas de RITA, que las pruebas de TA1/TA2 no tocan). Solo FIXTURES.
 // Reloj del navegador fijo (hoy = 13 nov 2026, salvo en la prueba del aviso de octubre).
 // TA-REAL-2: vacaciones del convenio, días extra (Rosa 2 de ejemplo; Irene se edita y se anula al final) y «pendiente».
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

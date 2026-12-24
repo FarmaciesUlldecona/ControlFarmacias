@@ -3,7 +3,7 @@
 // (playwright.config.ts lo exige). Fecha de referencia de FIXTURES: lunes 16/11/2026.
 // H6-REAL: el vencimiento viaja como (factura_id, orden); sin importe no se marca (mensaje llano); «a revisar» y huérfanas.
 // El servidor es común: después de cada prueba se deja todo como en la semilla (afterEach).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';

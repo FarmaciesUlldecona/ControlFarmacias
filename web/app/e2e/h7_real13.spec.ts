@@ -5,7 +5,7 @@
 // documentado», la etiqueta gris «Tipo no impreso…»; el sentido sigue la regla general (corrección S7: no documentado,
 // no suma; nunca la columna tipo_documento). Solo FIXTURES: A con la respuesta de
 // FIXTURES modificada en el navegador; B y C con la variante dto/h7_real13.json (nunca datos reales).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TEXTO_SIN_PREVISION, type CashflowDTO } from '../server/cashflow/cashflow.ts';

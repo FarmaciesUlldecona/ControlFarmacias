@@ -61,10 +61,11 @@ export const COLOR_FARMACIA_GUARDIA: Readonly<Record<FarmaciaGuardia, string>> =
  */
 export const COLOR_FESTIVA_GUARDIA: Readonly<Record<FarmaciaGuardia, string>> = { PIO: '#a86aa6', RITA: '#a3ad4a', OTRA: '#8e978f' };
 /**
- * TA-GUARDIAS-2: colores por defecto del calendario anual de guardias (hoja A4), los del calendario oficial de
- * guardias: PIO naranja, RITA amarillo, OTRA verde; la guardia festiva, en el color de su farmacia (el festivo se
- * distingue por el borde grueso). Solo para esa hoja: el resto de la aplicación sigue con COLOR_FARMACIA_GUARDIA (sus
- * colores no pueden confundirse con los de estado). Lo guardado en «Cambiar colores» manda sobre estos.
+ * TA-GUARDIAS-2: paleta fija del calendario anual de guardias (hoja A4), la del calendario oficial de guardias:
+ * PIO naranja, RITA amarillo, OTRA verde; la guardia festiva, en el color de su farmacia (el festivo se distingue por
+ * el borde grueso). La hoja usa SIEMPRE esta paleta: no lee los colores guardados en «Cambiar colores», que solo
+ * afectan a las vistas Semana, Mes y Año (con base COLOR_FARMACIA_GUARDIA / COLOR_FESTIVA_GUARDIA, cuyos colores no
+ * pueden confundirse con los de estado).
  */
 export const COLOR_GUARDIA_OFICIAL: Readonly<Record<FarmaciaGuardia, string>> = { PIO: '#f07d2c', RITA: '#f9c84a', OTRA: '#8dbf7f' };
 export const TEXTO_OSCURO_GUARDIA = '#18211e';

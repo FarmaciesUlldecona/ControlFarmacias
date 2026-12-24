@@ -1,7 +1,7 @@
 // H6-4: Vencimientos en calendario (Día / Semana / Mes / Año) sobre la lista; desplegable con los pagos del día (cursor,
 // teclado o toque); clic en día, semana o mes filtra la lista; lista con pestañas, filtros y orden de Facturas.
 // Solo FIXTURES (playwright.config.ts lo exige). Referencia de FIXTURES: lunes 16/11/2026.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 

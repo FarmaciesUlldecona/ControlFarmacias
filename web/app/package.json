@@ -14,6 +14,7 @@
     "dev:front": "vite",
     "build": "vite build",
     "start": "node server/index.ts",
+    "start:internet": "vite build && node server/index.ts --modo=REAL --internet",
     "typecheck": "tsc --noEmit",
     "fixtures:gen": "node ../fixtures/scripts/gen_fixtures.mjs",
     "fixtures:cashflow": "node ../fixtures/scripts/gen_cashflow.mjs",

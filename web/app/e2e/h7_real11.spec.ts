@@ -3,7 +3,7 @@
 // activo»), indicador en tabla, concepto dado de baja (INTELIA), filas vacías ocultas, cuenta en el consolidado,
 // equivalencias de «misma cuenta», popup de «posible duplicado o diferencia» y ninguna celda que desborde. Solo FIXTURES;
 // las equivalencias, con la respuesta de FIXTURES modificada en el navegador (nunca datos reales).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp.ts';
 import { join } from 'node:path';
 import { entrar } from './sesion.ts';
 
