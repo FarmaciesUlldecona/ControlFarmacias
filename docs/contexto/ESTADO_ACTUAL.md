@@ -1,7 +1,8 @@
 # Estado actual
 
 Actualizado: 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
-sin las subcarpetas excluidas de la importación); 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
+sin las subcarpetas excluidas de la importación; migración 57 PREPARADA, NO APLICADA, con la corrección del
+recálculo de la 56B, decisión de Pio); 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
 decisiones de Pio; lector IA 0.12.1: Excel abierto; noche 22→23 PARADA por la puerta git; F1 y pasada
 IA de la mañana); 2026-12-22, noche (lector IA 0.12.0: hoja Facturas completa para Pio y `--solo-excel`; código de la 56B
 aparcado fuera del repo); 2026-12-22 (noche 21→22; banco F1 1.3.0: extracto por la cuenta y huella en el solape; abono de
@@ -741,6 +742,15 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `ABRIL 26\1A DESENA`, subcarpeta excluida entera del recorrido (`SUBCARPETAS_EXCLUIDAS`, decisión de Pio del
   2026-11-23 por la factura de Alliance de 21-31/03). `--sha` solo elegía entre los PDF del recorrido, así que el
   23/12 tampoco las leía; desde la 0.13.0 (abajo) busca en todo FACTURES PIO.
+- **Migración 57: PREPARADA, NO APLICADA (2026-12-24; diseño B).** `cf_abonos_aplicacion()` en `security invoker`
+  con el CIF ya normalizado (falla cerrada con `CIF_SIN_NORMALIZAR`), `cf_abonos_avisos` desde el historial y
+  `cf_abonos_avisos_lista()` borrada; solo `cf_lectura` lee (la función y las tres vistas, con su RLS), nada para
+  `cf_cashflow_web`. El ensayo en PG17 encontró que `cf_lectura` no vería los avisos: el recálculo de la 56B los
+  guardaba sin `documento_id` y la RLS del historial va por el documento. **DECISIÓN DE PIO, 2026-12-24:** se corrige
+  en la 56B (aún sin aplicar): el recálculo guarda el documento del abono (cambia su sha256). Scripts de la ventana en
+  `pruebas/auditoria_57` (preflight, `desplegar_57`, postcheck). Ensayo en PG17: `test_integracion_pg17_57.py` (12) y
+  `test_integracion_pg17_57_despliegue.py` (18), con la ventana entera 56B + 57 y el rollback exacto de la 57.
+  Ventana única 56B + 57: cuando Pio la fije (orden en REGLAS).
 - **Lector IA, orquestador 0.12.1 (orden de Pio, 2026-12-23):** la pasada de las 16:00 del 23/12 encontró el Excel
   abierto por Pio; su informe decía `REESCRITO`, pero Windows no dejó sustituirlo, quedó `revision_ia.xlsx.tmp` y la
   pasada se cayó antes de las sumas. Ahora el informe dice `NO_REESCRITO:EXCEL_ABIERTO`, no queda el `.tmp`, el

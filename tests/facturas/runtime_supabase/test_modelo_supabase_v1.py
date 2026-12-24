@@ -250,6 +250,8 @@ def test_migraciones_06b_y_07_a_13_existen_en_orden() -> None:
         "54_cf_normalizar_cif.sql",
         "56_cf_abonos_siguiente_factura.rollback.sql",
         "56_cf_abonos_siguiente_factura.sql",
+        "57_cf_abonos_lectura_cf_lectura.rollback.sql",
+        "57_cf_abonos_lectura_cf_lectura.sql",
     ]
     assert [ruta.name for ruta in sorted(MIGRACIONES.glob("*_cf_*.sql"))] == esperadas
 

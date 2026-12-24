@@ -1,7 +1,10 @@
 # Reglas críticas
 
 Actualizado: 2026-12-24 (orquestador 0.13.0: `--sha` en todo FACTURES PIO y la IA sin las subcarpetas excluidas de
-la importación; decisiones de Pio); 2026-12-23 (migración 56B PREPARADA, NO APLICADA: aplicación calculada de los abonos de Dermofarm, con
+la importación; decisiones de Pio; promoción de `AUTO_OK` sin el SÍ de Pio aprobada en diseño, sin código, decisiones
+de Pio; migración 57 PREPARADA, NO APLICADA: la aplicación de abonos la lee `cf_lectura`, y el recálculo de la 56B
+guarda el documento del abono, decisión de Pio; acceso remoto a la web por Cloudflare Tunnel + Access, decisión de
+Pio); 2026-12-23 (migración 56B PREPARADA, NO APLICADA: aplicación calculada de los abonos de Dermofarm, con
 sus scripts de la ventana y su ensayo en PG17; decisiones de Pio D56B-1 a D56B-7; por la tarde, ventana única con la
 migración 57 del diseño B y abonos que se promueven, decisiones de Pio; orquestador 0.12.1: Excel abierto); 2026-12-22, noche (orquestador 0.12.0: hoja Facturas con ruta completa del PDF, QUÉ MIRAR y lectura
 doble, y `--solo-excel`; decisión de Pio); 2026-12-22, noche (migración 56 de `8272a62` EN REDISEÑO, NO DESPLEGAR; 56B en diseño: aplicación
@@ -93,6 +96,19 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   siquiera una copia idéntica; un «bórralo» genérico de otra tarea no vale. Copiar o reponer un fichero en Drive
   también se confirma antes. Motivo: el 2026-12-08 se borró por error el PDF de 5460017338 en lugar de una copia, y
   `Remove-Item` no pasa por la papelera de Windows.
+- **Acceso remoto a la web (DECISIÓN DE PIO, 2026-12-24):** Pio autoriza exponer la web ControlFarmacias por
+  Cloudflare Tunnel + Cloudflare Access en `gestio.farmaciespuigsoler.org`.
+  - El servidor sigue en el PC de la farmacia y escucha solo en `127.0.0.1:4747`. Ningún dato se aloja en la nube:
+    ni Vercel ni hosting externo.
+  - Puerta: Cloudflare Access con lista de correos autorizados y código por correo (One-time PIN). Solo Pio
+    administra la lista.
+  - Segunda capa: el servidor verifica el JWT de Access (RS256, `aud`, `iss`, `exp`) en toda petición y falla
+    cerrado (421 si el Host es desconocido, 403 sin JWT válido).
+  - Tercera capa: contraseña de la web, sesión de 30 min de inactividad y bloqueo por IP.
+  - El token del túnel solo lo maneja Pio en su terminal; nunca en chats ni en el repositorio.
+  - Hasta H11 (permisos por correo), la contraseña de la web no se comparte con nadie.
+  - Por el túnel solo se sirve la web compilada, nunca el modo de desarrollo.
+  - El fichero de credenciales del túnel, fuera de cualquier repositorio y fuera de `C:\GoogleDrive`.
 - **Datos personales del texto de los PDF (DECISIÓN DE PIO, 2026-12-16; barrera técnica, no solo regla):** el texto
   de un PDF de factura **nunca se muestra en claro** fuera de los lectores y de los tests: ni líneas, ni trozos, ni
   trazas. Para inspeccionarlo, solo `python -m src.privacidad.inspeccion_pdf` (`--sha <prefijo>` o `--ruta`), que
@@ -625,7 +641,25 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
            (punto siguiente);
       - **la promoción automática a producción de las AUTO_OK NO está aprobada.** Se decide tras **dos semanas de
         sombra con 0 AUTO_OK falsos**, con una decisión expresa de Pio registrada aquí. Hasta entonces, todo pasa a
-        producción solo con la confirmación de Pio;
+        producción solo con la confirmación de Pio. **La decisión es la del punto siguiente (2026-12-24), aprobada en
+        diseño y SIN CÓDIGO: hasta que su código y su migración estén commiteados, ensayados y desplegados en su
+        ventana, todo sigue pasando solo con el SÍ de Pio;**
+      - **promoción de AUTO_OK sin el SÍ de Pio (DECISIONES DE PIO, 2026-12-24; DISEÑO, SIN CÓDIGO; el código va después
+        de la migración 57 y de su ventana):** con el recuento del 2026-12-24 tras la pasada de las 10:30 (141 `AUTO_OK`
+        vigentes, 119 SÍ, 0 NO; 139 SÍ registrados desde el 2026-12-11 y ningún NO):
+        1. **umbral por proveedor** (CIF normalizado, como el contador de N): 5 SÍ seguidos; HEFAME (`F30004444`), 10.
+           Solo cuentan los SÍ de lecturas **vigentes** (el SÍ de una lectura sustituida por una relectura no cuenta);
+        2. **fuera, siempre con el SÍ de Pio:** los abonos; la luz y el gas; Hygie31 (`B17733601`, regla del
+           2026-12-07: sin regla determinista hasta verlos todos); y cualquier factura con un vencimiento
+           `DECLARADO:PIO` (también los de la farmacia proveedora `E12943437`);
+        3. entran también las `AUTO_OK` sin lector local, con el umbral de su proveedor; nunca una lectura con lectura
+           doble `DISCREPANCIA`, de un PDF retirado ni que no sea de PIO;
+        4. **veto:** la promoción se hace en la pasada **siguiente** a la lectura, nunca en la misma; un NO de Pio en el
+           Excel antes de esa pasada la veta (esa factura no se promueve) y pone el contador de su proveedor a cero;
+        5. **trazabilidad:** en la web y en el Excel se ve qué facturas entraron sin el SÍ de Pio (marca propia,
+           distinta de `CONFIRMADO_POR_PIO`, y registro en el historial);
+        6. necesita **migración propia** (la 52 solo acepta la confirmación de Pio como evidencia), con su ensayo en
+           PG17, su ventana y el OK de Pio; número y detalle de la marca, en su diseño;
       - **las facturas de otra titular** (destinatario que no es PIO) **fallan cerradas** y van a una lista para Pio;
         nunca se persisten como PIO;
       - **retención de Fedefarma CF** («Retenciones intereses capital socios»; DECISIÓN DE PIO, 2026-11-29, tarde):
@@ -839,7 +873,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         - `cf_abonos_recalcular(origen)` y un trigger de sentencia sobre `facturas` y `facturas_vencimientos`:
           comparan con la tabla de estado y dejan en `historial_facturas` `ABONO_APLICACION_CALCULADA` (la primera
           vez) y `ABONO_REASIGNADO` con el mensaje «abono X reasignado de A (fecha, estado) a B (fecha, estado)». Sin
-          cambios, no escriben. `cf_abonos_avisos_lista()` y la vista `cf_abonos_avisos` dan esos avisos;
+          cambios, no escriben. Las dos filas llevan el `documento_id` del abono (DECISIÓN DE PIO, 2026-12-24: la RLS
+          de lectura del historial va por el documento y, sin él, `cf_lectura` no vería los avisos de la 57).
+          `cf_abonos_avisos_lista()` y la vista `cf_abonos_avisos` dan esos avisos;
         - vistas con `security_invoker`: `cf_vencimientos_con_abonos` (los vencimientos de siempre más cada abono que
           resta como fila negativa en el día del cargo, `origen = 'APLICACION_ABONO'`) y
           `cf_abonos_aplicacion_pendiente` («Abonos pendientes de aplicar»: `REVISION` y `SIN_FACTURA_PENDIENTE`);
@@ -863,7 +899,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         fichero) → `promover_abonos.py aplicar` (comprueba que no se crea ningún vencimiento y que la aplicación de la
         base es la del plan; si no, revierte la tanda entera). Todo en `pruebas/auditoria_56`, con la puerta git.
         Ensayo en PG17: `test_integracion_pg17_56.py` y `test_integracion_pg17_56_despliegue.py`. Después, en commits
-        aparte: la lectura por `cf_lectura` (diseño B), el F1 lee la vista (`ABONO_NO_DESCONTADO`), la línea de aviso
+        aparte: la lectura por `cf_lectura` (diseño B: la migración 57, abajo), el F1 lee la vista (`ABONO_NO_DESCONTADO`), la línea de aviso
         en `revisar_noche`, la web y la 55.
 
         **DECISIONES DE PIO, 2026-12-23, tarde:**
@@ -878,6 +914,35 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           extracto confirme el cargo del 23/12. El del 16/04 (2700279906), cuando estén guardadas las dos facturas de
           Dermofarm que faltan (`FEBRER 26\2A DESENA\DERMOFARM VTO 7.5.26 PIO.pdf` y
           `ABRIL 26\1A DESENA\DERMOFARM VTO 24.6.26 PIO.pdf`): sin ellas iría al cargo del 04/07, que no es el suyo.
+
+        **Migración 57: PREPARADA, NO APLICADA (código del 2026-12-24; diseño B de las DECISIONES DE PIO del
+        2026-12-23).** `sql/migrations/57_cf_abonos_lectura_cf_lectura.sql`, con su rollback. Exige la 56B
+        (`MIGRACION_56_AUSENTE`) y `cf_lectura`; falla cerrada con `CIF_SIN_NORMALIZAR` si alguna factura de PIO tiene
+        el `proveedor_cif` distinto de su forma normalizada. Contenido:
+        - `cf_abonos_aplicacion()` pasa a `security invoker`, con el cuerpo de la 56B y `f.proveedor_cif =
+          'A08283624'` sin `cf_normalizar_cif` (en PG17, el mismo resultado que la 56B con el CIF escrito de varias
+          formas). El recálculo (definer), su trigger y la RPC la siguen llamando como propietario;
+        - `cf_abonos_avisos` lee `historial_facturas` (`ABONO_REASIGNADO`) con `security_invoker` y se borra
+          `cf_abonos_avisos_lista()`;
+        - `EXECUTE` de la función y `SELECT` de las tres vistas solo para `cf_lectura`, con su RLS: lo de una farmacia
+          no habilitada no aparece (con PIO fuera, ningún abono ni cargo de PIO). Nada a `cf_cashflow_web`, `anon`,
+          `authenticated` ni `cf_lector_ia`; `cf_lectura` sin ninguna función security definer (regla del 2BN), sin
+          permisos nuevos sobre tablas, sin poder leer ni escribir la tabla de estado ni llamar al recálculo ni a la RPC;
+        - ningún DML; no nombra el rol del sistema ni toca privilegios por defecto; idempotente;
+        - rollback: vuelve exactamente al esquema de la 56B (definer, sin lectores y con `cf_abonos_avisos_lista()`),
+          también con abonos promovidos; la aplicación no cambia.
+
+        **Ventana única 56B + 57** (pendiente de Pio; flags apagados): `pruebas/auditoria_56/preflight_readonly.py` →
+        `desplegar_56.py` (con su postcheck: sin lectores) → `pruebas/auditoria_57/preflight_readonly.py precondiciones
+        <salida>` (exige la 56B como la deja su postcheck, la 57 sin aplicar y el CIF normalizado) →
+        `desplegar_57.py <commit> <sha256> <preflight_57.json> <salida>` (precondiciones y postcondiciones en la
+        transacción; postcheck incluido: función invoker y `cf_lectura` su único beneficiario, vistas solo `SELECT` de
+        `cf_lectura`, `cf_abonos_avisos_lista()` borrada, recálculo, trigger, RPC y tabla de estado sin cambios y sin
+        beneficiarios, aplicación, recuentos, privilegios por defecto y huella del resto del esquema iguales que en el
+        preflight) → `promover_abonos.py plan` / `aplicar` (sigue funcionando tras la 57). El postcheck de la 56 ya no
+        vale tras la 57: se ejecuta solo dentro de `desplegar_56`. Si la 57 falla, rollback de la 57 y Pio decide si se
+        revierte también la 56. Ensayo en PG17: `test_integracion_pg17_57.py` y `test_integracion_pg17_57_despliegue.py`
+        (la ventana entera con el rol que imita al postgres de Supabase, segundo intento revertido y rollback exacto).
 
         Lo que sigue describe la 56 de `8272a62` y solo queda como referencia de lo que **no** se despliega: abonos de
         Dermofarm sin vencimiento impreso. La 55 es del banco F2. Exige la 52 y la 54. Ventana prevista entonces:

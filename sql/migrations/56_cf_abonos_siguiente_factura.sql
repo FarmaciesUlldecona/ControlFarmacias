@@ -189,18 +189,22 @@ declare
     v_cambios integer := 0;
     v_ant jsonb;
     v_nue jsonb;
+    v_doc uuid;
 begin
     for r in select * from public.cf_abonos_aplicacion() loop
         v_nue := jsonb_build_object('estado', r.estado, 'fecha_aplicacion', r.fecha_aplicacion,
                                     'facturas_destino', r.facturas_destino);
+        -- El documento del abono: la RLS de lectura del historial (authenticated y cf_lectura) va por documento_id
+        -- (DECISION DE PIO, 2026-12-24: sin el, cf_lectura no veria los avisos de la 57).
+        select f.documento_id into v_doc from public.facturas f where f.id = r.abono_factura_id;
         select * into e from public.cf_abonos_aplicacion_estado s where s.abono_factura_id = r.abono_factura_id
            for update;
         if not found then
             insert into public.cf_abonos_aplicacion_estado
                 (abono_factura_id, estado, fecha_aplicacion, facturas_destino, neto_cargo)
             values (r.abono_factura_id, r.estado, r.fecha_aplicacion, r.facturas_destino, r.neto_cargo);
-            insert into public.historial_facturas (factura_id, evento, origen, actor, estado_nuevo, detalle)
-            values (r.abono_factura_id, 'ABONO_APLICACION_CALCULADA', coalesce(p_origen, 'RECALCULO'), null, v_nue,
+            insert into public.historial_facturas (documento_id, factura_id, evento, origen, actor, estado_nuevo, detalle)
+            values (v_doc, r.abono_factura_id, 'ABONO_APLICACION_CALCULADA', coalesce(p_origen, 'RECALCULO'), null, v_nue,
                     jsonb_build_object('neto_cargo', r.neto_cargo, 'numero_abono', r.numero_abono));
             v_cambios := v_cambios + 1;
         elsif e.estado is distinct from r.estado or e.fecha_aplicacion is distinct from r.fecha_aplicacion
@@ -212,8 +216,8 @@ begin
                    neto_cargo = r.neto_cargo, actualizado_at = now()
              where s.abono_factura_id = r.abono_factura_id;
             insert into public.historial_facturas
-                (factura_id, evento, origen, actor, estado_anterior, estado_nuevo, detalle)
-            values (r.abono_factura_id, 'ABONO_REASIGNADO', coalesce(p_origen, 'RECALCULO'), null, v_ant, v_nue,
+                (documento_id, factura_id, evento, origen, actor, estado_anterior, estado_nuevo, detalle)
+            values (v_doc, r.abono_factura_id, 'ABONO_REASIGNADO', coalesce(p_origen, 'RECALCULO'), null, v_ant, v_nue,
                     jsonb_build_object(
                         'numero_abono', r.numero_abono, 'neto_cargo', r.neto_cargo,
                         'mensaje', format('abono %s reasignado de %s a %s', r.numero_abono,
