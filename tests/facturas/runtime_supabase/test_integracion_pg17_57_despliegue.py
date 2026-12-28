@@ -64,6 +64,12 @@ def _repositorio_con_commit(destino):
     return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def _como_imitacion(despliegue):
+    """En el ensayo despliega el rol que imita al postgres de Supabase, no postgres."""
+    despliegue.QUIEN_DESPLIEGA = pgl.ROL_SUPABASE
+    return despliegue
+
+
 def _ejecutar(despliegue, commit, sha, preflight, salida) -> dict:
     try:
         despliegue.main(commit, sha, preflight, salida)
@@ -180,7 +186,7 @@ def test_ventana_completa_56_y_57_con_postchecks_segundo_intento_y_rollback_de_l
     pre56 = _cargar("preflight_m56_copia", repo_corto / "pruebas/auditoria_56/preflight_readonly.py")
     desplegar_56 = _cargar("desplegar_56_copia", repo_corto / "pruebas/auditoria_56/desplegar_56.py")
     pre57, _ = _modulos(repo_corto / "pruebas/auditoria_57")
-    desplegar_57 = _cargar("desplegar_57_copia", repo_corto / "pruebas/auditoria_57/desplegar_57.py")
+    desplegar_57 = _como_imitacion(_cargar("desplegar_57_copia", repo_corto / "pruebas/auditoria_57/desplegar_57.py"))
 
     # 1-2. Preflight 56 y desplegar_56 (con su postcheck: sin lectores).
     assert pre56.precondiciones(tmp_path / "pre56.json") == 0
@@ -199,6 +205,7 @@ def test_ventana_completa_56_y_57_con_postchecks_segundo_intento_y_rollback_de_l
     registro = _ejecutar(desplegar_57, commit, sha, tmp_path / "pre57.json", tmp_path / "d57.json")
     assert dsns == [DSN_FICTICIO, DSN_FICTICIO]
     assert (registro["resultado"], registro["sha256_lf"], registro["commit"]) == ("APLICADA", sha, commit), registro
+    assert registro["quien_despliega"] == pgl.ROL_SUPABASE
     assert registro["precondiciones"] == [True] * desplegar_57.N_PRECONDICIONES
     assert set(registro["postcondiciones"]) == {"datos_aplicacion_funciones_y_privilegios_por_defecto_sin_cambios",
                                                 *desplegar_57.NOMBRES_POST}
@@ -246,7 +253,7 @@ def test_el_despliegue_57_exige_postgres_como_propietario_fuera_de_la_56(ensayo,
     assert ajena.returncode == 0, ajena.stderr
     commit = _repositorio_con_commit(repo_corto)
     pre57, _ = _modulos(repo_corto / "pruebas/auditoria_57")
-    despliegue = _cargar("desplegar_57_copia", repo_corto / "pruebas/auditoria_57/desplegar_57.py")
+    despliegue = _como_imitacion(_cargar("desplegar_57_copia", repo_corto / "pruebas/auditoria_57/desplegar_57.py"))
     assert pre57.precondiciones(tmp_path / "pre57.json") == 0
     registro = _ejecutar(despliegue, commit, _sha_lf(), tmp_path / "pre57.json", tmp_path / "d57.json")
     assert registro["resultado"] == "REVERTIDA" and registro["precondiciones"] == [True] * 7 + [False], registro
@@ -256,6 +263,32 @@ def test_el_despliegue_57_exige_postgres_como_propietario_fuera_de_la_56(ensayo,
     assert pre57.precondiciones(tmp_path / "pre57b.json") == 0
     registro = _ejecutar(despliegue, commit, _sha_lf(), tmp_path / "pre57b.json", tmp_path / "d57b.json")
     assert registro["resultado"] == "APLICADA", registro
+
+
+def test_el_despliegue_57_exige_que_despliegue_postgres(ensayo, tmp_path, repo_corto):
+    """ORDEN DE PIO del 2026-12-24: con el valor de produccion (postgres), cualquier otro rol que conecte para antes de
+    las precondiciones; nada cambia y no hay postcheck. Con ese rol como quien despliega, la misma ventana despliega."""
+    pg, dsns = ensayo
+    _aplicar_56(pg)
+    commit = _repositorio_con_commit(repo_corto)
+    pre57, _ = _modulos(repo_corto / "pruebas/auditoria_57")
+    despliegue = _cargar("desplegar_57_copia", repo_corto / "pruebas/auditoria_57/desplegar_57.py")
+    assert despliegue.QUIEN_DESPLIEGA == "postgres"
+    assert pre57.precondiciones(tmp_path / "pre57.json") == 0
+    antes = esquema(pg)
+    with pytest.raises(SystemExit, match=f"QUIEN_DESPLIEGA_NO_ES_POSTGRES:{pgl.ROL_SUPABASE}"):
+        despliegue.main(commit, _sha_lf(), tmp_path / "pre57.json", tmp_path / "d57.json")
+    registro = _json(tmp_path / "d57.json")
+    assert (registro["resultado"], registro["quien_despliega"]) == ("REVERTIDA", pgl.ROL_SUPABASE), registro
+    assert "precondiciones" not in registro and "postcheck" not in registro
+    assert not (tmp_path / "d57_postcheck.json").exists()
+    assert dsns == [DSN_FICTICIO]
+    assert esquema(pg) == antes
+    assert pg.sql("select prosecdef from pg_proc where oid = 'public.cf_abonos_aplicacion()'::regprocedure") == "t"
+
+    registro = _ejecutar(_como_imitacion(despliegue), commit, _sha_lf(), tmp_path / "pre57.json",
+                         tmp_path / "d57b.json")
+    assert (registro["resultado"], registro["quien_despliega"]) == ("APLICADA", pgl.ROL_SUPABASE), registro
 
 
 # --------------------------------------------------------------------------- rechazos antes de conectar

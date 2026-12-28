@@ -47,6 +47,12 @@ def test_obtener_facturas_pdf_excluye_rita_del_flujo(
         "obtener_carpetas_mensuales_validas",
         lambda: [tmp_path],
     )
+    # Sin el Drive real: los PDF fuera del alcance admitidos por su sha se buscan bajo RUTA_FACTURAS.
+    monkeypatch.setattr(
+        importar_facturas_drive,
+        "RUTA_FACTURAS",
+        tmp_path,
+    )
 
     encontrados = {
         ruta.name

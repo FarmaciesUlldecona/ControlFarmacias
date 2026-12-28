@@ -1,6 +1,8 @@
 # Estado actual
 
-Actualizado: 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
+Actualizado: 2026-12-28 (`desplegar_57` exige que despliegue `postgres`, orden de Pio; la importación admite por
+su sha una lista cerrada de PDF de PIO fuera del alcance, opción 3, decisión de Pio; ventana 56B + 57 el 28/12 a las
+17:00 con la opción 2); 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
 sin las subcarpetas excluidas de la importación; migración 57 PREPARADA, NO APLICADA, con la corrección del
 recálculo de la 56B, decisión de Pio); 2026-12-23 (migración 56B PREPARADA, NO APLICADA; ventana única con la 57 y abonos que se promueven,
 decisiones de Pio; lector IA 0.12.1: Excel abierto; noche 22→23 PARADA por la puerta git; F1 y pasada
@@ -749,8 +751,19 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   guardaba sin `documento_id` y la RLS del historial va por el documento. **DECISIÓN DE PIO, 2026-12-24:** se corrige
   en la 56B (aún sin aplicar): el recálculo guarda el documento del abono (cambia su sha256). Scripts de la ventana en
   `pruebas/auditoria_57` (preflight, `desplegar_57`, postcheck). Ensayo en PG17: `test_integracion_pg17_57.py` (12) y
-  `test_integracion_pg17_57_despliegue.py` (18), con la ventana entera 56B + 57 y el rollback exacto de la 57.
-  Ventana única 56B + 57: cuando Pio la fije (orden en REGLAS).
+  `test_integracion_pg17_57_despliegue.py` (19), con la ventana entera 56B + 57 y el rollback exacto de la 57.
+  **ORDEN DE PIO, 2026-12-24 (commit aparte, 2026-12-28):** `desplegar_57` exige que quien despliega sea `postgres`
+  (`current_user`, lo primero tras conectar, antes de las precondiciones; si no, `QUIEN_DESPLIEGA_NO_ES_POSTGRES`,
+  rollback y nada cambiado); el ensayo lo cambia por el rol que imita al postgres de Supabase.
+  Ventana única 56B + 57: **lunes 2026-12-28 a las 17:00** (Pio), con la opción 2: tanda 3 de la 52 solo con
+  2001498173, 56B y 57 y el abono del 17/07. El M0 del 28/12 (07:05, `C:\ControlFarmacias\evidencias_57\m0_2812`)
+  sigue dando `SIN_DOCUMENTO` para 2001447268 y 2001460626.
+- **Importación, excepción por sha (opción 3, DECISIÓN DE PIO, 2026-12-28; mismo commit que lo anterior):**
+  `SHA_INCLUIDOS_FUERA_DE_ALCANCE` en `importar_facturas_drive.py`, una lista cerrada de PDF de PIO que la importación
+  admite aunque estén antes del corte o en una subcarpeta excluida (detalle en REGLAS). Empieza con las dos facturas
+  de Dermofarm que faltan, y en el Drive cada sha da exactamente un PDF. Tests en `tests/facturas/test_corte_abril_2026.py`.
+  La primera noche tras el push las registra (`PENDIENTE`) y la noche las deja `PROVEEDOR_NO_SOPORTADO`. Después,
+  tanda 4 con las dos y el abono del 16/04 (Pio).
 - **Lector IA, orquestador 0.12.1 (orden de Pio, 2026-12-23):** la pasada de las 16:00 del 23/12 encontró el Excel
   abierto por Pio; su informe decía `REESCRITO`, pero Windows no dejó sustituirlo, quedó `revision_ia.xlsx.tmp` y la
   pasada se cayó antes de las sumas. Ahora el informe dice `NO_REESCRITO:EXCEL_ABIERTO`, no queda el `.tmp`, el

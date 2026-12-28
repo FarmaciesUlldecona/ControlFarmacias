@@ -40,6 +40,17 @@ FECHA_INICIO_IMPORTACION = date(2026, 4, 1)
 # Cada exclusion es (mes de la carpeta mensual, nombre normalizado de la subcarpeta de decena).
 SUBCARPETAS_EXCLUIDAS = frozenset({(date(2026, 4, 1), "1A DESENA")})
 
+# Excepcion por sha (opcion 3, DECISION DE PIO 2026-12-28): PDF de PIO fuera del alcance de la importacion (en una
+# carpeta mensual anterior a FECHA_INICIO_IMPORTACION o en una de SUBCARPETAS_EXCLUIDAS) que la importacion admite.
+# Lista cerrada, solo en el codigo; nunca RITA. Un sha que fuera del alcance da mas de un PDF no se admite. Todo lo
+# demas de la importacion (registro, Storage, indice) es igual que para cualquier otro PDF.
+SHA_INCLUIDOS_FUERA_DE_ALCANCE = frozenset({
+    # FEBRER 26\2A DESENA, Dermofarm 2001447268 (vence 07/05/2026).
+    "6c284361bddf20b9fac83e5ba1a0cdba4faaac9233ec9a64870d571076122dbc",
+    # ABRIL 26\1A DESENA, Dermofarm 2001460626 (vence 25/06/2026).
+    "35c0703bcaa1a305f798a5067eefb91ee8cec29de25b195b307a209256631376",
+})
+
 FARMACIA_ESPERADA = "PIO"
 BUCKET_FACTURAS = "facturas-pdf"
 TABLA_DOCUMENTOS = "documentos_facturas"
@@ -332,10 +343,101 @@ def obtener_carpetas_mensuales_validas() -> list[Path]:
     ]
 
 
+def obtener_facturas_incluidas_fuera_de_alcance() -> list[Path]:
+    """
+    PDF de PIO (no RITA) fuera del alcance (carpeta mensual anterior
+    al corte o subcarpeta excluida) cuyo SHA-256 esta en
+    SHA_INCLUIDOS_FUERA_DE_ALCANCE. Solo se calcula el hash de los PDF
+    fuera del alcance. Un sha con mas de un PDF fuera del alcance no
+    se admite (falla cerrado); un PDF que no se puede leer, tampoco.
+    """
+
+    if not SHA_INCLUIDOS_FUERA_DE_ALCANCE:
+        return []
+
+    por_sha: dict[str, list[Path]] = {}
+
+    for carpeta in RUTA_FACTURAS.iterdir():
+        if not carpeta.is_dir():
+            continue
+
+        fecha_carpeta = obtener_fecha_carpeta_mes(
+            carpeta.name
+        )
+
+        if fecha_carpeta is None:
+            continue
+
+        for archivo in carpeta.rglob("*"):
+            if (
+                not archivo.is_file()
+                or archivo.suffix.lower() != ".pdf"
+                or es_factura_rita(archivo)
+            ):
+                continue
+
+            fuera_de_alcance = (
+                fecha_carpeta < FECHA_INICIO_IMPORTACION
+                or subcarpeta_excluida(
+                    archivo.relative_to(
+                        RUTA_FACTURAS
+                    ).parts
+                )
+            )
+
+            if not fuera_de_alcance:
+                continue
+
+            try:
+                archivo_hash = calcular_hash_archivo(
+                    archivo
+                )
+            except OSError as error:
+                logger.warning(
+                    "PDF fuera del alcance no legible, no se admite | "
+                    "Archivo: %s | Error: %s",
+                    archivo.relative_to(RUTA_FACTURAS),
+                    type(error).__name__,
+                )
+                continue
+
+            if archivo_hash in SHA_INCLUIDOS_FUERA_DE_ALCANCE:
+                por_sha.setdefault(
+                    archivo_hash,
+                    [],
+                ).append(archivo)
+
+    incluidas: list[Path] = []
+
+    for archivo_hash, rutas in sorted(por_sha.items()):
+        if len(rutas) != 1:
+            logger.error(
+                "SHA incluido con varios PDF fuera del alcance, "
+                "ninguno se admite | SHA: %s | PDF: %s",
+                archivo_hash[:12],
+                len(rutas),
+            )
+            continue
+
+        logger.info(
+            "PDF fuera del alcance admitido por su sha | "
+            "Archivo: %s | SHA: %s",
+            rutas[0].relative_to(RUTA_FACTURAS),
+            archivo_hash[:12],
+        )
+
+        incluidas.append(
+            rutas[0]
+        )
+
+    return incluidas
+
+
 def obtener_facturas_pdf() -> list[Path]:
     """
     Localiza todos los PDF desde abril de 2026, salvo los de las
-    subcarpetas excluidas (SUBCARPETAS_EXCLUIDAS).
+    subcarpetas excluidas (SUBCARPETAS_EXCLUIDAS), mas los de fuera
+    del alcance admitidos por su sha (SHA_INCLUIDOS_FUERA_DE_ALCANCE).
 
     Recorre las carpetas de las decenas y cualquier
     otra subcarpeta existente dentro del mes.
@@ -365,6 +467,10 @@ def obtener_facturas_pdf() -> list[Path]:
                 facturas.append(
                     archivo
                 )
+
+    facturas.extend(
+        obtener_facturas_incluidas_fuera_de_alcance()
+    )
 
     facturas.sort(
         key=lambda archivo: str(

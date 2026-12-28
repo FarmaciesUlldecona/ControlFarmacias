@@ -10,6 +10,10 @@ Patron de pruebas/auditoria_56/desplegar_56.py:
   esperado; la entrada de linea de ordenes exige ademas ese commit ya subido al main del remoto;
 - exige el json del preflight de la 57 de la ventana: PRECONDICIONES_OK, el mismo proyecto, el mismo sha256 y
   capturado hace menos de 3 horas;
+- quien despliega tiene que ser postgres (ORDEN DE PIO del 2026-12-24): lo primero tras conectar, antes de las
+  precondiciones, ``current_user`` = ``QUIEN_DESPLIEGA``; si no, rollback y parada sin tocar nada. Asi la excepcion de
+  la 2AX para los objetos de la 56B (precondicion 8: pueden ser de quien despliega) solo vale si quien despliega es
+  postgres. El ensayo local cambia ``QUIEN_DESPLIEGA`` por el rol que imita al postgres de Supabase;
 - revalida las precondiciones dentro de la misma transaccion; error -> rollback y parada; nunca reintenta;
 - postcondiciones dentro de la transaccion: la funcion invoker y solo EXECUTE de cf_lectura, las tres vistas
   security_invoker y solo SELECT de cf_lectura, cf_abonos_avisos_lista() borrada, el recalculo, el trigger y la RPC
@@ -37,6 +41,8 @@ from urllib.parse import unquote, urlparse
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_REF = "vklaiuytvegkelgyspxc"
 ANTIGUEDAD_MAXIMA_PREFLIGHT = timedelta(hours=3)
+# Quien despliega en produccion (ORDEN DE PIO del 2026-12-24). Solo el ensayo local lo cambia.
+QUIEN_DESPLIEGA = "postgres"
 
 
 def _cargar(nombre: str, fichero: str):
@@ -98,8 +104,8 @@ PRECONDICIONES = (
     "(select count(*)=0 from public.documentos_facturas where bloqueado_por is not null "
     "  or bloqueado_hasta>now() or estado_lectura='NORMALIZANDO'),"
     # 8. 2AX: ningun objeto de public con propietario distinto de postgres. Solo los de la 56B pueden ser de quien
-    #    despliega: en produccion es postgres; en el ensayo, la imitacion del postgres de Supabase, propietaria de lo
-    #    que creo desplegar_56. Todo lo demas de public, de postgres.
+    #    despliega: en produccion es postgres (main lo exige antes, QUIEN_DESPLIEGA); en el ensayo, la imitacion del
+    #    postgres de Supabase, propietaria de lo que creo desplegar_56. Todo lo demas de public, de postgres.
     "(select count(*)=0 from pg_class c where c.relnamespace='public'::regnamespace "
     "  and c.relkind in ('r','p','v','m','S','f') and pg_get_userbyid(c.relowner)<>'postgres' "
     f"  and not (c.relname = any({_lista(S.RELACIONES)}) and pg_get_userbyid(c.relowner) = current_user)) and "
@@ -254,6 +260,10 @@ def main(commit: str, esperado: str, preflight: Path, salida: Path) -> None:
     try:
         with conn.cursor() as cur:
             cur.execute("set local lock_timeout='5s'; set local statement_timeout='120s'")
+            cur.execute("select current_user")
+            registro["quien_despliega"] = cur.fetchone()[0]
+            if registro["quien_despliega"] != QUIEN_DESPLIEGA:
+                raise RuntimeError(f"QUIEN_DESPLIEGA_NO_ES_{QUIEN_DESPLIEGA.upper()}:{registro['quien_despliega']}")
             cur.execute(PRECONDICIONES)
             pre = cur.fetchone()
             registro["precondiciones"] = list(pre)
@@ -281,7 +291,8 @@ def main(commit: str, esperado: str, preflight: Path, salida: Path) -> None:
         conn.close()
         registro["fin_utc"] = datetime.now(timezone.utc).isoformat()
         salida.write_text(json.dumps(registro, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: registro.get(k) for k in ("resultado", "sha256_lf", "precondiciones", "postcondiciones")},
+    print(json.dumps({k: registro.get(k) for k in ("resultado", "quien_despliega", "sha256_lf", "precondiciones",
+                                                     "postcondiciones")},
                      ensure_ascii=False))
     if registro["resultado"] != "APLICADA":
         raise SystemExit(registro.get("error"))

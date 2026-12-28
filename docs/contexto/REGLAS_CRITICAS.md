@@ -1,6 +1,9 @@
 # Reglas críticas
 
-Actualizado: 2026-12-24 (orquestador 0.13.0: `--sha` en todo FACTURES PIO y la IA sin las subcarpetas excluidas de
+Actualizado: 2026-12-28 (`desplegar_57` exige que quien despliega sea `postgres`, orden de Pio del 24/12; la
+importación admite por su sha los PDF de PIO de una lista cerrada fuera del alcance, opción 3, decisión de Pio; ventana
+del 28/12 con la opción 2);
+2026-12-24 (orquestador 0.13.0: `--sha` en todo FACTURES PIO y la IA sin las subcarpetas excluidas de
 la importación; decisiones de Pio; promoción de `AUTO_OK` sin el SÍ de Pio aprobada en diseño, sin código, decisiones
 de Pio; migración 57 PREPARADA, NO APLICADA: la aplicación de abonos la lee `cf_lectura`, y el recálculo de la 56B
 guarda el documento del abono, decisión de Pio; acceso remoto a la web por Cloudflare Tunnel + Access, decisión de
@@ -367,7 +370,17 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
       - **selector local:** los PDF de PIO del Drive desde el 2026-04-01 y sin RITA, como la importación, del mes
         más reciente al más antiguo. **Desde la 0.13.0 (DECISIÓN DE PIO, 2026-12-23), sin `SUBCARPETAS_EXCLUIDAS`:**
         la exclusión de `ABRIL 26\1A DESENA` (decisión de Pio del 2026-11-23, por la factura de Alliance de 21-31/03)
-        se mantiene para la importación de la noche (`importar_facturas_drive.py` no cambia), pero no para la IA. Los
+        se mantiene para la importación de la noche, pero no para la IA. **Importación de PDF, excepción por sha
+        (opción 3, DECISIÓN DE PIO, 2026-12-28):** `SHA_INCLUIDOS_FUERA_DE_ALCANCE` de `importar_facturas_drive.py`
+        es una lista cerrada en el código (`frozenset`) de PDF de PIO que la importación admite aunque estén en una
+        carpeta mensual anterior al corte o en una subcarpeta excluida. Nunca RITA. Si un sha da más de un PDF fuera
+        del alcance, no se admite ninguno, y un PDF fuera del alcance que no se puede leer tampoco. Solo se calcula el
+        hash de los PDF fuera del alcance. Nada más cambia: el corte, `SUBCARPETAS_EXCLUIDAS`, el registro
+        (`PENDIENTE`), Storage y el índice son los de siempre. Empieza con dos: los de Dermofarm
+        `FEBRER 26\2A DESENA\DERMOFARM VTO 7.5.26 PIO.pdf` (`6c284361bddf…`) y
+        `ABRIL 26\1A DESENA\DERMOFARM VTO 24.6.26 PIO.pdf` (`35c0703bcaa1…`). Añadir uno es cambio de código con su
+        commit. `manifiesto_pio.clasificar_ruta_indice` (solo lo usan el despliegue 2H y tests) sigue clasificando esas
+        rutas como `EXCLUIDO`. Los
         documentos que reconoce un lector con autoridad siguen apartados (`CON_LECTOR`), como siempre. El PDF
         retirado se mira contra todos los PDF de PIO de FACTURES PIO, también los de fuera del recorrido. **Desde la 0.11.0 (DECISIONES DE PIO,
         2026-12-22):** solo los que reconoce un lector **con autoridad productiva** quedan `CON_LECTOR` y no van a la
@@ -914,6 +927,10 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           extracto confirme el cargo del 23/12. El del 16/04 (2700279906), cuando estén guardadas las dos facturas de
           Dermofarm que faltan (`FEBRER 26\2A DESENA\DERMOFARM VTO 7.5.26 PIO.pdf` y
           `ABRIL 26\1A DESENA\DERMOFARM VTO 24.6.26 PIO.pdf`): sin ellas iría al cargo del 04/07, que no es el suyo.
+          **DECISIONES DE PIO, 2026-12-28:** la ventana del 28/12 va con la opción 2 (tanda 3 solo con 2001498173,
+          56B y 57, el abono del 17/07). Esas dos facturas las registra la importación de la noche por la excepción por
+          sha (opción 3, en «Importación de PDF» abajo); después de que la noche las registre, tanda 4 con las dos y
+          el abono del 16/04.
 
         **Migración 57: PREPARADA, NO APLICADA (código del 2026-12-24; diseño B de las DECISIONES DE PIO del
         2026-12-23).** `sql/migrations/57_cf_abonos_lectura_cf_lectura.sql`, con su rollback. Exige la 56B
@@ -935,8 +952,9 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         **Ventana única 56B + 57** (pendiente de Pio; flags apagados): `pruebas/auditoria_56/preflight_readonly.py` →
         `desplegar_56.py` (con su postcheck: sin lectores) → `pruebas/auditoria_57/preflight_readonly.py precondiciones
         <salida>` (exige la 56B como la deja su postcheck, la 57 sin aplicar y el CIF normalizado) →
-        `desplegar_57.py <commit> <sha256> <preflight_57.json> <salida>` (precondiciones y postcondiciones en la
-        transacción; postcheck incluido: función invoker y `cf_lectura` su único beneficiario, vistas solo `SELECT` de
+        `desplegar_57.py <commit> <sha256> <preflight_57.json> <salida>` (lo primero tras conectar, quien despliega
+        tiene que ser `postgres`, ORDEN DE PIO del 2026-12-24: si no, `QUIEN_DESPLIEGA_NO_ES_POSTGRES` y rollback sin
+        tocar nada; precondiciones y postcondiciones en la transacción; postcheck incluido: función invoker y `cf_lectura` su único beneficiario, vistas solo `SELECT` de
         `cf_lectura`, `cf_abonos_avisos_lista()` borrada, recálculo, trigger, RPC y tabla de estado sin cambios y sin
         beneficiarios, aplicación, recuentos, privilegios por defecto y huella del resto del esquema iguales que en el
         preflight) → `promover_abonos.py plan` / `aplicar` (sigue funcionando tras la 57). El postcheck de la 56 ya no
