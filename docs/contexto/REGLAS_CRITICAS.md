@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-28 (`desplegar_57` exige que quien despliega sea `postgres`, orden de Pio del 24/12; la
+Actualizado: 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY, aprobado por Pio el
+24/12); 2026-12-28 (`desplegar_57` exige que quien despliega sea `postgres`, orden de Pio del 24/12; la
 importación admite por su sha los PDF de PIO de una lista cerrada fuera del alcance, opción 3, decisión de Pio; ventana
 del 28/12 con la opción 2);
 2026-12-24 (orquestador 0.13.0: `--sha` en todo FACTURES PIO y la IA sin las subcarpetas excluidas de
@@ -94,6 +95,24 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   2026-12-19):** ningún script nuevo (tampoco en `C:\ControlFarmacias\evidencias_*`) se ejecuta contra producción
   sin estar probado en PG17 local, commiteado con su revisor y subido. Ejemplos: `pruebas/auditoria_noche/
   revisar_noche.py` y `pruebas/auditoria_54/flags_54_readonly.py` (`e4264ba`).
+- **Detalle de conciliación albarán por albarán (APROBADO POR PIO el 2026-12-24):**
+  `pruebas/auditoria_conciliacion/detalle_conciliacion.py factura <numero> <carpeta>` o `noche <AAAA-MM-DD>
+  <carpeta>` (las apartadas de esa noche). Es READ_ONLY por la puerta del 2AT, con la puerta git y la salida fuera
+  de cualquier repositorio.
+  - Da el veredicto de la simulación de la noche (`simular_conciliacion`).
+  - Por cada línea del PDF, con el motor de la noche (`construir_detalles`, `valores_por_linea`): con qué albarán
+    casó, el importe del PDF frente al de Farmatic y la diferencia.
+  - Para cada línea que no casa, pistas: albaranes con el mismo número en la ventana o en otra fecha, por importe
+    (±3 días), reservados por otra factura (R15) o ausentes en Farmatic.
+  - Los albaranes del proveedor de la ventana que no tienen línea.
+  - No decide ni cambia nada. Solo PIO (`FARMACIA_NO_HABILITADA`), y la factura tiene que ser única. Si el número de
+    un albarán está en una línea de una factura de otra farmacia, o lo reserva una factura de otra farmacia, sale
+    «(otra farmacia)», sin su número.
+  - Sin el nombre del fichero, la descripción de la línea ni las observaciones del albarán. De los albaranes de
+    Farmatic, solo el id de proveedor, nunca su nombre, porque un proveedor puede ser una persona física. De un fallo del motor
+    o de la simulación, solo el tipo de excepción y su código (un token en mayúsculas con guion bajo), nunca el
+    resto del mensaje.
+  - Ensayo en `test_integracion_pg17_detalle_conciliacion.py`.
 - **`C:\GoogleDrive` (DECISIÓN DE PIO, 2026-12-09):** no se borra, mueve ni sobrescribe ningún fichero de
   `C:\GoogleDrive` sin el OK expreso de Pio **para ese fichero concreto** (nombrando fichero, carpeta y sha), ni
   siquiera una copia idéntica; un «bórralo» genérico de otra tarea no vale. Copiar o reponer un fichero en Drive

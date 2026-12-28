@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-28 (`desplegar_57` exige que despliegue `postgres`, orden de Pio; la importación admite por
+Actualizado: 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY); 2026-12-28
+(`desplegar_57` exige que despliegue `postgres`, orden de Pio; la importación admite por
 su sha una lista cerrada de PDF de PIO fuera del alcance, opción 3, decisión de Pio; ventana 56B + 57 el 28/12 a las
 17:00 con la opción 2); 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
 sin las subcarpetas excluidas de la importación; migración 57 PREPARADA, NO APLICADA, con la corrección del
@@ -764,6 +765,10 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   de Dermofarm que faltan, y en el Drive cada sha da exactamente un PDF. Tests en `tests/facturas/test_corte_abril_2026.py`.
   La primera noche tras el push las registra (`PENDIENTE`) y la noche las deja `PROVEEDOR_NO_SOPORTADO`. Después,
   tanda 4 con las dos y el abono del 16/04 (Pio).
+- **Detalle de conciliación albarán por albarán (2026-12-28; aprobado por Pio el 24/12):**
+  `pruebas/auditoria_conciliacion/detalle_conciliacion.py` 1.0.0, READ_ONLY (detalle en REGLAS, «Seguridad y
+  operación»). Ensayo en PG17: `test_integracion_pg17_detalle_conciliacion.py` (15). Aún no se ha ejecutado contra
+  producción.
 - **Lector IA, orquestador 0.12.1 (orden de Pio, 2026-12-23):** la pasada de las 16:00 del 23/12 encontró el Excel
   abierto por Pio; su informe decía `REESCRITO`, pero Windows no dejó sustituirlo, quedó `revision_ia.xlsx.tmp` y la
   pasada se cayó antes de las sumas. Ahora el informe dice `NO_REESCRITO:EXCEL_ABIERTO`, no queda el `.tmp`, el
