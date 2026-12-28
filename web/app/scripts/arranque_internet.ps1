@@ -5,66 +5,83 @@
 # - Si existe el fichero de parada (PARAR_INTERNET, lo crea parar_internet.ps1): sale sin arrancar.
 # - Lanza "npm run start:internet" en web\app. Si el proceso termina, espera 30 s y lo relanza.
 #   Maximo 5 relanzamientos por hora; si se supera, sale y lo anota.
-# - Una sola instancia a la vez (mutex global).
+# - Una sola instancia por puerto (mutex global).
 # - Registro: solo fecha, hora, evento y codigo de salida. Nunca la salida de npm ni del servidor, ni .env*,
 #   cookies, tokens o datos. Rotacion: si pasa de 1 MB, se renombra a .old.
 # - No lee ni muestra .env.web (lo lee el propio servidor).
+#
+# Modo prueba (H10-3b; sin estos parametros el comportamiento normal no cambia):
+#   -Puerto <n>  -CarpetaLog <carpeta>  -ComandoPrueba "<orden>" (se lanza con cmd /c en lugar de npm)
+#   -EsperaSegundos <n>  -MaxRelanzamientosHora <n>
+#
+# H10-3b: PowerShell no distingue mayusculas en los nombres de variable: ninguna variable del script puede
+# llamarse como un parametro (antes "$puerto = ..." escribia "libre" en [int]$Puerto y el script fallaba).
 #
 # Codigos de salida: 0 fichero de parada; 2 puerto ocupado; 3 limite de relanzamientos; 4 npm no encontrado;
 # 5 otra instancia en marcha; 6 no se pudo comprobar el puerto (falla cerrado).
 [CmdletBinding()]
 param(
   [int]$Puerto = 4747,
-  [string]$DirRegistro = 'C:\ControlFarmacias\logs_web',
+  [string]$CarpetaLog = 'C:\ControlFarmacias\logs_web',
+  [string]$ComandoPrueba = '',
   [int]$EsperaSegundos = 30,
   [int]$MaxRelanzamientosHora = 5
 )
 
 $ErrorActionPreference = 'Stop'
-$DirApp = Split-Path -Parent $PSScriptRoot
-$Registro = Join-Path $DirRegistro 'arranque_internet.log'
-$FicheroParada = Join-Path $DirRegistro 'PARAR_INTERNET'
+$rutaApp = Split-Path -Parent $PSScriptRoot
+$rutaRegistro = Join-Path $CarpetaLog 'arranque_internet.log'
+$rutaParada = Join-Path $CarpetaLog 'PARAR_INTERNET'
 
 function Write-RegistroInternet {
-  param([string]$Evento, [string]$Codigo = '')
+  param([string]$Evento, [string]$Resultado = '')
   try {
-    if (-not (Test-Path -LiteralPath $DirRegistro)) { New-Item -ItemType Directory -Force -Path $DirRegistro | Out-Null }
-    if ((Test-Path -LiteralPath $Registro) -and ((Get-Item -LiteralPath $Registro).Length -gt 1MB)) {
-      Move-Item -LiteralPath $Registro -Destination ($Registro + '.old') -Force
+    if (-not (Test-Path -LiteralPath $CarpetaLog)) { New-Item -ItemType Directory -Force -Path $CarpetaLog | Out-Null }
+    if ((Test-Path -LiteralPath $rutaRegistro) -and ((Get-Item -LiteralPath $rutaRegistro).Length -gt 1MB)) {
+      Move-Item -LiteralPath $rutaRegistro -Destination ($rutaRegistro + '.old') -Force
     }
-    $linea = '{0} {1} codigo={2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Evento, $Codigo
-    Add-Content -LiteralPath $Registro -Value $linea -Encoding UTF8
+    $linea = '{0} {1} codigo={2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Evento, $Resultado
+    Add-Content -LiteralPath $rutaRegistro -Value $linea -Encoding UTF8
   } catch { }
 }
 
-function Test-PuertoOcupado {
-  # Cualquier direccion local (no solo 127.0.0.1). Si no se puede comprobar, se trata como ocupado (falla cerrado).
+function Get-EstadoPuerto {
+  # Devuelve exactamente una cadena: 'ocupado', 'libre' o 'desconocido'. Cualquier direccion local, no solo
+  # 127.0.0.1. Si no se puede comprobar: 'desconocido' (falla cerrado).
   try {
-    $c = @(Get-NetTCPConnection -State Listen -LocalPort $Puerto -ErrorAction SilentlyContinue)
-    if ($c.Count -gt 0) { return 'ocupado' }
+    $conexiones = @(Get-NetTCPConnection -State Listen -LocalPort $Puerto -ErrorAction SilentlyContinue)
+    if ($conexiones.Count -gt 0) { return 'ocupado' }
     return 'libre'
   } catch { return 'desconocido' }
 }
 
-# Una sola instancia del bucle (tambien entre la tarea programada y un -Reanudar manual).
-$mutex = New-Object System.Threading.Mutex($false, 'Global\ControlFarmacias_arranque_internet')
-$propio = $false
-try { $propio = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $propio = $true }
-if (-not $propio) { Write-RegistroInternet 'salida_otra_instancia_en_marcha' '5'; exit 5 }
+# Una sola instancia del bucle por puerto (tambien entre la tarea programada y un -Reanudar manual).
+$mutex = New-Object System.Threading.Mutex($false, ('Global\ControlFarmacias_arranque_internet_' + $Puerto))
+$mutexPropio = $false
+try { $mutexPropio = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mutexPropio = $true }
+if (-not $mutexPropio) { Write-RegistroInternet 'salida_otra_instancia_en_marcha' '5'; exit 5 }
 
 try {
-  $npm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
-  if ($null -eq $npm) { Write-RegistroInternet 'salida_npm_no_encontrado' '4'; exit 4 }
+  if ($ComandoPrueba -ne '') {
+    $ejecutable = $env:ComSpec
+    $argumentos = @('/d', '/c', $ComandoPrueba)
+    Write-RegistroInternet ('modo_prueba puerto=' + $Puerto)
+  } else {
+    $npm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
+    if ($null -eq $npm) { Write-RegistroInternet 'salida_npm_no_encontrado' '4'; exit 4 }
+    $ejecutable = $npm.Source
+    $argumentos = @('run', 'start:internet')
+  }
 
   $relanzamientos = @()
-  $primera = $true
+  $esPrimera = $true
   while ($true) {
-    if (Test-Path -LiteralPath $FicheroParada) { Write-RegistroInternet 'salida_fichero_parada' '0'; exit 0 }
-    $puerto = Test-PuertoOcupado
-    if ($puerto -eq 'ocupado') { Write-RegistroInternet ('salida_puerto_ocupado puerto=' + $Puerto) '2'; exit 2 }
-    if ($puerto -eq 'desconocido') { Write-RegistroInternet ('salida_puerto_no_comprobable puerto=' + $Puerto) '6'; exit 6 }
+    if (Test-Path -LiteralPath $rutaParada) { Write-RegistroInternet 'salida_fichero_parada' '0'; exit 0 }
+    $estadoPuerto = Get-EstadoPuerto
+    if ($estadoPuerto -eq 'ocupado') { Write-RegistroInternet ('salida_puerto_ocupado puerto=' + $Puerto) '2'; exit 2 }
+    if ($estadoPuerto -ne 'libre') { Write-RegistroInternet ('salida_puerto_no_comprobable puerto=' + $Puerto) '6'; exit 6 }
 
-    if (-not $primera) {
+    if (-not $esPrimera) {
       $haceUnaHora = (Get-Date).AddHours(-1)
       $relanzamientos = @($relanzamientos | Where-Object { $_ -ge $haceUnaHora })
       if ($relanzamientos.Count -ge $MaxRelanzamientosHora) {
@@ -76,23 +93,23 @@ try {
     }
 
     Write-RegistroInternet 'arranque_start_internet'
-    $codigo = ''
+    $codigoProceso = ''
     try {
       # Sin redirigir la salida: nada de npm ni del servidor llega al registro.
-      $p = Start-Process -FilePath $npm.Source -ArgumentList 'run', 'start:internet' -WorkingDirectory $DirApp -NoNewWindow -PassThru
-      $null = $p.Handle # necesario en PowerShell 5.1 para leer ExitCode despues
-      $p.WaitForExit()
-      $codigo = [string]$p.ExitCode
+      $proceso = Start-Process -FilePath $ejecutable -ArgumentList $argumentos -WorkingDirectory $rutaApp -NoNewWindow -PassThru
+      $null = $proceso.Handle # necesario en PowerShell 5.1 para leer ExitCode despues
+      $proceso.WaitForExit()
+      $codigoProceso = [string]$proceso.ExitCode
     } catch {
-      $codigo = 'error_al_lanzar'
+      $codigoProceso = 'error_al_lanzar'
     }
-    Write-RegistroInternet 'proceso_terminado' $codigo
-    $primera = $false
+    Write-RegistroInternet 'proceso_terminado' $codigoProceso
+    $esPrimera = $false
 
-    if (Test-Path -LiteralPath $FicheroParada) { Write-RegistroInternet 'salida_fichero_parada' '0'; exit 0 }
+    if (Test-Path -LiteralPath $rutaParada) { Write-RegistroInternet 'salida_fichero_parada' '0'; exit 0 }
     Start-Sleep -Seconds $EsperaSegundos
   }
 } finally {
-  if ($propio) { try { $mutex.ReleaseMutex() } catch { } }
+  if ($mutexPropio) { try { $mutex.ReleaseMutex() } catch { } }
   $mutex.Dispose()
 }
