@@ -461,6 +461,7 @@ export function candidatosSustitucion(ctx: ContextoCashflow, vencimientos: reado
       if (v.importe === null || v.fecha_vencimiento === null || v.vencimiento_orden === null || v.vencimiento_orden === undefined) continue;
       if (v.cargo_negativo || v.sentido !== (c.sentido === 'SALIDA' ? 'CARGO' : 'ABONO')) continue;
       if (v.fuera_del_banco === true) continue; // H7-S4: no pasa por el banco: nunca sustituye a un apunte
+      if (v.abono_neto_negativo === true) continue; // M56B: neto negativo tras abonos: fuera hasta revisarlo
       if (usados.has(`${v.factura_id}|${v.vencimiento_orden}`)) continue;
       if (!decenas.includes(decenaDe(v.fecha_vencimiento.slice(0, 10)))) continue;
       const mismo = (comercial !== null && v.proveedor_comercial === comercial)

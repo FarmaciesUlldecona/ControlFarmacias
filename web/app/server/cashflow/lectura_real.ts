@@ -776,7 +776,10 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, todos: rea
   // H7-S4: los que no pasan por el banco (esFueraDelBanco: marca S4 + CIF de Fedefarma), con cualquier fecha: solo su
   // recuento. No entran en ninguna otra clave (ni futuros ni decenas reales sin pagar; no_localizados sigue en 0).
   out.vencimientos_fuera_del_banco = r.fuera.venc_fuera_del_banco.length;
-  const vencimientos = todos.filter((v) => v.fuera_del_banco !== true);
+  // M56B: neto negativo tras abonos de Dermofarm (fuera del cálculo): solo su recuento, y solo si hay alguno (clave ausente con 0).
+  const netoNeg = r.fuera.venc_abono_neto_negativo?.length ?? 0;
+  if (netoNeg > 0) out.vencimientos_abono_neto_negativo = netoNeg;
+  const vencimientos = todos.filter((v) => v.fuera_del_banco !== true && v.abono_neto_negativo !== true);
   const L = r.vistas[CUENTA_VENCIMIENTOS]?.ultima_real ?? null;
   const finReal = L === null ? null : finDecena(L);
   out.vencimientos_futuros_disponible = L !== null;

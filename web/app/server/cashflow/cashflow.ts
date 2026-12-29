@@ -841,6 +841,10 @@ export interface VencimientoCashflow {
   marca_vencimiento?: MarcaVencimiento | null;
   /** H7-S4: no pasa por el banco (esFueraDelBanco): fuera de todo el cálculo (fuera.venc_fuera_del_banco). Ausente = false. */
   fuera_del_banco?: boolean;
+  /** M56B: abono de Dermofarm aplicado a su cargo del día (resta con él; nunca «abono pendiente»). Ausente = false. */
+  abono_aplicado?: boolean;
+  /** M56B: cargo o abono de un día con neto negativo: fuera del cálculo hasta revisarlo (fuera.venc_abono_neto_negativo). */
+  abono_neto_negativo?: boolean;
 }
 /** H7-LAB-1: marcas de origen del vencimiento (solo se muestran; no cambian ningún cálculo). */
 export const MARCAS_VENCIMIENTO = ['DERIVADO:R14', 'DERIVADO:PLAZO', 'DECLARADO:PIO'] as const;
@@ -1149,6 +1153,11 @@ export interface FueraDeCashflow {
    * reales sin pagar, plazos, comparación con el Excel, avisos), con cualquier fecha, sentido o importe.
    */
   venc_fuera_del_banco: VencimientoCashflow[];
+  /**
+   * M56B: cargo y abonos de Dermofarm de un día con neto negativo: fuera de todo el cálculo hasta revisarlo (aviso
+   * naranja). Ausente si no hay ninguno (los resultados de siempre no cambian).
+   */
+  venc_abono_neto_negativo?: VencimientoCashflow[];
 }
 export interface EstadoImportacion {
   vigente: ImportacionCashflow | null;
@@ -1410,7 +1419,10 @@ export function calcularCashflow(
     }): ResultadoCashflow {
   // H7-S4: los que no pasan por el banco se apartan antes de cualquier regla (ninguna los ve).
   const vencFueraDelBanco = entrada.vencimientos.filter((v) => v.fuera_del_banco === true);
-  const dto = vencFueraDelBanco.length === 0 ? entrada : { ...entrada, vencimientos: entrada.vencimientos.filter((v) => v.fuera_del_banco !== true) };
+  // M56B: cargo y abonos de Dermofarm de un día con neto negativo: fuera del saldo hasta revisarlo (decisión de Pío).
+  const vencNetoNegativo = entrada.vencimientos.filter((v) => v.fuera_del_banco !== true && v.abono_neto_negativo === true);
+  const dto = vencFueraDelBanco.length === 0 && vencNetoNegativo.length === 0 ? entrada
+    : { ...entrada, vencimientos: entrada.vencimientos.filter((v) => v.fuera_del_banco !== true && v.abono_neto_negativo !== true) };
   const config = dto.config ?? CONFIG_CASHFLOW;
   const reglaVenc: ReglaVencimientos = dto.regla_vencimientos ?? 'FACTURA_MANDA';
   const tablaCif = dto.tablas?.conceptos_cif ?? CONCEPTOS_CON_CIF;
@@ -1455,6 +1467,7 @@ export function calcularCashflow(
     categorias_no_reconocidas: [], filas_no_reconocidas: 0, filas_decena_no_valida: 0,
     venc_sin_concepto: [], venc_no_suman: [], venc_solo_abono: [], venc_ambiguos: [], venc_sin_fecha: 0, venc_en_decenas_reales: [],
     venc_sin_fila: [], venc_abonos_pendientes: [], venc_fuera_del_banco: vencFueraDelBanco,
+    ...(vencNetoNegativo.length ? { venc_abono_neto_negativo: vencNetoNegativo } : {}),
   };
   const imp = estadoImportacion(dto.importaciones, hoy, config);
   // Solo la importación vigente (sin vigente, ninguna fila): nunca se mezclan importaciones.
@@ -1727,7 +1740,8 @@ export function calcularCashflow(
         // H7-LAB-1: con CIF sin fila en la asignación: no suma (bloque gris «Facturas sin fila del cashflow»).
         if (e.sinFila) { fuera.venc_sin_fila.push(v); continue; }
         // H7-LAB-1: abonos de una fila GANA_MAYOR de la tabla (laboratorios): no suman ni restan; bloque gris aparte.
-        if (e.fila?.e.tabla === true && e.fila.e.regla === 'GANA_MAYOR' && v.sentido === 'ABONO') { fuera.venc_abonos_pendientes.push(v); continue; }
+        // M56B: un abono de Dermofarm aplicado a su cargo del día no es «pendiente»: resta con su cargo (neto del día).
+        if (e.fila?.e.tabla === true && e.fila.e.regla === 'GANA_MAYOR' && v.sentido === 'ABONO' && v.abono_aplicado !== true) { fuera.venc_abonos_pendientes.push(v); continue; }
         if (e.linea === null) {
           if (e.n > 1) { fuera.venc_ambiguos.push(v); facturas.enlace.ambiguos += 1; }
           else { fuera.venc_sin_concepto.push(v); facturas.enlace.sin_concepto += 1; }

@@ -37,7 +37,7 @@
  * Solo sintaxis TypeScript borrable.
  */
 import { PATRON_CIF_FILA, cifParaGuardar, normalizarCifComparable } from '../cashflow/cif_fila.ts';
-import { TEXTO_FUERA_DEL_BANCO, sumaConocida, type EstadoPago, type Importe, type SentidoVencimiento, type VencimientoListado, type VencimientosDTO } from '../contrato.ts';
+import { TEXTO_FUERA_DEL_BANCO, avisoAbonoVisible, sumaConocida, type AbonosDermofarm, type EstadoPago, type Importe, type SentidoVencimiento, type VencimientoListado, type VencimientosDTO } from '../contrato.ts';
 
 // ---------------------------------------------------------------------------
 // Formas de pago
@@ -138,25 +138,37 @@ export function claveDe(v: { factura_id: string; orden: number | null }): string
 }
 
 /** Por qué un vencimiento no se puede marcar (regla previa de la web; la BD también lo impide). */
-export type MotivoNoMarcable = 'SIN_ORDEN' | 'SIN_FECHA' | 'SIN_IMPORTE' | 'FUERA_DEL_BANCO';
+export type MotivoNoMarcable = 'SIN_ORDEN' | 'SIN_FECHA' | 'SIN_IMPORTE' | 'FUERA_DEL_BANCO' | 'ABONO_APLICADO';
 export const TEXTO_NO_MARCABLE: Readonly<Record<MotivoNoMarcable, string>> = {
   SIN_ORDEN: 'no tiene número de orden en su factura: no se puede marcar',
   SIN_FECHA: 'no tiene fecha de vencimiento: no se puede marcar hasta que la tenga',
   SIN_IMPORTE: 'no tiene importe (importe pendiente): no se puede marcar hasta que se complete',
   FUERA_DEL_BANCO: 'no pasa por el banco: no se marca',
+  ABONO_APLICADO: 'abono aplicado a su cargo del día: se compensa al marcar el cargo',
 };
 export const TEXTO_NO_MARCABLE_PLURAL: Readonly<Record<MotivoNoMarcable, string>> = {
   SIN_ORDEN: 'no tienen número de orden en su factura: no se pueden marcar',
   SIN_FECHA: 'no tienen fecha de vencimiento: no se pueden marcar hasta que la tengan',
   SIN_IMPORTE: 'no tienen importe (importe pendiente): no se pueden marcar hasta que se complete',
   FUERA_DEL_BANCO: 'no pasan por el banco: no se marcan',
+  ABONO_APLICADO: 'son abonos aplicados a su cargo del día: se compensan al marcar el cargo',
 };
 /** H7-S4: el vencimiento no pasa por el banco (esFueraDelBanco del contrato). */
 export function esFueraDelBancoV(v: Pick<VencimientoListado, 'fuera_del_banco'>): boolean {
   return v.fuera_del_banco === true;
 }
-export function motivoNoMarcable(v: Pick<VencimientoListado, 'factura_id' | 'orden' | 'fecha_vencimiento' | 'importe' | 'fuera_del_banco'>): MotivoNoMarcable | null {
+/** M56B: fila de un abono de Dermofarm aplicado a su cargo del día (cf_vencimientos_con_abonos). */
+export function esAbonoAplicado(v: Pick<VencimientoListado, 'origen'>): boolean {
+  return v.origen === 'APLICACION_ABONO';
+}
+/** M56B: cargo o abono de un día con neto negativo: fuera del saldo y de los totales hasta revisarlo (aviso naranja). */
+export function esNetoNegativoAbono(v: Pick<VencimientoListado, 'abono_neto_negativo'>): boolean {
+  return v.abono_neto_negativo === true;
+}
+export const TEXTO_NETO_NEGATIVO_ABONO = 'neto negativo tras los abonos: revisar (fuera de los totales)';
+export function motivoNoMarcable(v: Pick<VencimientoListado, 'factura_id' | 'orden' | 'fecha_vencimiento' | 'importe' | 'fuera_del_banco' | 'origen'>): MotivoNoMarcable | null {
   if (esFueraDelBancoV(v)) return 'FUERA_DEL_BANCO';
+  if (esAbonoAplicado(v)) return 'ABONO_APLICADO';
   if (claveDe(v) === null) return 'SIN_ORDEN';
   if (fechaDe(v) === null) return 'SIN_FECHA';
   if (v.importe === null) return 'SIN_IMPORTE';
@@ -244,8 +256,11 @@ export function estadoPago(fecha: string | null, forma: FormaEfectiva, marcado: 
 
 /** H6-3: texto del estado; un abono marcado es «compensado / cobrado (marcado a mano)». */
 export const TEXTO_ABONO_COMPENSADO = 'compensado / cobrado (marcado a mano)';
-export function textoEstadoPago(estado: EstadoPagoVencimiento, sentido: SentidoVencimiento): string {
-  return estado === 'PAGADO_MANUAL' && sentido === 'ABONO' ? TEXTO_ABONO_COMPENSADO : DICCIONARIO_ESTADOS[estado].texto;
+/** M56B: abono aplicado cuyo cargo del día está pagado. */
+export const TEXTO_ABONO_APLICADO_COMPENSADO = 'compensado con el pago del cargo';
+export function textoEstadoPago(estado: EstadoPagoVencimiento, sentido: SentidoVencimiento, aplicado = false): string {
+  if (estado === 'PAGADO_MANUAL' && sentido === 'ABONO') return aplicado ? TEXTO_ABONO_APLICADO_COMPENSADO : TEXTO_ABONO_COMPENSADO;
+  return DICCIONARIO_ESTADOS[estado].texto;
 }
 
 /** H6-3: forma por defecto al marcar: la del proveedor; un abono, COMPENSACION_ABONO. */
@@ -346,6 +361,27 @@ export interface FilaVencimientoPago extends VencimientoListado {
   marca: MarcaVista | null;
   /** H6-3: sentido CARGO con importe negativo: aviso «importe negativo: revisar» y fuera de los totales. */
   cargo_negativo: boolean;
+  /** M56B: abono aplicado con su cargo del día pagado: fecha de pago del cargo (Cashflow). Ausente en los demás. */
+  fecha_pago_cargo?: string;
+}
+
+/**
+ * M56B: estado de un abono aplicado = el de su cargo del día (vencimientos de las facturas del cargo, misma fecha,
+ * importe > 0): todos pagados → PAGADO_MANUAL «compensado con el pago del cargo» (fecha: la última de pago); si no, el
+ * del primer cargo sin pagar. Nunca se marca por sí mismo. Sin cargo: falla cerrado.
+ */
+function heredarEstadoAbonos(fs: FilaVencimientoPago[]): FilaVencimientoPago[] {
+  return fs.map((a) => {
+    if (!esAbonoAplicado(a) || !a.abono_aplicado) return a;
+    const ids = new Set(a.abono_aplicado.facturas_destino.map((d) => d.factura_id));
+    const dia = fechaDe(a);
+    const cargos = fs.filter((c) => !esAbonoAplicado(c) && ids.has(c.factura_id) && fechaDe(c) === dia && c.importe !== null && c.importe > 0);
+    if (cargos.length === 0) throw new Error(`ABONO_SIN_CARGO: ${a.factura_id}`);
+    const sinPagar = cargos.find((c) => c.estado_pago !== 'PAGADO_MANUAL' && c.estado_pago !== 'PAGADO_BANCO');
+    if (sinPagar) return { ...a, estado_pago: sinPagar.estado_pago };
+    const fechas = cargos.map((c) => c.marca?.fecha_pago ?? null).filter((x): x is string => x !== null).sort();
+    return { ...a, estado_pago: cargos[0].estado_pago, ...(fechas.length ? { fecha_pago_cargo: fechas[fechas.length - 1] } : {}) };
+  });
 }
 
 /**
@@ -354,7 +390,7 @@ export interface FilaVencimientoPago extends VencimientoListado {
  */
 export function filasPagos(vs: readonly VencimientoListado[], formas: ReadonlyMap<string, FormaPago>,
   marcas: ReadonlyMap<string, MarcaPago>, hoy: string): FilaVencimientoPago[] {
-  return vs.map((v) => {
+  return heredarEstadoAbonos(vs.map((v): FilaVencimientoPago => {
     const f = formaEfectiva(v.proveedor_cif_comparable, formas);
     const clave = claveDe(v);
     const m = clave === null ? null : marcas.get(clave) ?? null;
@@ -370,7 +406,7 @@ export function filasPagos(vs: readonly VencimientoListado[], formas: ReadonlyMa
       vencido: estaVencido(v.fecha_vencimiento, hoy),
       marca: m === null ? null : vistaMarca(m, dif),
     };
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -413,18 +449,25 @@ export interface TotalPeriodo {
   cargo_negativo: number;
   /** H7-S4: FUERA_DEL_BANCO (intereses de capital de Fedefarma): ni suman ni restan; solo se cuentan. */
   fuera_del_banco: number;
+  /** M56B: cargos y abonos de Dermofarm de un día con neto negativo: fuera de los totales hasta revisarlo. */
+  abono_neto_negativo: number;
 }
-export type FilaTotal = Pick<FilaVencimientoPago, 'fecha_vencimiento' | 'importe' | 'sentido' | 'estado_pago' | 'forma_pago'>;
+export type FilaTotal = Pick<FilaVencimientoPago, 'fecha_vencimiento' | 'importe' | 'sentido' | 'estado_pago' | 'forma_pago' | 'abono_neto_negativo'>;
 /** H7-S4: FUERA_DEL_BANCO no suma ni resta en ningún total ni cuenta en los avisos de lo que no suma. */
 const enBanco = <T extends { estado_pago?: EstadoPagoVencimiento }>(x: T) => x.estado_pago !== 'FUERA_DEL_BANCO';
-/** Recuentos de lo que no suma en un total (siempre a la vista). H7-S4: los FUERA_DEL_BANCO, solo en fuera_del_banco. */
-export function excluidosTotal(g0: readonly (Pick<FilaTotal, 'importe' | 'sentido'> & { estado_pago?: EstadoPagoVencimiento })[]): { sin_importe: number; sentido_no_documentado: number; cargo_negativo: number; fuera_del_banco: number } {
-  const g = g0.filter(enBanco);
+/** M56B: suma en los totales (en el banco y sin neto negativo de abonos). */
+const sumable = <T extends { estado_pago?: EstadoPagoVencimiento; abono_neto_negativo?: boolean }>(x: T) => enBanco(x) && !esNetoNegativoAbono(x);
+export type ExcluidosTotal = { sin_importe: number; sentido_no_documentado: number; cargo_negativo: number; fuera_del_banco: number; abono_neto_negativo: number };
+/** Recuentos de lo que no suma en un total (siempre a la vista). H7-S4: los FUERA_DEL_BANCO, solo en fuera_del_banco.
+ *  M56B: los de neto negativo tras abonos, solo en abono_neto_negativo. */
+export function excluidosTotal(g0: readonly (Pick<FilaTotal, 'importe' | 'sentido'> & { estado_pago?: EstadoPagoVencimiento; abono_neto_negativo?: boolean })[]): ExcluidosTotal {
+  const g = g0.filter(sumable);
   return {
     sin_importe: g.filter((x) => x.importe === null).length,
     sentido_no_documentado: g.filter((x) => x.importe !== null && x.sentido === 'NO_DOCUMENTADO').length,
     cargo_negativo: g.filter(esCargoNegativo).length,
-    fuera_del_banco: g0.length - g.length,
+    fuera_del_banco: g0.length - g0.filter(enBanco).length,
+    abono_neto_negativo: g0.filter((x) => enBanco(x) && esNetoNegativoAbono(x)).length,
   };
 }
 export type Periodo = 'semana' | 'mes';
@@ -437,7 +480,7 @@ export function bloqueTotal(fs: readonly FilaTotal[]): BloqueTotal {
   return bloque(fs);
 }
 function bloque(fs: readonly FilaTotal[]): BloqueTotal {
-  const suman = fs.filter((x) => enBanco(x) && x.importe !== null && x.sentido !== 'NO_DOCUMENTADO' && !esCargoNegativo(x));
+  const suman = fs.filter((x) => sumable(x) && x.importe !== null && x.sentido !== 'NO_DOCUMENTADO' && !esCargoNegativo(x));
   const cargos = sumaConocida(suman.filter((x) => x.sentido === 'CARGO').map((x) => x.importe)).suma;
   const abonos = sumaConocida(suman.filter((x) => x.sentido === 'ABONO').map((x) => -Math.abs(x.importe as number))).suma;
   const neto = sumaConocida([cargos, abonos].filter((x) => x !== null)).suma;
@@ -592,6 +635,9 @@ export interface PantallaVencimientosDTO {
   historial: EventoPagoVista[];
   /** Banco: sin datos bancarios en esta fase (gris). */
   pago: EstadoPago;
+  /** M56B: abonos de Dermofarm que no restan (REVISION naranja, SIN_FACTURA_PENDIENTE gris) y avisos de reasignación
+   *  visibles hoy (hasta que vence el cargo afectado). Ausente si no hay ninguno. */
+  abonos_dermofarm?: AbonosDermofarm;
 }
 
 export interface FuentePagos {
@@ -660,7 +706,11 @@ export function construirPantalla(dto: VencimientosDTO, f: FuentePagos | null,
     };
   }).sort((a, b) => a.fecha_vencimiento.localeCompare(b.fecha_vencimiento) || a.marca_id.localeCompare(b.marca_id));
   const mensaje = opciones.mensajeEscritura ?? null;
+  const ad = dto.abonos_dermofarm;
+  const avisosHoy = ad ? ad.avisos.filter((a) => avisoAbonoVisible(a, hoy)) : [];
+  const abonosDermofarm = ad && (ad.no_restan.length || avisosHoy.length) ? { no_restan: ad.no_restan, avisos: avisosHoy } : null;
   return {
+    ...(abonosDermofarm ? { abonos_dermofarm: abonosDermofarm } : {}),
     farmacia: dto.farmacia, generado_at: dto.generado_at, hoy, modo: opciones.modo,
     marcas_disponibles: mensaje === null, mensaje_escritura: mensaje,
     filas, marcas_huerfanas, a_revisar: filas.filter((f) => f.estado_pago === 'A_REVISAR').length + marcas_huerfanas.length,
@@ -733,10 +783,10 @@ export function validarConfirmacion(cuerpo: unknown): boolean {
 
 export interface ItemMarca { factura_id: string; vencimiento_orden: number; fecha_pago: string; forma: FormaPago; origen: OrigenMarca }
 export type CodigoRegla = 'VENCIMIENTO_NO_ENCONTRADO' | 'VENCIMIENTO_SIN_FECHA' | 'VENCIMIENTO_SIN_IMPORTE' | 'YA_PAGADO'
-  | 'FORMA_SIN_CIF' | 'NO_DOMICILIADO_PREVISTO' | 'NO_PASA_POR_BANCO';
+  | 'FORMA_SIN_CIF' | 'NO_DOMICILIADO_PREVISTO' | 'NO_PASA_POR_BANCO' | 'ABONO_APLICADO';
 const CODIGO_NO_MARCABLE: Readonly<Record<MotivoNoMarcable, CodigoRegla>> = {
   SIN_ORDEN: 'VENCIMIENTO_NO_ENCONTRADO', SIN_FECHA: 'VENCIMIENTO_SIN_FECHA', SIN_IMPORTE: 'VENCIMIENTO_SIN_IMPORTE',
-  FUERA_DEL_BANCO: 'NO_PASA_POR_BANCO',
+  FUERA_DEL_BANCO: 'NO_PASA_POR_BANCO', ABONO_APLICADO: 'ABONO_APLICADO',
 };
 type Preparado = { ok: true; items: ItemMarca[] } | { ok: false; codigo: CodigoRegla };
 

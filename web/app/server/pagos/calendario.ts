@@ -135,7 +135,7 @@ export function moverVista(vista: VistaCalendario, fecha: string, n: number): st
 // Agregación
 // ---------------------------------------------------------------------------
 
-export type FilaCalendario = Pick<FilaVencimientoPago, 'fecha_vencimiento' | 'importe' | 'sentido' | 'estado_pago' | 'forma_pago'>;
+export type FilaCalendario = Pick<FilaVencimientoPago, 'fecha_vencimiento' | 'importe' | 'sentido' | 'estado_pago' | 'forma_pago' | 'abono_neto_negativo'>;
 
 export interface ResumenCalendario {
   clave: string;
@@ -150,6 +150,8 @@ export interface ResumenCalendario {
   cargo_negativo: number;
   /** H7-S4: «No pasa por banco»: ni suman ni restan. */
   fuera_del_banco: number;
+  /** M56B: cargos y abonos de Dermofarm con neto negativo del día: fuera del total hasta revisarlo. */
+  abono_neto_negativo: number;
   peor: EstadoPagoVencimiento | null;
   color: ColorDia | null;
 }
@@ -218,10 +220,12 @@ export function resumenAnio(filas: readonly FilaCalendario[], anio: string): Mes
  * Texto de un periodo con pagos pero sin nada que sume (total null): lo que lo impide, nunca «—» ni 0. Prioridad:
  * importe pendiente > cargo con importe negativo > sentido no documentado. null si algo suma o no hay pagos.
  */
-export function textoSinTotal(r: Pick<ResumenCalendario, 'total' | 'sin_importe' | 'cargo_negativo' | 'sentido_no_documentado'> & { fuera_del_banco?: number }): { largo: string; corto: string } | null {
+export function textoSinTotal(r: Pick<ResumenCalendario, 'total' | 'sin_importe' | 'cargo_negativo' | 'sentido_no_documentado'> & { fuera_del_banco?: number; abono_neto_negativo?: number }): { largo: string; corto: string } | null {
   if (r.total.neto !== null) return null;
   if (r.sin_importe > 0) return { largo: 'importe pendiente', corto: 'pend.' };
   if (r.cargo_negativo > 0) return { largo: 'importe negativo', corto: 'neg.' };
+  // M56B: neto negativo tras abonos de Dermofarm (fuera hasta revisarlo).
+  if ((r.abono_neto_negativo ?? 0) > 0) return { largo: 'neto negativo: revisar', corto: 'neto neg.' };
   if (r.sentido_no_documentado > 0) return { largo: 'sentido no documentado', corto: 'no doc.' };
   // H7-S4: solo intereses de capital de Fedefarma (no pasan por el banco).
   if ((r.fuera_del_banco ?? 0) > 0) return { largo: 'no pasa por banco', corto: 'no banco' };
@@ -260,6 +264,8 @@ export interface ResumenPeriodo {
   cargo_negativo: number;
   /** H7-S4: «No pasa por banco»: ni suman ni restan. */
   fuera_del_banco: number;
+  /** M56B: neto negativo tras abonos de Dermofarm: fuera del total hasta revisarlo. */
+  abono_neto_negativo: number;
   /** Pagado + Domiciliado + Falta por pagar + Abonos = Total (al céntimo). */
   cuadra: boolean;
 }

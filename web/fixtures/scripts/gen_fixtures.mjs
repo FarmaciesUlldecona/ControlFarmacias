@@ -406,7 +406,7 @@ export function generarH7Real13() {
   const c = { ...comunes, facturas: [...comunes.facturas, ...FACTURAS_H7R13.map(filaFactura)], vencimientos: [...comunes.vencimientos, ...VENCIMIENTOS_H7R13] };
   return {
     facturas: construir.facturas(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
     detalles: Object.fromEntries(FACTURAS_H7R13.map((r) => [r.factura_id, construir.facturaDetalle(filasDetalle(r, VENCIMIENTOS_H7R13), GENERADO_AT)])),
   };
 }
@@ -444,10 +444,10 @@ const VENCIMIENTO_H7_LAB2 = {
 export function generarH7Lab2() {
   const c = { ...comunes, facturas: [...comunes.facturas, filaFactura(FACTURA_H7_LAB2)], vencimientos: [...comunes.vencimientos, VENCIMIENTO_H7_LAB2] };
   return {
-    inicio: construir.inicio(c, GENERADO_AT),
+    inicio: construir.inicio(conAbonos(c), GENERADO_AT),
     facturas: construir.facturas(c, GENERADO_AT),
     conciliacion: construir.conciliacionBandeja(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
     detalles: { [F12_SIN_REGLA]: construir.facturaDetalle(filasDetalle(FACTURA_H7_LAB2, [VENCIMIENTO_H7_LAB2]), GENERADO_AT) },
   };
 }
@@ -494,7 +494,91 @@ export function generarH7S4() {
   const c = { ...comunes, facturas: [...comunes.facturas, ...H7S4.map((x) => filaFactura(facturaH7S4(x)))], vencimientos: [...comunes.vencimientos, ...H7S4.map(vencimientoH7S4)] };
   return {
     facturas: construir.facturas(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(c, GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M56B: fuente de Vencimientos = cf_vencimientos_con_abonos (+ cf_abonos_aplicacion(), cf_abonos_aplicacion_pendiente y
+// cf_abonos_avisos). En el juego base y en las demás variantes: las filas de siempre con origen VENCIMIENTO y las tres
+// consultas de abonos vacías (los DTO no cambian).
+// ---------------------------------------------------------------------------
+const filaConAbonos = (v) => ({ ...v, origen: 'VENCIMIENTO', estado_aplicacion: null, facturas_destino: null });
+function conAbonos(c, a = {}) {
+  return {
+    ...c,
+    vencimientos_con_abonos: [...c.vencimientos.map(filaConAbonos), ...(a.aplicados ?? [])],
+    abonos_aplicacion: a.motor ?? [], abonos_pendientes: a.pendientes ?? [], abonos_avisos: a.avisos ?? [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M56B: variante aparte (dto/m56_abonos.json), sin tocar el juego base. Todo ficticio (ni números ni importes reales).
+//  - Cargo del 10/12/2026: DF1 300,00 + DF2 200,00; abono A1 −120,00 CALCULADA (neto del motor 380,00).
+//  - Cargo del 20/12/2026: DF3 100,00; abono A2 −150,00 NETO_NEGATIVO (neto −50,00): cargo y abono fuera de los totales
+//    y del cashflow, aviso naranja. A3 −40,00 REVISION (el cargo ya está cerrado): no resta.
+//  - A4 −25,00 SIN_FACTURA_PENDIENTE (sin cargo): no resta, gris.
+//  - Avisos: uno visible (A1 pasa del cargo del 20/12 al del 10/12) y uno caducado (cargos de octubre).
+// ---------------------------------------------------------------------------
+const FM = (n) => `f0000000-0000-4000-8000-0000000000${n}`;
+export const M56 = {
+  cif: 'A08283624', proveedor: 'DERMOFARM (FICTICIO)',
+  cargos: [
+    { factura_id: FM(15), numero_factura: 'DF-FIC-0001', importe: 300, fecha_factura: '2026-10-10', fecha_vencimiento: '2026-12-10', vencimiento_id: '90000000-0000-4000-8000-000000000020', documento_id: D(21) },
+    { factura_id: FM(16), numero_factura: 'DF-FIC-0002', importe: 200, fecha_factura: '2026-10-10', fecha_vencimiento: '2026-12-10', vencimiento_id: '90000000-0000-4000-8000-000000000021', documento_id: D(22) },
+    { factura_id: FM(17), numero_factura: 'DF-FIC-0003', importe: 100, fecha_factura: '2026-10-20', fecha_vencimiento: '2026-12-20', vencimiento_id: '90000000-0000-4000-8000-000000000022', documento_id: D(23) },
+  ],
+  abonos: [
+    { factura_id: FM(18), numero_factura: 'DF-FIC-AB01', importe: -120, fecha_factura: '2026-12-01', estado: 'CALCULADA', fecha_aplicacion: '2026-12-10', destino: [0, 1], neto: 380, documento_id: D(24) },
+    { factura_id: FM(19), numero_factura: 'DF-FIC-AB02', importe: -150, fecha_factura: '2026-12-15', estado: 'NETO_NEGATIVO', fecha_aplicacion: '2026-12-20', destino: [2], neto: -50, documento_id: D(25) },
+    { factura_id: FM(20), numero_factura: 'DF-FIC-AB03', importe: -40, fecha_factura: '2026-12-16', estado: 'REVISION', fecha_aplicacion: '2026-12-20', destino: [2], neto: null, documento_id: D(26) },
+    { factura_id: FM(21), numero_factura: 'DF-FIC-AB04', importe: -25, fecha_factura: '2026-12-22', estado: 'SIN_FACTURA_PENDIENTE', fecha_aplicacion: null, destino: [], neto: null, documento_id: D(27) },
+  ],
+};
+const destinoM56 = (ix) => ix.map((i) => ({ factura_id: M56.cargos[i].factura_id, numero: M56.cargos[i].numero_factura }));
+const facturaM56 = (x, tipo) => ({
+  ...facturaDe.get('f0000000-0000-4000-8000-000000000006'), factura_id: x.factura_id, documento_id: x.documento_id,
+  numero_factura: x.numero_factura, fecha_factura: x.fecha_factura,
+  archivo_nombre: `M56_${x.numero_factura}.pdf`, archivo_ruta: `PIO/2026-12/M56_${x.numero_factura}.pdf`,
+  proveedor_id: null, proveedor_codigo: null, proveedor: M56.proveedor, proveedor_literal: M56.proveedor,
+  proveedor_cif: M56.cif, proveedor_nif_documental: M56.cif, id_proveedor_albaranes: null,
+  importe_total: x.importe, base_imponible_total: null, iva_total: null, recargo_equivalencia_total: null, cuadre_fiscal_correcto: null,
+  diferencia_cuadre: null, tipo_documento: tipo, tipo_documento_documental: tipo,
+  estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION', estado_revision: 'NO_REQUERIDA',
+  requiere_conciliacion_albaranes: false, conciliacion_id: null, factura_provenance: { ficticio: true, fuente: 'FIXTURE_M56' },
+});
+const filaVencM56 = (x, tipo, cambios) => ({
+  factura_id: x.factura_id, numero_factura: x.numero_factura, proveedor: M56.proveedor,
+  importe_factura: x.importe, estado_normalizacion: 'NORMALIZADA', estado_conciliacion_cf: 'NO_REQUIERE_CONCILIACION',
+  estado_revision: 'NO_REQUERIDA', tipo_documento: tipo, tipo_documento_documental: tipo, proveedor_cif: M56.cif,
+  proveedor_nif_documental: M56.cif, proveedor_literal: M56.proveedor, fecha_factura: x.fecha_factura, ...cambios,
+});
+const VENC_M56 = M56.cargos.map((x) => filaVencM56(x, 'FACTURA', { vencimiento_id: x.vencimiento_id, orden: 1,
+  fecha_vencimiento: x.fecha_vencimiento, importe: x.importe, literal: `Vto: ${x.fecha_vencimiento}  ${x.importe}`, vencimientos_factura: 1 }));
+const restaM56 = (a) => ['CALCULADA', 'NETO_NEGATIVO', 'FIJADA'].includes(a.estado);
+const APLICADOS_M56 = M56.abonos.filter(restaM56).map((a) => filaVencM56(a, 'ABONO', { vencimiento_id: null, orden: 1,
+  fecha_vencimiento: a.fecha_aplicacion, importe: a.importe, literal: null, vencimientos_factura: 0,
+  origen: 'APLICACION_ABONO', estado_aplicacion: a.estado, facturas_destino: destinoM56(a.destino) }));
+const MOTOR_M56 = M56.abonos.map((a) => ({ abono_factura_id: a.factura_id, numero_abono: a.numero_factura, fecha_abono: a.fecha_factura,
+  importe_abono: a.importe, fecha_aplicacion: a.fecha_aplicacion, facturas_destino: destinoM56(a.destino), neto_cargo: a.neto, estado: a.estado }));
+const PENDIENTES_M56 = MOTOR_M56.filter((a) => !restaM56(a)).map(({ neto_cargo, ...p }) => p); // eslint-disable-line no-unused-vars
+const situacionM56 = (estado, fecha, destino) => ({ estado, fecha_aplicacion: fecha, facturas_destino: destinoM56(destino) });
+export const AVISOS_M56 = [
+  { historial_id: 9001, abono_factura_id: M56.abonos[0].factura_id, created_at: '2026-10-20T09:00:00+00:00',
+    estado_anterior: situacionM56('CALCULADA', '2026-10-20', [1]), estado_nuevo: situacionM56('CALCULADA', '2026-10-25', [0]),
+    mensaje: 'abono DF-FIC-AB01 reasignado de DF-FIC-0002 (2026-10-20, CALCULADA) a DF-FIC-0001 (2026-10-25, CALCULADA)' },
+  { historial_id: 9002, abono_factura_id: M56.abonos[0].factura_id, created_at: '2026-11-01T09:00:00+00:00',
+    estado_anterior: situacionM56('CALCULADA', '2026-12-20', [2]), estado_nuevo: situacionM56('CALCULADA', '2026-12-10', [0, 1]),
+    mensaje: 'abono DF-FIC-AB01 reasignado de DF-FIC-0003 (2026-12-20, CALCULADA) a DF-FIC-0001 + DF-FIC-0002 (2026-12-10, CALCULADA)' },
+];
+/** Variante M56B: juego base + 3 cargos y 4 abonos de Dermofarm ficticios (Inicio y Vencimientos). Solo pruebas y e2e. */
+export function generarM56() {
+  const c = { ...comunes, facturas: [...comunes.facturas, ...M56.cargos.map((x) => filaFactura(facturaM56(x, 'FACTURA'))),
+    ...M56.abonos.map((x) => filaFactura(facturaM56(x, 'ABONO')))], vencimientos: [...comunes.vencimientos, ...VENC_M56] };
+  const a = { aplicados: APLICADOS_M56, motor: MOTOR_M56, pendientes: PENDIENTES_M56, avisos: AVISOS_M56 };
+  return {
+    inicio: construir.inicio(conAbonos(c, a), GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c, a), GENERADO_AT),
   };
 }
 
@@ -945,11 +1029,11 @@ export function generar() {
   const detalles = {};
   for (const r of detalle) detalles[r.factura_id] = construir.facturaDetalle(filasDetalle(r), GENERADO_AT);
   return {
-    'inicio.json': construir.inicio(comunes, GENERADO_AT),
+    'inicio.json': construir.inicio(conAbonos(comunes), GENERADO_AT),
     'facturas.json': construir.facturas(comunes, GENERADO_AT),
     'factura_detalle.json': detalles,
     'conciliacion_bandeja.json': construir.conciliacionBandeja(comunes, GENERADO_AT),
-    'vencimientos.json': construir.vencimientos(comunes, GENERADO_AT),
+    'vencimientos.json': construir.vencimientos(conAbonos(comunes), GENERADO_AT),
     'proveedores.json': construir.proveedores(comunes, GENERADO_AT),
     'configuracion.json': construir.configuracion(comunes, GENERADO_AT),
   };
@@ -970,4 +1054,7 @@ if (import.meta.main) {
   // H7-S4: variante aparte (no cambia el juego base).
   writeFileSync(join(DTO, 'h7_s4.json'), JSON.stringify(generarH7S4(), null, 2) + '\n', 'utf8');
   console.log('escrito dto/h7_s4.json');
+  // M56B: variante aparte (no cambia el juego base).
+  writeFileSync(join(DTO, 'm56_abonos.json'), JSON.stringify(generarM56(), null, 2) + '\n', 'utf8');
+  console.log('escrito dto/m56_abonos.json');
 }

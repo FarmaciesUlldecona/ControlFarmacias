@@ -404,6 +404,10 @@
 .cf-fuera p { margin: 8px 0 0; }
 /* H7-LAB-1: bloques grises de la asignación CIF → fila (informativos: no suman). */
 .cf-gris { background: var(--gris-fondo); color: var(--gris-texto); }
+/* M56B: neto negativo tras abonos de Dermofarm: fuera del saldo hasta revisarlo (naranja). */
+.cf-naranja { background: var(--naranja-fondo); color: var(--naranja-texto); border-left: 4px solid var(--naranja); }
+.cf-naranja .cf-venc { margin-top: 10px; }
+.cf-naranja .cf-venc li { background: #fff; }
 .cf-gris .cf-venc { margin-top: 10px; }
 .cf-gris .cf-venc li { background: #fff; }
 .cf-venc li .cf-venc-origen { grid-column: 1 / 3; }

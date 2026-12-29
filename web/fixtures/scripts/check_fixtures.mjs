@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import {
-  CONSULTAS, CONSULTAS_CHECK, CONSULTAS_POR_BLOQUE, OBJETOS_PERMITIDOS, OBJETOS_VETADOS, PAGO_SIN_DATOS,
+  CONSULTAS, CONSULTAS_CHECK, CONSULTAS_POR_BLOQUE, FUNCIONES_BD_PERMITIDAS, OBJETOS_PERMITIDOS, OBJETOS_VETADOS, PAGO_SIN_DATOS,
   gruposDuplicadoFarmatic, idProveedorR9, numeroAlbaranBase,
   TEXTO_INCIDENCIA, cifFactura, etiquetaYAlias, grupoProveedor, normalizarCif, resumenDuplicados, resumenPar08C66676,
   CATEGORIAS_TIPO_DOCUMENTAL, CODIGOS_SOLO_DETALLE, TEXTO_SIN_TRADUCCION, categoriaTipoDocumental, sentidoDocumental, textoIncidencia,
@@ -48,6 +48,7 @@ import { CITA_SIN_PREVISION, CONCEPTOS_SIN_PREVISION, resolverSinPrevision } fro
 import { noRequiereConciliacion } from '../../app/server/contrato.ts';
 import { fueraDeConciliacion, sinReglaConciliacion } from '../../app/server/contrato.ts';
 import { F12_SIN_REGLA, H7_LAB2, generarH7Lab2, F13_S4, F14_S4_OTRO_CIF, H7_S4, generarH7S4 } from './gen_fixtures.mjs';
+import { AVISOS_M56, generarM56 } from './gen_fixtures.mjs';
 import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
 import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
 import {
@@ -117,7 +118,8 @@ comprobar('consultas: solo objetos de la lista cerrada 2BN, sin v_dashboard_diar
     for (const m of c.sql.matchAll(/public\.([a-z_]+)/g)) if (!c.objetos.includes(m[1])) malos.push(`${n}:${m[1]} (no declarado)`);
     if (/resultado_json|v_dashboard_diario|service_role/.test(c.sql)) malos.push(`${n}: texto vetado`);
     if (/\b(insert|update|delete|truncate|grant|alter|create|drop)\b/i.test(c.sql)) malos.push(`${n}: escritura`);
-    if (/public\.cf_[a-z_]+\s*\(/.test(c.sql)) malos.push(`${n}: llama a una función de BD`);
+    // M56B (excepción de Pío, 28/12/2026): solo public.cf_abonos_aplicacion() (security invoker, EXECUTE de cf_lectura).
+    for (const m of c.sql.matchAll(/public\.(cf_[a-z_]+)\s*\(/g)) if (!FUNCIONES_BD_PERMITIDAS.includes(m[1])) malos.push(`${n}: llama a una función de BD (${m[1]})`);
     if (!/\$1/.test(c.sql) || !/cross join hab/.test(c.sql)) malos.push(`${n}: sin filtro de farmacia/habilitación`);
   }
   return si(malos.length === 0, malos.join('; '));
@@ -2263,6 +2265,29 @@ comprobar('H7-S4: F13 (S4 + CIF de Fedefarma, −98,76) fuera del banco; F14 (S4
     && v14 !== undefined && !('fuera_del_banco' in v14) && v14.sentido === 'CARGO'
     && H7S4J.vencimientos.vencimientos.filter((x) => x.fuera_del_banco === true).length === 1;
   return si(ok, JSON.stringify({ v13: v13 && [v13.fuera_del_banco, v13.importe, v13.sentido], v14: v14 && [v14.fuera_del_banco, v14.sentido] }));
+});
+
+// M56B: abonos de Dermofarm (cf_vencimientos_con_abonos). Variante dto/m56_abonos.json (juego base + 3 cargos y 4 abonos
+// ficticios). El juego base: sin filas de abono, neto = bruto, sin avisos.
+const M56J = JSON.parse(readFileSync(join(DTO, 'm56_abonos.json'), 'utf8'));
+comprobar('M56B: variante dto/m56_abonos.json al día; el juego base sin abonos aplicados ni avisos', () =>
+  si(isDeepStrictEqual(M56J, generarM56()) && !vencimientos.vencimientos.some((v) => 'origen' in v || 'cargo_con_abonos' in v)
+    && !('abonos_dermofarm' in vencimientos) && !('avisos_abonos' in inicio)
+    && M56J.vencimientos.vencimientos.length === vencimientos.vencimientos.length + 3 + 2,
+  'desactualizada (npm run fixtures:gen)'));
+comprobar('M56B: abonos aplicados con su cargo y neto del motor; neto negativo marcado; los que no restan, aparte', () => {
+  const vs = M56J.vencimientos.vencimientos;
+  const ab = vs.filter((v) => v.origen === 'APLICACION_ABONO');
+  const c1 = vs.filter((v) => v.cargo_con_abonos?.neto_cargo === 380);
+  const neg = vs.filter((v) => v.abono_neto_negativo === true);
+  const nr = M56J.vencimientos.abonos_dermofarm?.no_restan ?? [];
+  const ok = ab.length === 2 && ab.every((v) => v.orden === null && v.sentido === 'ABONO' && v.importe < 0 && v.vencimiento_id.startsWith('abono-'))
+    && c1.length === 2 && c1.every((v) => v.cargo_con_abonos.estado === 'CALCULADA' && v.cargo_con_abonos.abonos === 1)
+    && neg.length === 2 && neg.some((v) => v.cargo_con_abonos?.neto_cargo === -50)
+    && nr.map((x) => x.estado).join() === 'REVISION,SIN_FACTURA_PENDIENTE' && !ab.some((v) => nr.some((x) => x.abono_factura_id === v.factura_id))
+    && M56J.vencimientos.abonos_dermofarm.avisos.length === AVISOS_M56.length
+    && M56J.inicio.avisos_abonos?.length === 1 && M56J.inicio.avisos_abonos[0].historial_id === 9002;
+  return si(ok, JSON.stringify({ ab: ab.length, c1: c1.length, neg: neg.length, nr: nr.map((x) => x.estado), ini: M56J.inicio.avisos_abonos?.length }));
 });
 
 // --- Informe ----------------------------------------------------------------------

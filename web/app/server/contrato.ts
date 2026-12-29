@@ -265,7 +265,95 @@ export interface Vencimiento {
   pago: EstadoPago;
   /** H7-S4: no pasa por el banco (esFueraDelBanco). Ausente = false (DTO anteriores). */
   fuera_del_banco?: boolean;
+  /**
+   * M56B (abonos de Dermofarm, migraciones 56B y 57): fila APLICACION_ABONO de cf_vencimientos_con_abonos (el abono
+   * que resta del cargo del día). Ausente = fila VENCIMIENTO de siempre (los DTO anteriores no cambian).
+   */
+  origen?: 'APLICACION_ABONO';
+  /** M56B: solo en las filas APLICACION_ABONO. */
+  abono_aplicado?: AbonoAplicado;
+  /** M56B: solo en los cargos con algún abono aplicado (mismo día y factura en facturas_destino). */
+  cargo_con_abonos?: CargoConAbonos;
+  /**
+   * M56B (decisión de Pío, 28/12/2026): cargo del día con un abono NETO_NEGATIVO: el cargo y todos sus abonos quedan
+   * fuera del saldo de Cashflow y de los totales de Vencimientos hasta revisarlo (aviso naranja). Ausente = false.
+   */
+  abono_neto_negativo?: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// M56B: abonos de Dermofarm (migraciones 56B y 57, en producción desde el 28/12/2026; contrato de VERDE)
+// ---------------------------------------------------------------------------
+
+/** Estados que restan (vista cf_vencimientos_con_abonos). FIJADA: reservado para la 55 (hoy no sale nunca). */
+export const ESTADOS_ABONO_APLICADO = ['CALCULADA', 'NETO_NEGATIVO', 'FIJADA'] as const;
+export type EstadoAbonoAplicado = (typeof ESTADOS_ABONO_APLICADO)[number];
+/** Estados que no restan (vista cf_abonos_aplicacion_pendiente): nunca pagos ni restas. */
+export const ESTADOS_ABONO_NO_RESTA = ['REVISION', 'SIN_FACTURA_PENDIENTE'] as const;
+export type EstadoAbonoNoResta = (typeof ESTADOS_ABONO_NO_RESTA)[number];
+export type EstadoAbono = EstadoAbonoAplicado | EstadoAbonoNoResta;
+/** Orígenes de cf_vencimientos_con_abonos. Cualquier otro: falla cerrado. */
+export const ORIGENES_VENCIMIENTO_ABONOS = ['VENCIMIENTO', 'APLICACION_ABONO'] as const;
+/** Una factura del cargo (facturas_destino: [{factura_id, numero}], ordenado por número). */
+export interface FacturaDestino { factura_id: string; numero: string | null }
+/** Abono que resta de un cargo (fila APLICACION_ABONO). */
+export interface AbonoAplicado {
+  estado: EstadoAbonoAplicado;
+  facturas_destino: FacturaDestino[];
+  /** Fecha impresa del abono (cf_abonos_aplicacion()). */
+  fecha_abono: string | null;
+  /** neto_cargo de cf_abonos_aplicacion() tras este abono y los anteriores del día (no se recalcula en la web). */
+  neto_cargo: Importe;
+}
+/** Cargo con abonos aplicados: neto del día del motor (el del último abono que resta, por fecha y número). */
+export interface CargoConAbonos {
+  estado: EstadoAbonoAplicado;
+  /** neto_cargo de cf_abonos_aplicacion() del último abono aplicado al día (no se recalcula en la web). */
+  neto_cargo: Importe;
+  /** Abonos que restan de este cargo del día. */
+  abonos: number;
+  facturas_destino: FacturaDestino[];
+}
+/** Abono que no resta de ningún cargo (cf_abonos_aplicacion_pendiente). */
+export interface AbonoNoResta {
+  abono_factura_id: string;
+  numero_abono: string | null;
+  fecha_abono: string | null;
+  /** Negativo. */
+  importe_abono: Importe;
+  /** REVISION: el cargo al que iría; SIN_FACTURA_PENDIENTE: null. */
+  fecha_aplicacion: string | null;
+  facturas_destino: FacturaDestino[];
+  estado: EstadoAbonoNoResta;
+}
+/** Situación de un abono en un aviso (estado_anterior / estado_nuevo de cf_abonos_avisos). */
+export interface SituacionAbono { estado: EstadoAbono; fecha_aplicacion: string | null; facturas_destino: FacturaDestino[] }
+/** Aviso «abono reasignado» (cf_abonos_avisos). */
+export interface AvisoAbono {
+  historial_id: number;
+  abono_factura_id: string;
+  created_at: string | null;
+  anterior: SituacionAbono;
+  nuevo: SituacionAbono;
+  /** Texto del aviso tal como lo da la vista. */
+  mensaje: string;
+  /**
+   * Decisión de Pío (28/12/2026): visible hasta que vence el cargo afectado: la fecha más tardía de las dos situaciones
+   * (null si ninguna tiene fecha: visible siempre).
+   */
+  visible_hasta: string | null;
+}
+/** Abonos de Dermofarm de la pantalla Vencimientos (los que restan van en las filas). */
+export interface AbonosDermofarm {
+  no_restan: AbonoNoResta[];
+  avisos: AvisoAbono[];
+}
+/** true si el aviso se ve en la fecha `hoy` (hasta el día de vencimiento del cargo afectado, incluido). */
+export function avisoAbonoVisible(a: Pick<AvisoAbono, 'visible_hasta'>, hoy: string): boolean {
+  return a.visible_hasta === null || a.visible_hasta.slice(0, 10) >= hoy;
+}
+/** Id de la fila APLICACION_ABONO (la vista no le da vencimiento_id): uno por abono. */
+export const idFilaAbono = (abonoFacturaId: string) => `abono-${abonoFacturaId}`;
 
 export type TipoAlerta = 'ALBARAN_FACTURADO_NO_EN_FARMATIC' | 'POSIBLE_DUPLICADO_FARMATIC' | 'CORRECCION_APROBADA';
 
@@ -655,6 +743,11 @@ export interface InicioDTO extends Cabecera {
   luna_mes: { ejecuciones: number; coste: Importe };
   /** H8: «para revisar» de la última noche (Inicio: solo recuento y enlace a Conciliación). */
   revisar_noche: RevisarNoche;
+  /**
+   * M56B (decisión de Pío, 28/12/2026): avisos «abono reasignado» de Dermofarm visibles hoy (hasta que vence el cargo
+   * afectado). Ausente = ninguno.
+   */
+  avisos_abonos?: AvisoAbono[];
   pago: EstadoPago;
 }
 
@@ -821,6 +914,8 @@ export interface VencimientosDTO extends Cabecera {
     /** Vencimientos con sentido no documentado (contados aparte, sin importe agregado). */
     sentido_no_documentado: number;
   };
+  /** M56B: abonos de Dermofarm que no restan y avisos de reasignación. Ausente = ninguno (DTO anteriores). */
+  abonos_dermofarm?: AbonosDermofarm;
   pago: EstadoPago;
 }
 
@@ -948,7 +1043,13 @@ export const OBJETOS_PERMITIDOS = [
   // H8 (migración 36): la noche automática y su lista «para revisar» (cf_configuracion.conciliacion_r20 es una columna
   // del objeto ya permitido cf_configuracion).
   'cf_noches_automaticas',
+  // M56B (migraciones 56B y 57, contrato de VERDE): abonos de Dermofarm. Las tres vistas son security_invoker (RLS de
+  // cf_lectura). cf_abonos_aplicacion(): ÚNICA función de BD que la web puede llamar (excepción de Pío, 28/12/2026:
+  // de solo lectura, security invoker, EXECUTE para cf_lectura), para el neto del cargo sin recalcularlo.
+  'cf_vencimientos_con_abonos', 'cf_abonos_aplicacion_pendiente', 'cf_abonos_avisos', 'cf_abonos_aplicacion',
 ] as const;
+/** M56B: la única función de BD que puede aparecer en una consulta (public.cf_abonos_aplicacion()). */
+export const FUNCIONES_BD_PERMITIDAS = ['cf_abonos_aplicacion'] as const;
 /** Permitidos por el rol pero vetados por la web. */
 export const OBJETOS_VETADOS = ['v_dashboard_diario'] as const;
 
@@ -1241,6 +1342,59 @@ order by v.fecha_vencimiento nulls last, v.factura_id, v.orden`;
 }
 const OBJ_VENCIMIENTOS = ['facturas_vencimientos', 'facturas', 'proveedores', 'cf_configuracion'];
 
+/**
+ * M56B: vencimientos de Vencimientos y Cashflow desde cf_vencimientos_con_abonos (los de siempre, origen VENCIMIENTO,
+ * más una fila negativa APLICACION_ABONO por abono de Dermofarm que resta). Las mismas columnas que sqlVencimientos más
+ * origen, estado_aplicacion y facturas_destino. El literal sale de facturas_vencimientos (1:1 por vencimiento_id; la
+ * fila del abono no tiene). La fila del abono lleva la factura del abono (facturas.id), no la del cargo.
+ * Inicio, Facturas, Conciliación y el detalle siguen con facturas_vencimientos (vencimientos reales por factura).
+ */
+const SQL_VENCIMIENTOS_CON_ABONOS = `with ${HAB}
+select
+    v.vencimiento_id, v.factura_id, v.origen, v.estado_aplicacion, v.facturas_destino,
+    f.numero_factura, f.tipo_documento,
+    f.datos_extraidos #>> '{tipo_documento,valor}' as tipo_documento_documental,
+    coalesce(p.nombre, f.proveedor_literal, f.proveedor_nombre) as proveedor,
+    v.orden, v.fecha_vencimiento, v.importe, fv.literal, f.fecha_factura,
+    f.importe_total as importe_factura,
+    count(*) over (partition by v.factura_id) as vencimientos_factura,
+    f.estado_normalizacion, f.estado_conciliacion_cf, f.estado_revision,
+    f.proveedor_cif, f.datos_extraidos ${SQL_NIF_DOCUMENTAL} as proveedor_nif_documental, f.proveedor_literal,
+    ${SQL_SERVICIO_S4} as servicio_s4
+from public.cf_vencimientos_con_abonos v
+join public.facturas f on f.id = v.factura_id
+cross join hab
+left join public.facturas_vencimientos fv on fv.id = v.vencimiento_id
+left join public.proveedores p on p.id = f.proveedor_id
+where f.farmacia = $1
+order by v.fecha_vencimiento nulls last, v.factura_id, v.orden`;
+const OBJ_VENCIMIENTOS_CON_ABONOS = ['cf_vencimientos_con_abonos', 'facturas', 'facturas_vencimientos', 'proveedores', 'cf_configuracion'];
+/** M56B: todos los abonos con su estado y el neto del cargo (cf_abonos_aplicacion(), excepción de Pío del 28/12). */
+const SQL_ABONOS_APLICACION = `with ${HAB}
+select a.abono_factura_id, a.numero_abono, a.fecha_abono, a.importe_abono, a.fecha_aplicacion,
+       a.facturas_destino, a.neto_cargo, a.estado
+from public.cf_abonos_aplicacion() a
+join public.facturas f on f.id = a.abono_factura_id
+cross join hab
+where f.farmacia = $1
+order by a.fecha_abono, a.numero_abono, a.abono_factura_id`;
+/** M56B: abonos que no restan (REVISION y SIN_FACTURA_PENDIENTE). */
+const SQL_ABONOS_PENDIENTES = `with ${HAB}
+select p.abono_factura_id, p.numero_abono, p.fecha_abono, p.importe_abono, p.fecha_aplicacion, p.facturas_destino, p.estado
+from public.cf_abonos_aplicacion_pendiente p
+join public.facturas f on f.id = p.abono_factura_id
+cross join hab
+where f.farmacia = $1
+order by p.fecha_abono, p.numero_abono, p.abono_factura_id`;
+/** M56B: avisos «abono reasignado» (evento ABONO_REASIGNADO del historial). */
+const SQL_ABONOS_AVISOS = `with ${HAB}
+select a.historial_id, a.abono_factura_id, a.created_at, a.estado_anterior, a.estado_nuevo, a.mensaje
+from public.cf_abonos_avisos a
+join public.facturas f on f.id = a.abono_factura_id
+cross join hab
+where f.farmacia = $1
+order by a.historial_id`;
+
 function sqlIncidencias(porFactura: boolean): string {
   return `with ${HAB}
 select
@@ -1459,6 +1613,12 @@ order by h.created_at, h.id`,
   incidencias_abiertas: { objetos: OBJ_INCIDENCIAS, porFactura: false, sql: sqlIncidencias(false) },
 
   vencimientos: { objetos: OBJ_VENCIMIENTOS, porFactura: false, sql: sqlVencimientos(false) },
+
+  // M56B: abonos de Dermofarm (Vencimientos y Cashflow; avisos también en Inicio).
+  vencimientos_con_abonos: { objetos: OBJ_VENCIMIENTOS_CON_ABONOS, porFactura: false, sql: SQL_VENCIMIENTOS_CON_ABONOS },
+  abonos_aplicacion: { objetos: ['cf_abonos_aplicacion', 'facturas', 'cf_configuracion'], porFactura: false, sql: SQL_ABONOS_APLICACION },
+  abonos_pendientes: { objetos: ['cf_abonos_aplicacion_pendiente', 'facturas', 'cf_configuracion'], porFactura: false, sql: SQL_ABONOS_PENDIENTES },
+  abonos_avisos: { objetos: ['cf_abonos_avisos', 'facturas', 'cf_configuracion'], porFactura: false, sql: SQL_ABONOS_AVISOS },
 
   proveedores: {
     objetos: ['proveedores', 'proveedores_alias', 'cf_configuracion'],
@@ -2018,7 +2178,8 @@ const ALERTAS: NombreConsulta[] = ['alertas_albaran_no_en_farmatic', 'alertas_du
 /** Consultas que necesita cada bloque. */
 export const CONSULTAS_POR_BLOQUE: Record<Bloque, NombreConsulta[]> = {
   // H8: + noche_revisar (recuento y enlace de «para revisar» de la noche automática).
-  inicio: ['documentos', 'facturas', 'vencimientos', 'incidencias_abiertas', 'luna_mes', ...ALERTAS, 'noche_revisar'],
+  // M56B: + abonos_avisos (avisos «abono reasignado» de Dermofarm).
+  inicio: ['documentos', 'facturas', 'vencimientos', 'incidencias_abiertas', 'luna_mes', ...ALERTAS, 'noche_revisar', 'abonos_avisos'],
   // H5: + vencimientos (próximo y "+N") e incidencias abiertas (insignia "posible duplicado").
   facturas: ['facturas', 'documentos', 'vencimientos', 'incidencias_abiertas'],
   facturaDetalle: ['factura_cabecera', 'factura_lineas', 'factura_impuestos', 'factura_vencimientos',
@@ -2027,7 +2188,9 @@ export const CONSULTAS_POR_BLOQUE: Record<Bloque, NombreConsulta[]> = {
   // H8: + documentos (elementos DEFECTO de la noche) y noche_revisar.
   // H8 (pantalla Conciliación): + vencimientos (próximo vencimiento, «se cobra el») y albaranes sin factura.
   conciliacionBandeja: ['facturas', 'lineas', ...ALERTAS, 'documentos', 'noche_revisar', 'vencimientos', 'albaranes_sin_factura'],
-  vencimientos: ['vencimientos'],
+  // M56B: cf_vencimientos_con_abonos (con las filas de los abonos de Dermofarm), su neto del motor, los que no restan y
+  // los avisos de reasignación.
+  vencimientos: ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos'],
   // H4b: agrupación por CIF; el catálogo `proveedores` no interviene (vacío en producción).
   proveedores: ['facturas', 'documentos'],
   configuracion: ['configuracion'],
@@ -2413,6 +2576,171 @@ export function aVencimiento(r: Fila): Vencimiento {
     // cumple (ausente = false: los DTO de siempre no cambian).
     ...(esFueraDelBanco({ servicio_s4: r.servicio_s4, proveedor_cif: texto(r.proveedor_cif) }) ? { fuera_del_banco: true } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// M56B: filas de los abonos de Dermofarm. Falla cerrado: un estado, un origen o una forma fuera del contrato de VERDE
+// (o una incoherencia entre la vista y cf_abonos_aplicacion()) rompe la lectura del bloque (nunca se adivina).
+// ---------------------------------------------------------------------------
+
+const fechaDia = (v: unknown): string | null => texto(v)?.slice(0, 10) ?? null;
+function estadoAbono<T extends string>(v: unknown, lista: readonly T[], campo: string): T {
+  const t = texto(v);
+  if (t === null || !(lista as readonly string[]).includes(t)) throw new Error(`ABONO_ESTADO_DESCONOCIDO: ${campo} ${t ?? 'null'}`);
+  return t as T;
+}
+/** facturas_destino: lista de {factura_id (uuid), numero}. Cualquier otra forma: falla cerrado. */
+export function facturasDestino(v: unknown, campo: string): FacturaDestino[] {
+  const x: unknown = typeof v === 'string' ? JSON.parse(v) : v;
+  if (!Array.isArray(x)) throw new Error(`ABONO_FACTURAS_DESTINO_NO_VALIDAS: ${campo}`);
+  return x.map((e: unknown) => {
+    const o = e as { factura_id?: unknown; numero?: unknown } | null;
+    if (o === null || typeof o !== 'object' || typeof o.factura_id !== 'string' || !UUID_RE.test(o.factura_id)) {
+      throw new Error(`ABONO_FACTURAS_DESTINO_NO_VALIDAS: ${campo}`);
+    }
+    return { factura_id: o.factura_id, numero: o.numero === null || o.numero === undefined ? null : String(o.numero) };
+  });
+}
+/** Importe de un abono: siempre negativo (contrato de VERDE); null o ≥ 0: falla cerrado. */
+function importeAbono(v: unknown, campo: string): number {
+  const n = importe(v);
+  if (n === null || !(n < 0)) throw new Error(`ABONO_IMPORTE_NO_NEGATIVO: ${campo}`);
+  return n;
+}
+/** Clave del cargo de un día: fecha + facturas del cargo (sin orden). */
+export const claveCargoAbono = (fecha: string, destino: readonly FacturaDestino[]) =>
+  `${fecha}|${destino.map((d) => d.factura_id).sort().join(',')}`;
+
+/** Fila de cf_abonos_aplicacion(). */
+export interface AbonoMotor {
+  abono_factura_id: string;
+  numero_abono: string | null;
+  fecha_abono: string | null;
+  importe_abono: number;
+  fecha_aplicacion: string | null;
+  facturas_destino: FacturaDestino[];
+  neto_cargo: Importe;
+  estado: EstadoAbono;
+}
+export function aAbonoMotor(r: Fila): AbonoMotor {
+  const estado = estadoAbono(r.estado, [...ESTADOS_ABONO_APLICADO, ...ESTADOS_ABONO_NO_RESTA], 'cf_abonos_aplicacion.estado');
+  const a: AbonoMotor = {
+    abono_factura_id: textoReq(r.abono_factura_id, 'abono_factura_id'),
+    numero_abono: texto(r.numero_abono),
+    fecha_abono: fechaDia(r.fecha_abono),
+    importe_abono: importeAbono(r.importe_abono, 'cf_abonos_aplicacion.importe_abono'),
+    fecha_aplicacion: fechaDia(r.fecha_aplicacion),
+    facturas_destino: facturasDestino(r.facturas_destino, 'cf_abonos_aplicacion.facturas_destino'),
+    neto_cargo: importe(r.neto_cargo),
+    estado,
+  };
+  const resta = (ESTADOS_ABONO_APLICADO as readonly string[]).includes(estado);
+  // Los que restan: con su cargo (fecha y facturas) y su neto; los que no restan, sin neto (contrato de VERDE).
+  if (resta && (a.fecha_aplicacion === null || a.facturas_destino.length === 0)) throw new Error(`ABONO_SIN_CARGO: ${a.abono_factura_id}`);
+  if (!resta && a.neto_cargo !== null) throw new Error(`ABONO_NETO_EN_NO_RESTA: ${a.abono_factura_id}`);
+  if (estado === 'SIN_FACTURA_PENDIENTE' && (a.fecha_aplicacion !== null || a.facturas_destino.length > 0)) throw new Error(`ABONO_SIN_FACTURA_CON_CARGO: ${a.abono_factura_id}`);
+  return a;
+}
+export function aAbonoNoResta(r: Fila): AbonoNoResta {
+  return {
+    abono_factura_id: textoReq(r.abono_factura_id, 'abono_factura_id'),
+    numero_abono: texto(r.numero_abono),
+    fecha_abono: fechaDia(r.fecha_abono),
+    importe_abono: importeAbono(r.importe_abono, 'cf_abonos_aplicacion_pendiente.importe_abono'),
+    fecha_aplicacion: fechaDia(r.fecha_aplicacion),
+    facturas_destino: facturasDestino(r.facturas_destino, 'cf_abonos_aplicacion_pendiente.facturas_destino'),
+    estado: estadoAbono(r.estado, ESTADOS_ABONO_NO_RESTA, 'cf_abonos_aplicacion_pendiente.estado'),
+  };
+}
+function situacionAbono(v: unknown, campo: string): SituacionAbono {
+  const x: unknown = typeof v === 'string' ? JSON.parse(v) : v;
+  if (x === null || typeof x !== 'object' || Array.isArray(x)) throw new Error(`ABONO_AVISO_NO_VALIDO: ${campo}`);
+  const o = x as Record<string, unknown>;
+  return {
+    estado: estadoAbono(o.estado, [...ESTADOS_ABONO_APLICADO, ...ESTADOS_ABONO_NO_RESTA], `${campo}.estado`),
+    fecha_aplicacion: fechaDia(o.fecha_aplicacion),
+    facturas_destino: facturasDestino(o.facturas_destino ?? [], `${campo}.facturas_destino`),
+  };
+}
+export function aAvisoAbono(r: Fila): AvisoAbono {
+  const anterior = situacionAbono(r.estado_anterior, 'estado_anterior');
+  const nuevo = situacionAbono(r.estado_nuevo, 'estado_nuevo');
+  const fechas = [anterior.fecha_aplicacion, nuevo.fecha_aplicacion].filter((x): x is string => x !== null).sort();
+  return {
+    historial_id: entero(r.historial_id) ?? (() => { throw new Error('CAMPO_OBLIGATORIO_NULO: historial_id'); })(),
+    abono_factura_id: textoReq(r.abono_factura_id, 'abono_factura_id'),
+    created_at: texto(r.created_at),
+    anterior, nuevo,
+    mensaje: textoReq(r.mensaje, 'mensaje'),
+    visible_hasta: fechas.length ? fechas[fechas.length - 1] : null,
+  };
+}
+
+/**
+ * M56B: filas de cf_vencimientos_con_abonos con lo del motor. Fila VENCIMIENTO: la de siempre (aVencimiento). Fila
+ * APLICACION_ABONO: el abono (su factura), negativo, el día del cargo, sin orden (no se marca); su estado y facturas del
+ * cargo de la vista; su neto de cf_abonos_aplicacion(). Cargo del día (vencimientos de las facturas del cargo, misma
+ * fecha, importe > 0): cargo_con_abonos con el neto del motor del último abono del día. NETO_NEGATIVO: el cargo y sus
+ * abonos, abono_neto_negativo (fuera del saldo y de los totales; decisión de Pío del 28/12/2026).
+ * Coherencia (falla cerrado): cada abono que resta está en la vista y en el motor con el mismo estado y fecha, y tiene
+ * cargo; los que no restan coinciden con cf_abonos_aplicacion_pendiente.
+ */
+export function vencimientosConAbonos(rv: readonly Fila[], motor: readonly AbonoMotor[], noRestan: readonly AbonoNoResta[],
+  aListado: (r: Fila, base: Vencimiento) => VencimientoListado): VencimientoListado[] {
+  const delMotor = new Map(motor.map((a, i) => [a.abono_factura_id, { a, i }]));
+  const vs = rv.map((r) => {
+    const origen = texto(r.origen);
+    if (origen === null || !(ORIGENES_VENCIMIENTO_ABONOS as readonly string[]).includes(origen)) throw new Error(`ABONO_ORIGEN_DESCONOCIDO: ${origen ?? 'null'}`);
+    if (origen === 'VENCIMIENTO') {
+      if (r.estado_aplicacion !== null && r.estado_aplicacion !== undefined) throw new Error('ABONO_ESTADO_EN_VENCIMIENTO');
+      return aListado(r, aVencimiento(r));
+    }
+    const abonoId = textoReq(r.factura_id, 'factura_id');
+    const base = aVencimiento({ ...r, vencimiento_id: idFilaAbono(abonoId), orden: null });
+    const estado = estadoAbono(r.estado_aplicacion, ESTADOS_ABONO_APLICADO, 'cf_vencimientos_con_abonos.estado_aplicacion');
+    const destino = facturasDestino(r.facturas_destino, 'cf_vencimientos_con_abonos.facturas_destino');
+    const m = delMotor.get(abonoId);
+    if (base.sentido !== 'ABONO' || base.importe === null || !(base.importe < 0) || base.fecha_vencimiento === null || destino.length === 0) {
+      throw new Error(`ABONO_FILA_NO_VALIDA: ${abonoId}`);
+    }
+    if (!m || m.a.estado !== estado || m.a.fecha_aplicacion !== base.fecha_vencimiento.slice(0, 10)
+      || claveCargoAbono('', m.a.facturas_destino) !== claveCargoAbono('', destino)) throw new Error(`ABONOS_INCOHERENTES: ${abonoId}`);
+    const abono: AbonoAplicado = { estado, facturas_destino: destino, fecha_abono: m.a.fecha_abono, neto_cargo: m.a.neto_cargo };
+    return { ...aListado(r, base), origen: 'APLICACION_ABONO' as const, abono_aplicado: abono };
+  });
+  // Todos los del motor que restan tienen su fila; los que no restan coinciden con la vista de pendientes.
+  const conFila = new Set(vs.filter((v) => v.origen === 'APLICACION_ABONO').map((v) => v.factura_id));
+  const restan = motor.filter((a) => (ESTADOS_ABONO_APLICADO as readonly string[]).includes(a.estado));
+  if (restan.length !== conFila.size || restan.some((a) => !conFila.has(a.abono_factura_id))) throw new Error('ABONOS_INCOHERENTES: motor y vista');
+  const pend = new Map(noRestan.map((p) => [p.abono_factura_id, p.estado]));
+  const noResta = motor.filter((a) => !(ESTADOS_ABONO_APLICADO as readonly string[]).includes(a.estado));
+  if (noResta.length !== pend.size || noResta.some((a) => pend.get(a.abono_factura_id) !== a.estado)) throw new Error('ABONOS_INCOHERENTES: motor y pendientes');
+  // Cargos del día.
+  const grupos = new Map<string, { fecha: string; destino: FacturaDestino[]; abonos: VencimientoListado[] }>();
+  for (const v of vs) {
+    if (v.origen !== 'APLICACION_ABONO' || !v.abono_aplicado) continue;
+    const fecha = (v.fecha_vencimiento as string).slice(0, 10);
+    const k = claveCargoAbono(fecha, v.abono_aplicado.facturas_destino);
+    const g = grupos.get(k) ?? { fecha, destino: v.abono_aplicado.facturas_destino, abonos: [] };
+    g.abonos.push(v);
+    grupos.set(k, g);
+  }
+  const marca = new Map<VencimientoListado, Partial<VencimientoListado>>();
+  for (const g of grupos.values()) {
+    const ids = new Set(g.destino.map((d) => d.factura_id));
+    const cargos = vs.filter((v) => v.origen !== 'APLICACION_ABONO' && ids.has(v.factura_id) && v.fecha_vencimiento?.slice(0, 10) === g.fecha
+      && v.importe !== null && v.importe > 0);
+    if (cargos.length === 0) throw new Error(`ABONO_SIN_CARGO: ${g.fecha}`);
+    const estados = g.abonos.map((a) => (a.abono_aplicado as AbonoAplicado).estado);
+    const estado: EstadoAbonoAplicado = estados.includes('NETO_NEGATIVO') ? 'NETO_NEGATIVO' : estados.every((e) => e === 'FIJADA') ? 'FIJADA' : 'CALCULADA';
+    // Neto del día: el del motor tras el último abono que resta (orden de cf_abonos_aplicacion(): fecha y número).
+    const ultimo = [...g.abonos].sort((a, b) => (delMotor.get(a.factura_id)?.i ?? 0) - (delMotor.get(b.factura_id)?.i ?? 0)).at(-1) as VencimientoListado;
+    const cargo: CargoConAbonos = { estado, neto_cargo: (ultimo.abono_aplicado as AbonoAplicado).neto_cargo, abonos: g.abonos.length, facturas_destino: g.destino };
+    const neg = estado === 'NETO_NEGATIVO' ? { abono_neto_negativo: true } : {};
+    for (const c of cargos) marca.set(c, { cargo_con_abonos: cargo, ...neg });
+    for (const a of g.abonos) marca.set(a, { ...neg });
+  }
+  return vs.map((v) => { const x = marca.get(v); return x ? { ...v, ...x } : v; });
 }
 
 /** Filas genéricas (impuestos, albaranes extraídos, movimientos, ajustes): importes como Importe. */
@@ -3245,7 +3573,10 @@ export const construir = {
     const grupos = construirAtencion(facts, docs, inc, [], venc);
     // Posible duplicado: con todas las incidencias abiertas (también las que no salen en Inicio).
     const dup = facturasPosibleDuplicado(filas(f, 'incidencias_abiertas').map(aIncidencia), alertas);
+    // M56B: avisos de reasignación de abonos de Dermofarm, visibles hasta que vence el cargo afectado (sin «visto»).
+    const avisosAbonos = filas(f, 'abonos_avisos').map(aAvisoAbono).filter((a) => avisoAbonoVisible(a, hoy));
     return {
+      ...(avisosAbonos.length ? { avisos_abonos: avisosAbonos } : {}),
       farmacia: FARMACIA,
       generado_at,
       documentos: {
@@ -3427,14 +3758,18 @@ export const construir = {
 
   vencimientos(f: Filas, generado_at: string = ahora()): VencimientosDTO {
     // H6: nombre comercial y CIF de la factura (columnas proveedor_cif, nif documental y literal de la consulta).
-    const v: VencimientoListado[] = filas(f, 'vencimientos').map((r) => {
-      const base = aVencimiento(r);
+    // M56B: fuente cf_vencimientos_con_abonos (vencimientos + abonos de Dermofarm aplicados a su cargo del día).
+    const aListado = (r: Fila, base: Vencimiento): VencimientoListado => {
       const fa = { proveedor_cif: texto(r.proveedor_cif), proveedor_nif_documental: texto(r.proveedor_nif_documental),
         proveedor_literal: texto(r.proveedor_literal), proveedor: base.proveedor };
       // H7-VENC-3 (corrección 2): fecha de la factura, para el plazo de pago de Cashflow.
       return { ...base, ...nombreProveedorFactura(fa), proveedor_cif_comparable: cifFactura(fa.proveedor_cif, fa.proveedor_nif_documental),
         fecha_factura: texto(r.fecha_factura) };
-    });
+    };
+    const noRestan = filas(f, 'abonos_pendientes').map(aAbonoNoResta);
+    const v = vencimientosConAbonos(filas(f, 'vencimientos_con_abonos'), filas(f, 'abonos_aplicacion').map(aAbonoMotor), noRestan, aListado);
+    const avisos = filas(f, 'abonos_avisos').map(aAvisoAbono);
+    const abonosDermofarm: AbonosDermofarm | null = noRestan.length || avisos.length ? { no_restan: noRestan, avisos } : null;
     const cargos = sumaConocida(v.filter((x) => x.sentido === 'CARGO' && x.importe !== null).map((x) => x.importe));
     const abonos = sumaConocida(v.filter((x) => x.sentido === 'ABONO' && x.importe !== null).map((x) => x.importe));
     return {
@@ -3450,6 +3785,7 @@ export const construir = {
         sentido_no_documentado: v.filter((x) => x.sentido === 'NO_DOCUMENTADO').length,
       },
       pago: PAGO_SIN_DATOS,
+      ...(abonosDermofarm ? { abonos_dermofarm: abonosDermofarm } : {}),
     };
   },
 

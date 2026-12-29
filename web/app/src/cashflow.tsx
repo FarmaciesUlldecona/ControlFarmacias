@@ -1304,6 +1304,8 @@ function AvisosExclusion({ r }: { r: ResultadoCashflow }) {
   const casos: [string, VencimientoCashflow[], string][] = [
     ['sin-fila', r.fuera.venc_sin_fila, MOTIVO_SIN_FILA],
     ['ambiguos', r.fuera.venc_ambiguos, MOTIVO_AMBIGUO],
+    // M56B: cargo y abonos de Dermofarm con neto negativo: fuera del saldo hasta revisarlo.
+    ['neto-negativo', r.fuera.venc_abono_neto_negativo ?? [], MOTIVO_NETO_NEGATIVO],
   ];
   const ir = (k: string) => {
     const el = document.querySelector<HTMLDetailsElement>(`details[data-cf-${k}]`);
@@ -1357,9 +1359,21 @@ function BloquesCifFila({ r }: { r: ResultadoCashflow }) {
           <ListaVenc vs={vs} motivo={motivo} />
         </details>
       ))}
+      {(r.fuera.venc_abono_neto_negativo?.length ?? 0) > 0 && (
+        <details className="tarjeta cf-fuera cf-naranja" data-cf-neto-negativo={r.fuera.venc_abono_neto_negativo?.length}>
+          <summary>{TEXTO_NETO_NEGATIVO} <span className="insignia o">{r.fuera.venc_abono_neto_negativo?.length}</span> <TotalGris vs={r.fuera.venc_abono_neto_negativo ?? []} /></summary>
+          <p>{NOTA_NETO_NEGATIVO}</p>
+          <ListaVenc vs={r.fuera.venc_abono_neto_negativo ?? []} motivo={MOTIVO_NETO_NEGATIVO} />
+        </details>
+      )}
     </>
   );
 }
+
+/** M56B: textos del bloque de neto negativo (abonos de Dermofarm). */
+const MOTIVO_NETO_NEGATIVO = 'neto negativo tras los abonos de Dermofarm: revisar';
+const TEXTO_NETO_NEGATIVO = 'Dermofarm: cargo con neto negativo tras abonos';
+const NOTA_NETO_NEGATIVO = 'El cargo del día y sus abonos quedan fuera del saldo hasta revisarlo (decisión de Pío).';
 
 // ---------------------------------------------------------------------------
 // Página

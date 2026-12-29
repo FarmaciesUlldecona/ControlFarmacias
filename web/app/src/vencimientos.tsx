@@ -21,12 +21,12 @@ import {
   cumpleEstadoFactura, cumpleImporte, direccionDe, opcionesProveedor, ordenar, pestanaDe,
 } from '../server/pagos/lista.ts';
 import {
-  DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, FORMAS_PAGO, PERIODOS, TEXTO_CARGO_NEGATIVO, TEXTO_FORMA, TEXTO_NO_MARCABLE, TEXTO_NO_MARCABLE_PLURAL, TEXTO_SENTIDO,
-  cumplePeriodo, esFechaIso, formaPorDefectoMarca, textoCifDuplicado, textoEstadoPago, totalGeneral,
+  DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, FORMAS_PAGO, PERIODOS, TEXTO_CARGO_NEGATIVO, TEXTO_FORMA, TEXTO_NETO_NEGATIVO_ABONO, TEXTO_NO_MARCABLE, TEXTO_NO_MARCABLE_PLURAL, TEXTO_SENTIDO,
+  bloqueTotal, cumplePeriodo, esFechaIso, formaPorDefectoMarca, textoCifDuplicado, textoEstadoPago, totalGeneral,
   type BloqueTotal, type ColorEstadoPago, type EventoPagoVista, type FilaVencimientoPago, type MarcaHuerfana, type MarcaVista,
   type FormaEfectiva, type FormaPago, type MotivoNoMarcable, type PantallaVencimientosDTO, type ProveedorPagoVista, type TotalPeriodo,
 } from '../server/pagos/pagos.ts';
-import { MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion } from '../server/contrato.ts';
+import { MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, type AbonoNoResta, type AvisoAbono, type EstadoAbonoAplicado } from '../server/contrato.ts';
 import { ErrorApi, enviar, useApiRecargable } from './api.ts';
 import { CalendarioVencimientos, textoFiltroCalendario } from './calendario_vencimientos.tsx';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
@@ -76,7 +76,42 @@ function EstadoInsignia({ f }: { f: FilaVencimientoPago }) {
   const d = DICCIONARIO_ESTADOS[f.estado_pago];
   // H7-S4: «No pasa por banco» lleva su explicación en el título (gris, informativo).
   return <span className={`insignia ${CLASE_ESTADO[d.color]}`} data-estado-pago={f.estado_pago}
-    title={f.estado_pago === 'FUERA_DEL_BANCO' ? d.descripcion : undefined}>{textoEstadoPago(f.estado_pago, f.sentido)}</span>;
+    title={f.estado_pago === 'FUERA_DEL_BANCO' ? d.descripcion : undefined}>{textoEstadoPago(f.estado_pago, f.sentido, f.origen === 'APLICACION_ABONO')}</span>;
+}
+
+/** M56B: insignia del abono aplicado: CALCULADA azul, FIJADA verde, NETO_NEGATIVO naranja. */
+const INSIGNIA_ABONO: Record<EstadoAbonoAplicado, { clase: string; texto: string }> = {
+  CALCULADA: { clase: 'b', texto: 'abono aplicado (calculado)' },
+  FIJADA: { clase: 'g', texto: 'abono aplicado (fijado)' },
+  NETO_NEGATIVO: { clase: 'o', texto: 'neto negativo: revisar' },
+};
+
+/** M56B: notas del abono aplicado o del cargo con abonos (neto del día, del motor; nunca recalculado aquí). */
+function NotasAbono({ f }: { f: FilaVencimientoPago }) {
+  if (f.abono_aplicado) {
+    const i = INSIGNIA_ABONO[f.abono_aplicado.estado];
+    // Facturas de un cargo unidas con «+» (como el mensaje del aviso de VERDE).
+    const a = f.abono_aplicado.facturas_destino.map((x) => x.numero ?? '(sin número)').join(' + ');
+    return (
+      <>
+        <span className={`insignia ${i.clase}`} data-abono-aplicado={f.abono_aplicado.estado}>{i.texto}</span>
+        <span className="nota-celda" data-abono-destino>al cargo del {fechaCorta(f.fecha_vencimiento)}: {a}</span>
+        {f.abono_neto_negativo && <span className="nota-celda ve-aviso-negativo" data-abono-neto-negativo>{TEXTO_NETO_NEGATIVO_ABONO}</span>}
+      </>
+    );
+  }
+  if (f.cargo_con_abonos) {
+    const c = f.cargo_con_abonos;
+    return (
+      <>
+        <span className={`nota-celda${f.abono_neto_negativo ? ' ve-aviso-negativo' : ''}`} data-cargo-con-abonos={c.estado}>
+          neto del día tras {plural(c.abonos, 'abono', 'abonos')}: {c.neto_cargo === null ? 'importe pendiente' : euros(c.neto_cargo)}
+        </span>
+        {f.abono_neto_negativo && <span className="nota-celda ve-aviso-negativo" data-abono-neto-negativo>{TEXTO_NETO_NEGATIVO_ABONO}</span>}
+      </>
+    );
+  }
+  return null;
 }
 
 function Importe({ f }: { f: FilaVencimientoPago }) {
@@ -85,7 +120,55 @@ function Importe({ f }: { f: FilaVencimientoPago }) {
   // H6-3: cargo con importe negativo: se muestra tal cual, con aviso, y no suma en los totales.
   return f.cargo_negativo
     ? <span className="ve-importe-negativo">{t}<span className="nota-celda ve-aviso-negativo" data-cargo-negativo>{TEXTO_CARGO_NEGATIVO}</span></span>
-    : <>{t}</>;
+    : f.abono_aplicado || f.cargo_con_abonos ? <span className="ve-importe-abono">{t}<NotasAbono f={f} /></span> : <>{t}</>;
+}
+
+/** M56B: avisos de reasignación de abonos de Dermofarm (naranja), visibles hasta que vence el cargo afectado. */
+export function AvisosAbonos({ avisos }: { avisos: readonly AvisoAbono[] }) {
+  if (avisos.length === 0) return null;
+  const donde = (s: AvisoAbono['nuevo']) => s.fecha_aplicacion === null
+    ? 'sin cargo' : `cargo del ${fechaCorta(s.fecha_aplicacion)}${s.facturas_destino.length ? ` (${s.facturas_destino.map((x) => x.numero ?? 'sin número').join(' + ')})` : ''}`;
+  return (
+    <section className="ve-aviso-revisar ve-avisos-abonos" role="status" aria-label="Abonos de Dermofarm reasignados" data-avisos-abonos={avisos.length}>
+      <strong>{plural(avisos.length, 'abono de Dermofarm ha cambiado de cargo', 'abonos de Dermofarm han cambiado de cargo')}</strong>
+      <ul>
+        {avisos.map((a) => (
+          <li key={a.historial_id} data-aviso-abono={a.historial_id}>
+            {a.mensaje} <span className="tenue">· antes: {donde(a.anterior)} · ahora: {donde(a.nuevo)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const TEXTO_NO_RESTA: Record<AbonoNoResta['estado'], { clase: string; texto: string }> = {
+  REVISION: { clase: 'o', texto: 'en revisión: no resta' },
+  SIN_FACTURA_PENDIENTE: { clase: 'n', texto: 'sin cargo pendiente: no resta' },
+};
+/** M56B: abonos de Dermofarm que no restan (REVISION naranja, SIN_FACTURA_PENDIENTE gris). Nunca pagos ni restas. */
+function AbonosNoRestan({ xs }: { xs: readonly AbonoNoResta[] }) {
+  if (xs.length === 0) return null;
+  return (
+    <section className="tarjeta ve-abonos-no-restan" aria-labelledby="t-ve-abonos-no-restan" data-abonos-no-restan={xs.length}>
+      <h2 id="t-ve-abonos-no-restan">Abonos de Dermofarm que no restan</h2>
+      <p className="tenue">No entran en los totales ni en Cashflow hasta que se apliquen a un cargo.</p>
+      <ul className="ve-abonos-lista">
+        {xs.map((x) => {
+          const e = TEXTO_NO_RESTA[x.estado];
+          return (
+            <li key={x.abono_factura_id} data-abono-no-resta={x.estado}>
+              <Link to={`/facturas/${x.abono_factura_id}`} className="enlace-factura">{x.numero_abono ?? '(sin número)'}</Link>
+              <span className="tenue">{fechaCorta(x.fecha_abono)}</span>
+              <span>{euros(x.importe_abono) ?? 'importe pendiente'}</span>
+              <span className={`insignia ${e.clase}`}>{e.texto}</span>
+              {x.fecha_aplicacion && <span className="nota-celda">cargo previsto: {fechaCorta(x.fecha_aplicacion)}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 function Sentido({ f }: { f: FilaVencimientoPago }) {
@@ -206,6 +289,8 @@ function NotasTotal({ t }: { t: Omit<TotalPeriodo, 'clave' | 'desde' | 'hasta'> 
     t.cargo_negativo ? plural(t.cargo_negativo, 'cargo con importe negativo', 'cargos con importe negativo') : null,
     // H7-S4: ni suman ni restan (se quedan en el capital social de Fedefarma).
     t.fuera_del_banco ? `${plural(t.fuera_del_banco, 'no pasa por banco', 'no pasan por banco')} (no suman)` : null,
+    // M56B: cargo y abonos de Dermofarm de un día con neto negativo: fuera hasta revisarlo.
+    t.abono_neto_negativo ? `${t.abono_neto_negativo} con neto negativo tras abonos: revisar (no suman)` : null,
   ].filter(Boolean);
   return notas.length ? <span className="ve-total-notas" data-notas-total>{notas.join(' · ')}</span> : null;
 }
@@ -220,6 +305,9 @@ function Totales({ filas }: { filas: FilaVencimientoPago[] }) {
   const g = totalGeneral(filas);
   const hayAbonos = filas.some((f) => f.estado_pago === 'ABONO_PENDIENTE_COMPENSAR');
   const hayRevisar = filas.some((f) => f.estado_pago === 'A_REVISAR');
+  // M56B: línea aparte de los abonos de Dermofarm aplicados (bruto, abonos y neto a la vista; los que suman).
+  const aplicados = filas.filter((f) => f.origen === 'APLICACION_ABONO' && f.abono_neto_negativo !== true && f.estado_pago !== 'FUERA_DEL_BANCO');
+  const brutoAplicados = bloqueTotal(filas.filter((f) => f.abono_neto_negativo !== true));
   return (
     <section className="ve-totales" aria-label="Totales de lo filtrado">
       <div className="ve-total-general tarjeta" data-total-general>
@@ -232,6 +320,12 @@ function Totales({ filas }: { filas: FilaVencimientoPago[] }) {
           {hayRevisar && <Cifra etiqueta="A revisar" b={g.revisar} clase="revisar" datos="revisar" />}
         </div>
         <NotasTotal t={g} />
+        {aplicados.length > 0 && (
+          <span className="ve-total-notas" data-total-abonos-dermofarm={aplicados.length}>
+            Abonos de Dermofarm aplicados: {plural(aplicados.length, 'abono', 'abonos')} ({euros(-aplicados.reduce((s, f) => s + Math.abs(f.importe ?? 0), 0))})
+            {' · '}bruto {euros(brutoAplicados.cargos)} · abonos {euros(brutoAplicados.abonos)} · neto {euros(brutoAplicados.neto)}
+          </span>
+        )}
       </div>
     </section>
   );
@@ -599,6 +693,8 @@ export function PaginaVencimientos() {
             </p>
           )}
           {aviso && <p className={aviso.tipo === 'ok' ? 'rrhh-aviso-ok' : 'rrhh-error'} role={aviso.tipo === 'ok' ? 'status' : 'alert'} data-aviso-pagos={aviso.tipo}>{aviso.texto}</p>}
+          {/* M56B: avisos de reasignación de abonos de Dermofarm (hasta que vence el cargo afectado, sin «visto»). */}
+          <AvisosAbonos avisos={d.abonos_dermofarm?.avisos ?? []} />
 
           <div className="ve-estados" role="group" aria-label="Filtrar por estado">
             {ESTADOS_IMPLEMENTADOS.map((e) => {
@@ -683,6 +779,7 @@ export function PaginaVencimientos() {
           )}
 
           <Totales filas={filas} />
+          <AbonosNoRestan xs={d.abonos_dermofarm?.no_restan ?? []} />
 
           <div className="ve-lista-cabecera">
             <p className="tenue resumen-listado" data-resumen-listado aria-live="polite">

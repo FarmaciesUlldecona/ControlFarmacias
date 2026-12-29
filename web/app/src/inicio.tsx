@@ -234,6 +234,21 @@ function AlertasResumen({ d }: { d: InicioDTO }) {
   );
 }
 
+/** M56B: avisos de reasignación de abonos de Dermofarm (naranja), visibles hasta que vence el cargo afectado; sin «visto». */
+function AvisosAbonosResumen({ d }: { d: InicioDTO }) {
+  const n = d.avisos_abonos?.length ?? 0;
+  if (n === 0) return null;
+  return (
+    <section className="tarjeta noche-resumen borde-naranja" aria-label="Abonos de Dermofarm reasignados" data-avisos-abonos-inicio={n}>
+      <span className="punto po" aria-hidden="true" />
+      <span className="noche-resumen-texto">
+        Abonos de Dermofarm: <strong>{plural(n, 'abono ha cambiado de cargo', 'abonos han cambiado de cargo')}</strong>
+      </span>
+      <Link to="/vencimientos" className="enlace-bloque">Ver en Vencimientos</Link>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Página
 // ---------------------------------------------------------------------------
@@ -276,6 +291,7 @@ export function PaginaInicio() {
           <RevisarNocheResumen r={d.revisar_noche} />
           {/* H8: alertas de albaranes (detalle completo en Conciliación → Albaranes): solo recuento y enlace. */}
           <AlertasResumen d={d} />
+          <AvisosAbonosResumen d={d} />
           <Atencion d={d} />
           <p className="tenue pie-inicio">
             {/* H5: con 0 lecturas, "IA no utilizada este mes" (nunca "0 lecturas" ni coste). */}

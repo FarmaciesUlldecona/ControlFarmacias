@@ -1,0 +1,1613 @@
+{
+  "inicio": {
+    "avisos_abonos": [
+      {
+        "historial_id": 9002,
+        "abono_factura_id": "f0000000-0000-4000-8000-000000000018",
+        "created_at": "2026-11-01T09:00:00+00:00",
+        "anterior": {
+          "estado": "CALCULADA",
+          "fecha_aplicacion": "2026-12-20",
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000017",
+              "numero": "DF-FIC-0003"
+            }
+          ]
+        },
+        "nuevo": {
+          "estado": "CALCULADA",
+          "fecha_aplicacion": "2026-12-10",
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000015",
+              "numero": "DF-FIC-0001"
+            },
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000016",
+              "numero": "DF-FIC-0002"
+            }
+          ]
+        },
+        "mensaje": "abono DF-FIC-AB01 reasignado de DF-FIC-0003 (2026-12-20, CALCULADA) a DF-FIC-0001 + DF-FIC-0002 (2026-12-10, CALCULADA)",
+        "visible_hasta": "2026-12-20"
+      }
+    ],
+    "farmacia": "PIO",
+    "generado_at": "2026-11-02T08:00:00+00:00",
+    "documentos": {
+      "total": 15,
+      "pendientes_procesar": 1,
+      "con_defecto": 2,
+      "sin_automatizar": 4,
+      "por_estado": {
+        "PENDIENTE": 1,
+        "PROCESANDO": 0,
+        "EXTRAIDA": 0,
+        "NORMALIZANDO": 0,
+        "NORMALIZADA": 8,
+        "REVISION": 1,
+        "ERROR": 1,
+        "PROVEEDOR_NO_SOPORTADO": 4
+      }
+    },
+    "facturas": {
+      "total": 16,
+      "sin_importe": 1,
+      "importe_total_conocido": 2270.21
+    },
+    "requieren_revision": 2,
+    "normalizacion": {
+      "PENDIENTE": 0,
+      "NORMALIZANDO": 0,
+      "NORMALIZADA": 15,
+      "REQUIERE_REVISION": 1
+    },
+    "conciliacion": {
+      "PENDIENTE_CONCILIAR": 4,
+      "CONCILIADA": 3,
+      "REVISION_CONCILIACION": 1,
+      "NO_REQUIERE_CONCILIACION": 8,
+      "PENDIENTE_REGLA_CONCILIACION": 0,
+      "NO_APLICA": 8,
+      "SIN_REGLA": 0
+    },
+    "revision": {
+      "NO_REQUERIDA": 11,
+      "PENDIENTE_REVISION_PIO": 3,
+      "VALIDADA_PIO": 2
+    },
+    "cobertura": {
+      "importe_facturado_conocido": 1962.86,
+      "importe_conciliado_conocido": 1192.64,
+      "facturas_sin_importe": 1,
+      "facturas_sin_conciliacion": 8
+    },
+    "incidencias": {
+      "abiertas": 13,
+      "bloqueantes": 2
+    },
+    "proximos_vencimientos": [
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000001",
+        "factura_id": "f0000000-0000-4000-8000-000000000001",
+        "numero_factura": "AL-26-100231",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-04",
+        "importe": 152.37,
+        "importe_conocido": true,
+        "literal": "VTO. 04/11/2026",
+        "importe_factura": 152.37,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "ALLIANCE",
+        "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+        "posible_duplicado": true
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000002",
+        "factura_id": "f0000000-0000-4000-8000-000000000002",
+        "numero_factura": "AL-26-100577",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-11",
+        "importe": 472.22,
+        "importe_conocido": true,
+        "literal": "VTO. 11/11/2026",
+        "importe_factura": 472.22,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "ALLIANCE",
+        "proveedor_razon_social": "Alliance Healthcare España",
+        "posible_duplicado": false
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000003",
+        "factura_id": "f0000000-0000-4000-8000-000000000003",
+        "numero_factura": "CF-2026-55810",
+        "tipo_documento": "FACTURA_RECTIFICATIVA",
+        "tipo_documento_documental": "FACTURA_RECTIFICATIVA",
+        "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-14",
+        "importe": 375.15,
+        "importe_conocido": true,
+        "literal": "Vencimiento 14-11-2026",
+        "importe_factura": 375.15,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "posible_duplicado": false
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000005",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 2,
+        "fecha_vencimiento": "2026-11-15",
+        "importe": 150,
+        "importe_conocido": true,
+        "literal": "15/11/2026  150,00",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "posible_duplicado": false
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000006",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 3,
+        "fecha_vencimiento": "2026-11-30",
+        "importe": null,
+        "importe_conocido": false,
+        "literal": "30/11/2026",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "posible_duplicado": false
+      }
+    ],
+    "atencion": {
+      "tipos": 12,
+      "casos": 23,
+      "grupos": [
+        {
+          "clave": "DIFERENCIA_ALBARANES",
+          "categoria": "DIFERENCIA_ALBARANES",
+          "orden": 1,
+          "titulo": "Diferencia con albaranes",
+          "color": "rojo",
+          "casos": [
+            {
+              "texto": "No se puede comprobar la factura contra sus albaranes",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-AB-2026-0912",
+              "codigo": "NO_EVALUABLE",
+              "fecha": "2026-10-24T09:00:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000007",
+              "documento_id": "d0000000-0000-4000-8000-000000000006",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000007",
+              "diferencia_motor": null
+            },
+            {
+              "texto": "La factura no cuadra con sus albaranes",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-2026-55810",
+              "codigo": "DIFERENCIA",
+              "fecha": "2026-10-17T09:00:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000003",
+              "documento_id": "d0000000-0000-4000-8000-000000000003",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000003",
+              "diferencia_motor": 41.9
+            },
+            {
+              "texto": "Se han agotado los intentos de conciliar la factura con sus albaranes",
+              "proveedor": "HEFAME",
+              "proveedor_comercial": "HEFAME",
+              "proveedor_razon_social": "HDAD.FMCTCA.MEDIT.,S.C.L.",
+              "referencia": "HF-0563-889120",
+              "codigo": "DIFERENCIA",
+              "fecha": "2026-10-10T09:00:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000005",
+              "documento_id": "d0000000-0000-4000-8000-000000000004",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000005",
+              "diferencia_motor": 23.45
+            }
+          ]
+        },
+        {
+          "clave": "DOCUMENTOS_DEFECTO",
+          "categoria": "DOCUMENTOS_DEFECTO",
+          "orden": 2,
+          "titulo": "Documentos con defecto",
+          "color": "rojo",
+          "casos": [
+            {
+              "texto": "El PDF necesita revisión manual",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": null,
+              "referencia": "Alliance_multifactura_incompleta_0111.pdf",
+              "codigo": "FACTURA_INCOMPLETA",
+              "fecha": "2026-11-01T21:00:00+00:00",
+              "factura_id": null,
+              "documento_id": "d0000000-0000-4000-8000-000000000014",
+              "enlace": "/facturas"
+            },
+            {
+              "texto": "No se ha podido leer el PDF",
+              "proveedor": null,
+              "proveedor_comercial": null,
+              "proveedor_razon_social": null,
+              "referencia": "Escaneo_ilegible_2610.pdf",
+              "codigo": "SEGUNDA_LECTURA_FALLIDA",
+              "fecha": "2026-10-26T21:00:00+00:00",
+              "factura_id": null,
+              "documento_id": "d0000000-0000-4000-8000-000000000009",
+              "enlace": "/facturas"
+            }
+          ]
+        },
+        {
+          "clave": "VENCIMIENTO_SIN_SENTIDO",
+          "categoria": "VENCIMIENTO_SIN_SENTIDO",
+          "orden": 4,
+          "titulo": "Vencimiento sin cargo/abono documentado",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "No se sabe si esta factura es un pago o un abono; no se suma en el cashflow",
+              "proveedor": "FEDEFARMA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "FEDEFARMA",
+              "referencia": "FD-26/04471 · vencimiento 2 de 2",
+              "codigo": null,
+              "fecha": "2026-12-19",
+              "factura_id": "f0000000-0000-4000-8000-000000000006",
+              "documento_id": "d0000000-0000-4000-8000-000000000005",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000006"
+            },
+            {
+              "texto": "No se sabe si esta factura es un pago o un abono; no se suma en el cashflow",
+              "proveedor": "FEDEFARMA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "FEDEFARMA",
+              "referencia": "FD-26/04471 · vencimiento 1 de 2",
+              "codigo": null,
+              "fecha": "2026-11-19",
+              "factura_id": "f0000000-0000-4000-8000-000000000006",
+              "documento_id": "d0000000-0000-4000-8000-000000000005",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000006"
+            },
+            {
+              "texto": "No se sabe si esta factura es un pago o un abono; no se suma en el cashflow",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-2026-55810",
+              "codigo": null,
+              "fecha": "2026-11-14",
+              "factura_id": "f0000000-0000-4000-8000-000000000003",
+              "documento_id": "d0000000-0000-4000-8000-000000000003",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000003"
+            },
+            {
+              "texto": "No se sabe si esta factura es un pago o un abono; no se suma en el cashflow",
+              "proveedor": "HEFAME",
+              "proveedor_comercial": "HEFAME",
+              "proveedor_razon_social": "HDAD.FMCTCA.MEDIT.,S.C.L.",
+              "referencia": "HF-0563-889120",
+              "codigo": null,
+              "fecha": "2026-11-07",
+              "factura_id": "f0000000-0000-4000-8000-000000000005",
+              "documento_id": "d0000000-0000-4000-8000-000000000004",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000005"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_ERROR:REQUIERE_REVISION",
+          "categoria": "INCIDENCIA_ERROR",
+          "orden": 6,
+          "titulo": "Facturas con datos por revisar",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "Faltan datos de la factura: el total no consta en el documento",
+              "proveedor": "FEDEFARMA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "FEDEFARMA",
+              "referencia": "FD-26/04471",
+              "codigo": "REQUIERE_REVISION",
+              "fecha": "2026-10-28T08:00:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000006",
+              "documento_id": "d0000000-0000-4000-8000-000000000005",
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000006"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_ERROR:SEGUNDA_LECTURA_FALLIDA",
+          "categoria": "INCIDENCIA_ERROR",
+          "orden": 6,
+          "titulo": "No se ha podido leer el PDF; se volverá a intentar automáticamente",
+          "color": "rojo",
+          "casos": [
+            {
+              "texto": "No se ha podido leer el PDF; se volverá a intentar automáticamente",
+              "proveedor": null,
+              "proveedor_comercial": null,
+              "proveedor_razon_social": null,
+              "referencia": "Escaneo_ilegible_2610.pdf",
+              "codigo": "SEGUNDA_LECTURA_FALLIDA",
+              "fecha": "2026-10-26T21:06:00+00:00",
+              "factura_id": null,
+              "documento_id": "d0000000-0000-4000-8000-000000000009",
+              "enlace": "/facturas"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_ERROR:VALOR_SIN_EVIDENCIA",
+          "categoria": "INCIDENCIA_ERROR",
+          "orden": 6,
+          "titulo": "Un dato de la factura no tiene respaldo legible en el documento",
+          "color": "rojo",
+          "casos": [
+            {
+              "texto": "Un dato de la factura no tiene respaldo legible en el documento",
+              "proveedor": "FEDEFARMA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "FEDEFARMA",
+              "referencia": "FD-26/04471",
+              "codigo": "VALOR_SIN_EVIDENCIA",
+              "fecha": "2026-10-21T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000006",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000006"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:SENTIDO_NO_DOCUMENTADO",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "La factura no indica si un movimiento es un cargo o un abono",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "La factura no indica si un movimiento es un cargo o un abono",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": "ALLIANCE",
+              "proveedor_razon_social": "Alliance Healthcare España",
+              "referencia": "AL-26-100577",
+              "codigo": "SENTIDO_NO_DOCUMENTADO",
+              "fecha": "2026-10-29T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000002",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000002"
+            },
+            {
+              "texto": "La factura no indica si un movimiento es un cargo o un abono",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-2026-55810",
+              "codigo": "SENTIDO_NO_DOCUMENTADO",
+              "fecha": "2026-10-27T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000003",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000003"
+            },
+            {
+              "texto": "La factura no indica si un movimiento es un cargo o un abono",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-AB-2026-0912",
+              "codigo": "SENTIDO_NO_DOCUMENTADO",
+              "fecha": "2026-10-23T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000007",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000007"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:IMPORTE_VENCIMIENTO_NO_DOCUMENTADO",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "Un vencimiento de la factura no indica su importe",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "Un vencimiento de la factura no indica su importe",
+              "proveedor": "FEDEFARMA",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "FEDEFARMA",
+              "referencia": "FD-26/04471",
+              "codigo": "IMPORTE_VENCIMIENTO_NO_DOCUMENTADO",
+              "fecha": "2026-10-28T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000006",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000006"
+            },
+            {
+              "texto": "Un vencimiento de la factura no indica su importe",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-2026-55811",
+              "codigo": "IMPORTE_VENCIMIENTO_NO_DOCUMENTADO",
+              "fecha": "2026-10-16T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000004",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000004"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:SENTIDO_NO_ETIQUETADO_DOCUMENTALMENTE",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "El documento no indica si una línea es un cargo o un abono",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "El documento no indica si una línea es un cargo o un abono",
+              "proveedor": "COFARES",
+              "proveedor_comercial": null,
+              "proveedor_razon_social": "COFARES",
+              "referencia": "CF-2026-55811",
+              "codigo": "SENTIDO_NO_ETIQUETADO_DOCUMENTALMENTE",
+              "fecha": "2026-10-26T21:07:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000004",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000004"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:CANDIDATO_ALBARAN_NO_PROMOVIDO",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "Hay filas de la factura que parecen albaranes, pero no se han podido confirmar",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "Hay filas de la factura cuyo cargo, abono o signo no cuadra; no se han tomado como albaranes",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": "ALLIANCE",
+              "proveedor_razon_social": "Alliance Healthcare España",
+              "referencia": "AL-26-100577",
+              "codigo": "CANDIDATO_ALBARAN_NO_PROMOVIDO",
+              "fecha": "2026-10-25T21:07:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000002",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000002"
+            },
+            {
+              "texto": "Hay filas de la factura con un tipo de pedido que el sistema no reconoce; no se han tomado como albaranes",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": "ALLIANCE",
+              "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+              "referencia": "AL-26-100231",
+              "codigo": "CANDIDATO_ALBARAN_NO_PROMOVIDO",
+              "fecha": "2026-10-24T21:07:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000001",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:POSIBLE_DUPLICADO",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "Puede que esta factura esté repetida en otro PDF",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "Puede que esta factura esté repetida en otro PDF",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": "ALLIANCE",
+              "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+              "referencia": "AL-26-100231",
+              "codigo": "POSIBLE_DUPLICADO",
+              "fecha": "2026-10-24T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000001",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000001"
+            },
+            {
+              "texto": "Puede que esta factura esté repetida en otro PDF",
+              "proveedor": "ALLIANCEHEALTHCARECENCORA",
+              "proveedor_comercial": "ALLIANCE",
+              "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+              "referencia": "AL-26-100231",
+              "codigo": "POSIBLE_DUPLICADO",
+              "fecha": "2026-10-24T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000008",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000008"
+            }
+          ]
+        },
+        {
+          "clave": "INCIDENCIA_AVISO:CODIGO_FICTICIO_SIN_TRADUCCION",
+          "categoria": "INCIDENCIA_AVISO",
+          "orden": 7,
+          "titulo": "Aviso técnico del motor (ver detalle)",
+          "color": "naranja",
+          "casos": [
+            {
+              "texto": "Aviso técnico del motor (ver detalle)",
+              "proveedor": "HEFAME",
+              "proveedor_comercial": "HEFAME",
+              "proveedor_razon_social": "HDAD.FMCTCA.MEDIT.,S.C.L.",
+              "referencia": "HF-0563-889120",
+              "codigo": "CODIGO_FICTICIO_SIN_TRADUCCION",
+              "fecha": "2026-10-22T21:06:00+00:00",
+              "factura_id": "f0000000-0000-4000-8000-000000000005",
+              "documento_id": null,
+              "enlace": "/facturas/f0000000-0000-4000-8000-000000000005"
+            }
+          ]
+        }
+      ]
+    },
+    "alertas": [
+      {
+        "tipo": "ALBARAN_FACTURADO_NO_EN_FARMATIC",
+        "validacion": "VALIDADA",
+        "color": "rojo",
+        "titulo": "Albarán facturado que ya no está en Farmatic",
+        "id_contadores": [
+          900102
+        ],
+        "numero_albaran": "08X10002",
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "factura_id": "f0000000-0000-4000-8000-000000000001",
+        "numero_factura": "AL-26-100231",
+        "fecha": "2026-10-30T03:00:00+00:00",
+        "detalle": {
+          "cambio_id": 5001,
+          "motivo": "AUSENTE_EN_FARMATIC",
+          "origen": "RESYNC_VENTANA",
+          "conciliacion_id": "c0000000-0000-4000-8000-000000000101",
+          "id_proveedor": "0002",
+          "fecha_albaran": "2026-10-02",
+          "importe_puc": 68.17
+        }
+      },
+      {
+        "tipo": "POSIBLE_DUPLICADO_FARMATIC",
+        "validacion": "VALIDADA",
+        "color": "naranja",
+        "titulo": "Albarán duplicado en Farmatic",
+        "id_contadores": [
+          900301,
+          900302
+        ],
+        "numero_albaran": "08C66676",
+        "proveedor": "ALLIANCE HEALTHCARE (FICTICIO)",
+        "factura_id": null,
+        "numero_factura": null,
+        "fecha": "2026-10-21",
+        "detalle": {
+          "regla": "B: mismo proveedor + mismo número sin letra final + mismo importe",
+          "id_proveedor_comparable": "2",
+          "importe_puc": 57.4,
+          "albaranes": 2,
+          "filas": [
+            {
+              "id_contador": 900301,
+              "numero_albaran": "08C66676",
+              "id_proveedor": "0002",
+              "proveedor": "ALLIANCE HEALTHCARE (FICTICIO)",
+              "fecha": "2026-10-20",
+              "importe_puc": 57.4
+            },
+            {
+              "id_contador": 900302,
+              "numero_albaran": "08C66676A",
+              "id_proveedor": "2",
+              "proveedor": "ALLIANCE HEALTHCARE (FICTICIO)",
+              "fecha": "2026-10-21",
+              "importe_puc": 57.4
+            }
+          ]
+        }
+      },
+      {
+        "tipo": "CORRECCION_APROBADA",
+        "validacion": "VALIDADA",
+        "color": "azul",
+        "titulo": "Corrección de albarán aprobada, pendiente de aplicar",
+        "id_contadores": [
+          900160
+        ],
+        "numero_albaran": "FD-ALB-55120",
+        "proveedor": "FEDEFARMA (FICTICIO)",
+        "factura_id": null,
+        "numero_factura": null,
+        "fecha": "2026-10-31T09:00:00+00:00",
+        "detalle": {
+          "aprobacion_id": 2,
+          "motivo": "CAMBIO_IDENTIDAD",
+          "cambio": [
+            {
+              "campo": "id_proveedor",
+              "anterior": "0004",
+              "nuevo": "0001"
+            }
+          ],
+          "aprobado_por": "Pio",
+          "aprobado_at": "2026-10-31T09:00:00+00:00",
+          "referencia": "H3B-FICTICIO-2",
+          "aplicada_at": null,
+          "valores_anteriores": null,
+          "valores_nuevos": null
+        }
+      },
+      {
+        "tipo": "CORRECCION_APROBADA",
+        "validacion": "VALIDADA",
+        "color": "verde",
+        "titulo": "Corrección de albarán aprobada y aplicada",
+        "id_contadores": [
+          900150
+        ],
+        "numero_albaran": "08X10050A",
+        "proveedor": "ALLIANCE HEALTHCARE (FICTICIO)",
+        "factura_id": null,
+        "numero_factura": null,
+        "fecha": "2026-10-29T10:05:00+00:00",
+        "detalle": {
+          "aprobacion_id": 1,
+          "motivo": "CAMBIO_IDENTIDAD",
+          "cambio": [
+            {
+              "campo": "numero_albaran",
+              "anterior": "08X10050",
+              "nuevo": "08X10050A"
+            }
+          ],
+          "aprobado_por": "Pio",
+          "aprobado_at": "2026-10-29T10:00:00+00:00",
+          "referencia": "H3B-FICTICIO-1",
+          "aplicada_at": "2026-10-29T10:05:00+00:00",
+          "valores_anteriores": {
+            "numero_albaran": "08X10050"
+          },
+          "valores_nuevos": {
+            "numero_albaran": "08X10050A"
+          }
+        }
+      }
+    ],
+    "luna_mes": {
+      "ejecuciones": 1,
+      "coste": 0.0184
+    },
+    "revisar_noche": {
+      "fecha": "2026-11-01",
+      "lista_valida": true,
+      "elementos": [
+        {
+          "tipo": "DIFERENCIA",
+          "tipo_literal": "DIFERENCIA",
+          "texto": "Diferencia simulada de 118,16 €",
+          "factura_id": "f0000000-0000-4000-8000-000000000008",
+          "numero_factura": "AL-26-100231",
+          "documento_id": "d0000000-0000-4000-8000-000000000007",
+          "archivo_nombre": null,
+          "proveedor_comercial": "ALLIANCE",
+          "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+          "enlace": "/facturas/f0000000-0000-4000-8000-000000000008",
+          "evidencia": {
+            "resultado_simulado": "DIFERENCIA",
+            "diferencia": "118.1600",
+            "fallo": null,
+            "r18": null
+          }
+        },
+        {
+          "tipo": "DIFERENCIA",
+          "tipo_literal": "DIFERENCIA",
+          "texto": "Diferencia simulada de 2,0350 €",
+          "factura_id": "f0000000-0000-4000-8000-000000000003",
+          "numero_factura": "CF-2026-55810",
+          "documento_id": "d0000000-0000-4000-8000-000000000003",
+          "archivo_nombre": null,
+          "proveedor_comercial": null,
+          "proveedor_razon_social": "COFARES",
+          "enlace": "/facturas/f0000000-0000-4000-8000-000000000003",
+          "evidencia": {
+            "resultado_simulado": "DIFERENCIA",
+            "diferencia": "2.0350",
+            "fallo": null,
+            "r18": null
+          }
+        },
+        {
+          "tipo": "NO_ALLIANCE",
+          "tipo_literal": "NO_ALLIANCE",
+          "texto": "Proveedor aún sin conciliación automática",
+          "factura_id": "f0000000-0000-4000-8000-000000000007",
+          "numero_factura": "CF-AB-2026-0912",
+          "documento_id": "d0000000-0000-4000-8000-000000000006",
+          "archivo_nombre": null,
+          "proveedor_comercial": null,
+          "proveedor_razon_social": "COFARES",
+          "enlace": "/facturas/f0000000-0000-4000-8000-000000000007",
+          "evidencia": {
+            "resultado_simulado": null,
+            "diferencia": null,
+            "fallo": "PROVEEDOR_SIN_CONCILIACION_AUTOMATICA",
+            "r18": null
+          }
+        },
+        {
+          "tipo": "R18_PENDIENTE",
+          "tipo_literal": "R18_PENDIENTE",
+          "texto": "Pendiente de la regla R18",
+          "factura_id": "f0000000-0000-4000-8000-000000000006",
+          "numero_factura": "FD-26/04471",
+          "documento_id": "d0000000-0000-4000-8000-000000000005",
+          "archivo_nombre": null,
+          "proveedor_comercial": null,
+          "proveedor_razon_social": "FEDEFARMA",
+          "enlace": "/facturas/f0000000-0000-4000-8000-000000000006",
+          "evidencia": {
+            "resultado_simulado": "NO_EVALUABLE",
+            "diferencia": null,
+            "fallo": "R18_SIN_EVIDENCIA_FICTICIO",
+            "r18": {
+              "estado": "PENDIENTE",
+              "ficticio": true
+            }
+          }
+        },
+        {
+          "tipo": "DEFECTO",
+          "tipo_literal": "DEFECTO",
+          "texto": "Documento con defecto tras 3 intentos",
+          "factura_id": null,
+          "numero_factura": null,
+          "documento_id": "d0000000-0000-4000-8000-000000000009",
+          "archivo_nombre": "Escaneo_ilegible_2610.pdf",
+          "proveedor_comercial": null,
+          "proveedor_razon_social": null,
+          "enlace": "/facturas",
+          "evidencia": {
+            "estado": "ERROR",
+            "intentos": 3,
+            "ejecucion": "e0000000-0000-4000-8000-000000000809"
+          }
+        },
+        {
+          "tipo": "OTRO",
+          "tipo_literal": "TIPO_FUTURO_PRUEBA",
+          "texto": "Elemento de la noche sin descripción (ver evidencia técnica)",
+          "factura_id": "f0000000-0000-4000-8000-000000000003",
+          "numero_factura": "CF-2026-55810",
+          "documento_id": "d0000000-0000-4000-8000-000000000003",
+          "archivo_nombre": null,
+          "proveedor_comercial": null,
+          "proveedor_razon_social": "COFARES",
+          "enlace": "/facturas/f0000000-0000-4000-8000-000000000003",
+          "evidencia": {
+            "fallo": null
+          }
+        }
+      ],
+      "por_tipo": {
+        "DIFERENCIA": 2,
+        "NO_ALLIANCE": 1,
+        "R18_PENDIENTE": 1,
+        "DEFECTO": 1,
+        "OTRO": 1
+      }
+    },
+    "pago": {
+      "estado": "SIN_DATOS_BANCARIOS",
+      "texto": "sin datos bancarios",
+      "color": "gris"
+    }
+  },
+  "vencimientos": {
+    "farmacia": "PIO",
+    "generado_at": "2026-11-02T08:00:00+00:00",
+    "vencimientos": [
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000001",
+        "factura_id": "f0000000-0000-4000-8000-000000000001",
+        "numero_factura": "AL-26-100231",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-04",
+        "importe": 152.37,
+        "importe_conocido": true,
+        "literal": "VTO. 04/11/2026",
+        "importe_factura": 152.37,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "ALLIANCE",
+        "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+        "proveedor_cif_comparable": "A50004324",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000002",
+        "factura_id": "f0000000-0000-4000-8000-000000000002",
+        "numero_factura": "AL-26-100577",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-11",
+        "importe": 472.22,
+        "importe_conocido": true,
+        "literal": "VTO. 11/11/2026",
+        "importe_factura": 472.22,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "ALLIANCE",
+        "proveedor_razon_social": "Alliance Healthcare España",
+        "proveedor_cif_comparable": "A50004324",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000003",
+        "factura_id": "f0000000-0000-4000-8000-000000000003",
+        "numero_factura": "CF-2026-55810",
+        "tipo_documento": "FACTURA_RECTIFICATIVA",
+        "tipo_documento_documental": "FACTURA_RECTIFICATIVA",
+        "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-14",
+        "importe": 375.15,
+        "importe_conocido": true,
+        "literal": "Vencimiento 14-11-2026",
+        "importe_factura": 375.15,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000004",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 1,
+        "fecha_vencimiento": "2026-10-30",
+        "importe": 400,
+        "importe_conocido": true,
+        "literal": "30/10/2026  400,00",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000005",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 2,
+        "fecha_vencimiento": "2026-11-15",
+        "importe": 150,
+        "importe_conocido": true,
+        "literal": "15/11/2026  150,00",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000006",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 3,
+        "fecha_vencimiento": "2026-11-30",
+        "importe": null,
+        "importe_conocido": false,
+        "literal": "30/11/2026",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000007",
+        "factura_id": "f0000000-0000-4000-8000-000000000005",
+        "numero_factura": "HF-0563-889120",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": null,
+        "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
+        "proveedor": "HEFAME",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-07",
+        "importe": 288,
+        "importe_conocido": true,
+        "literal": "VENCE 07.11.2026",
+        "importe_factura": 288,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "REVISION_CONCILIACION",
+        "estado_revision": "PENDIENTE_REVISION_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "HEFAME",
+        "proveedor_razon_social": "HDAD.FMCTCA.MEDIT.,S.C.L.",
+        "proveedor_cif_comparable": "F30004444",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000008",
+        "factura_id": "f0000000-0000-4000-8000-000000000006",
+        "numero_factura": "FD-26/04471",
+        "tipo_documento": "OTRO",
+        "tipo_documento_documental": "OTRO",
+        "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
+        "proveedor": "FEDEFARMA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-19",
+        "importe": null,
+        "importe_conocido": false,
+        "literal": "Vto: 19/11/2026",
+        "importe_factura": null,
+        "vencimientos_factura": 2,
+        "estado_normalizacion": "REQUIERE_REVISION",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "PENDIENTE_REVISION_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "FEDEFARMA",
+        "proveedor_cif_comparable": null,
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000009",
+        "factura_id": "f0000000-0000-4000-8000-000000000007",
+        "numero_factura": "CF-AB-2026-0912",
+        "tipo_documento": "ABONO",
+        "tipo_documento_documental": "ABONO",
+        "sentido": "ABONO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-21",
+        "importe": -45.3,
+        "importe_conocido": true,
+        "literal": "VTO. 21/11/2026  -45,30",
+        "importe_factura": -45.3,
+        "vencimientos_factura": 2,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000010",
+        "factura_id": "f0000000-0000-4000-8000-000000000008",
+        "numero_factura": "AL-26-100231",
+        "tipo_documento": "OTRO",
+        "tipo_documento_documental": "FACTURA_DUPLICADO",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "ALLIANCEHEALTHCARECENCORA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-11-04",
+        "importe": 152.37,
+        "importe_conocido": true,
+        "literal": "VTO. 04/11/2026",
+        "importe_factura": 152.37,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "PENDIENTE_REVISION_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": "ALLIANCE",
+        "proveedor_razon_social": "ALLIANCEHEALTHCARECENCORA",
+        "proveedor_cif_comparable": "A50004324",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000011",
+        "factura_id": "f0000000-0000-4000-8000-000000000004",
+        "numero_factura": "CF-2026-55811",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 4,
+        "fecha_vencimiento": "2026-10-31",
+        "importe": -25,
+        "importe_conocido": true,
+        "literal": "31/10/2026  -25,00 A CUENTA",
+        "importe_factura": 568.05,
+        "vencimientos_factura": 4,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "CONCILIADA",
+        "estado_revision": "VALIDADA_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000012",
+        "factura_id": "f0000000-0000-4000-8000-000000000007",
+        "numero_factura": "CF-AB-2026-0912",
+        "tipo_documento": "ABONO",
+        "tipo_documento_documental": "ABONO",
+        "sentido": "ABONO",
+        "excepcion_presentacion": null,
+        "proveedor": "COFARES",
+        "orden": 2,
+        "fecha_vencimiento": "2026-10-29",
+        "importe": -20,
+        "importe_conocido": true,
+        "literal": "VTO. 29/10/2026  -20,00",
+        "importe_factura": -45.3,
+        "vencimientos_factura": 2,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "COFARES",
+        "proveedor_cif_comparable": "A00000001",
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000013",
+        "factura_id": "f0000000-0000-4000-8000-000000000006",
+        "numero_factura": "FD-26/04471",
+        "tipo_documento": "OTRO",
+        "tipo_documento_documental": "OTRO",
+        "sentido": "NO_DOCUMENTADO",
+        "excepcion_presentacion": null,
+        "proveedor": "FEDEFARMA",
+        "orden": 2,
+        "fecha_vencimiento": "2026-12-19",
+        "importe": 96.8,
+        "importe_conocido": true,
+        "literal": "VTO. 19/12/2026  96,80",
+        "importe_factura": null,
+        "vencimientos_factura": 2,
+        "estado_normalizacion": "REQUIERE_REVISION",
+        "estado_conciliacion_cf": "PENDIENTE_CONCILIAR",
+        "estado_revision": "PENDIENTE_REVISION_PIO",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "FEDEFARMA",
+        "proveedor_cif_comparable": null,
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000014",
+        "factura_id": "f0000000-0000-4000-8000-000000000009",
+        "numero_factura": "FD-SRV-26/0912",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "FEDEFARMA",
+        "orden": 1,
+        "fecha_vencimiento": "2026-12-28",
+        "importe": 42.35,
+        "importe_conocido": true,
+        "literal": "Vto: 28/12/2026  42,35",
+        "importe_factura": 42.35,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "FEDEFARMA",
+        "proveedor_cif_comparable": null,
+        "fecha_factura": null
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000020",
+        "factura_id": "f0000000-0000-4000-8000-000000000015",
+        "numero_factura": "DF-FIC-0001",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "DERMOFARM (FICTICIO)",
+        "orden": 1,
+        "fecha_vencimiento": "2026-12-10",
+        "importe": 300,
+        "importe_conocido": true,
+        "literal": "Vto: 2026-12-10  300",
+        "importe_factura": 300,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "DERMOFARM (FICTICIO)",
+        "proveedor_cif_comparable": "A08283624",
+        "fecha_factura": "2026-10-10",
+        "cargo_con_abonos": {
+          "estado": "CALCULADA",
+          "neto_cargo": 380,
+          "abonos": 1,
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000015",
+              "numero": "DF-FIC-0001"
+            },
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000016",
+              "numero": "DF-FIC-0002"
+            }
+          ]
+        }
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000021",
+        "factura_id": "f0000000-0000-4000-8000-000000000016",
+        "numero_factura": "DF-FIC-0002",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "DERMOFARM (FICTICIO)",
+        "orden": 1,
+        "fecha_vencimiento": "2026-12-10",
+        "importe": 200,
+        "importe_conocido": true,
+        "literal": "Vto: 2026-12-10  200",
+        "importe_factura": 200,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "DERMOFARM (FICTICIO)",
+        "proveedor_cif_comparable": "A08283624",
+        "fecha_factura": "2026-10-10",
+        "cargo_con_abonos": {
+          "estado": "CALCULADA",
+          "neto_cargo": 380,
+          "abonos": 1,
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000015",
+              "numero": "DF-FIC-0001"
+            },
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000016",
+              "numero": "DF-FIC-0002"
+            }
+          ]
+        }
+      },
+      {
+        "vencimiento_id": "90000000-0000-4000-8000-000000000022",
+        "factura_id": "f0000000-0000-4000-8000-000000000017",
+        "numero_factura": "DF-FIC-0003",
+        "tipo_documento": "FACTURA",
+        "tipo_documento_documental": "FACTURA",
+        "sentido": "CARGO",
+        "excepcion_presentacion": null,
+        "proveedor": "DERMOFARM (FICTICIO)",
+        "orden": 1,
+        "fecha_vencimiento": "2026-12-20",
+        "importe": 100,
+        "importe_conocido": true,
+        "literal": "Vto: 2026-12-20  100",
+        "importe_factura": 100,
+        "vencimientos_factura": 1,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "DERMOFARM (FICTICIO)",
+        "proveedor_cif_comparable": "A08283624",
+        "fecha_factura": "2026-10-20",
+        "cargo_con_abonos": {
+          "estado": "NETO_NEGATIVO",
+          "neto_cargo": -50,
+          "abonos": 1,
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000017",
+              "numero": "DF-FIC-0003"
+            }
+          ]
+        },
+        "abono_neto_negativo": true
+      },
+      {
+        "vencimiento_id": "abono-f0000000-0000-4000-8000-000000000018",
+        "factura_id": "f0000000-0000-4000-8000-000000000018",
+        "numero_factura": "DF-FIC-AB01",
+        "tipo_documento": "ABONO",
+        "tipo_documento_documental": "ABONO",
+        "sentido": "ABONO",
+        "excepcion_presentacion": null,
+        "proveedor": "DERMOFARM (FICTICIO)",
+        "orden": null,
+        "fecha_vencimiento": "2026-12-10",
+        "importe": -120,
+        "importe_conocido": true,
+        "literal": null,
+        "importe_factura": -120,
+        "vencimientos_factura": 0,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "DERMOFARM (FICTICIO)",
+        "proveedor_cif_comparable": "A08283624",
+        "fecha_factura": "2026-12-01",
+        "origen": "APLICACION_ABONO",
+        "abono_aplicado": {
+          "estado": "CALCULADA",
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000015",
+              "numero": "DF-FIC-0001"
+            },
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000016",
+              "numero": "DF-FIC-0002"
+            }
+          ],
+          "fecha_abono": "2026-12-01",
+          "neto_cargo": 380
+        }
+      },
+      {
+        "vencimiento_id": "abono-f0000000-0000-4000-8000-000000000019",
+        "factura_id": "f0000000-0000-4000-8000-000000000019",
+        "numero_factura": "DF-FIC-AB02",
+        "tipo_documento": "ABONO",
+        "tipo_documento_documental": "ABONO",
+        "sentido": "ABONO",
+        "excepcion_presentacion": null,
+        "proveedor": "DERMOFARM (FICTICIO)",
+        "orden": null,
+        "fecha_vencimiento": "2026-12-20",
+        "importe": -150,
+        "importe_conocido": true,
+        "literal": null,
+        "importe_factura": -150,
+        "vencimientos_factura": 0,
+        "estado_normalizacion": "NORMALIZADA",
+        "estado_conciliacion_cf": "NO_REQUIERE_CONCILIACION",
+        "estado_revision": "NO_REQUERIDA",
+        "pago": {
+          "estado": "SIN_DATOS_BANCARIOS",
+          "texto": "sin datos bancarios",
+          "color": "gris"
+        },
+        "proveedor_comercial": null,
+        "proveedor_razon_social": "DERMOFARM (FICTICIO)",
+        "proveedor_cif_comparable": "A08283624",
+        "fecha_factura": "2026-12-15",
+        "origen": "APLICACION_ABONO",
+        "abono_aplicado": {
+          "estado": "NETO_NEGATIVO",
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000017",
+              "numero": "DF-FIC-0003"
+            }
+          ],
+          "fecha_abono": "2026-12-15",
+          "neto_cargo": -50
+        },
+        "abono_neto_negativo": true
+      }
+    ],
+    "totales": {
+      "vencimientos": 19,
+      "sin_importe": 2,
+      "sin_fecha": 0,
+      "importe_cargos_conocido": 1944.31,
+      "importe_abonos_conocido": -335.3,
+      "sentido_no_documentado": 4
+    },
+    "pago": {
+      "estado": "SIN_DATOS_BANCARIOS",
+      "texto": "sin datos bancarios",
+      "color": "gris"
+    },
+    "abonos_dermofarm": {
+      "no_restan": [
+        {
+          "abono_factura_id": "f0000000-0000-4000-8000-000000000020",
+          "numero_abono": "DF-FIC-AB03",
+          "fecha_abono": "2026-12-16",
+          "importe_abono": -40,
+          "fecha_aplicacion": "2026-12-20",
+          "facturas_destino": [
+            {
+              "factura_id": "f0000000-0000-4000-8000-000000000017",
+              "numero": "DF-FIC-0003"
+            }
+          ],
+          "estado": "REVISION"
+        },
+        {
+          "abono_factura_id": "f0000000-0000-4000-8000-000000000021",
+          "numero_abono": "DF-FIC-AB04",
+          "fecha_abono": "2026-12-22",
+          "importe_abono": -25,
+          "fecha_aplicacion": null,
+          "facturas_destino": [],
+          "estado": "SIN_FACTURA_PENDIENTE"
+        }
+      ],
+      "avisos": [
+        {
+          "historial_id": 9001,
+          "abono_factura_id": "f0000000-0000-4000-8000-000000000018",
+          "created_at": "2026-10-20T09:00:00+00:00",
+          "anterior": {
+            "estado": "CALCULADA",
+            "fecha_aplicacion": "2026-10-20",
+            "facturas_destino": [
+              {
+                "factura_id": "f0000000-0000-4000-8000-000000000016",
+                "numero": "DF-FIC-0002"
+              }
+            ]
+          },
+          "nuevo": {
+            "estado": "CALCULADA",
+            "fecha_aplicacion": "2026-10-25",
+            "facturas_destino": [
+              {
+                "factura_id": "f0000000-0000-4000-8000-000000000015",
+                "numero": "DF-FIC-0001"
+              }
+            ]
+          },
+          "mensaje": "abono DF-FIC-AB01 reasignado de DF-FIC-0002 (2026-10-20, CALCULADA) a DF-FIC-0001 (2026-10-25, CALCULADA)",
+          "visible_hasta": "2026-10-25"
+        },
+        {
+          "historial_id": 9002,
+          "abono_factura_id": "f0000000-0000-4000-8000-000000000018",
+          "created_at": "2026-11-01T09:00:00+00:00",
+          "anterior": {
+            "estado": "CALCULADA",
+            "fecha_aplicacion": "2026-12-20",
+            "facturas_destino": [
+              {
+                "factura_id": "f0000000-0000-4000-8000-000000000017",
+                "numero": "DF-FIC-0003"
+              }
+            ]
+          },
+          "nuevo": {
+            "estado": "CALCULADA",
+            "fecha_aplicacion": "2026-12-10",
+            "facturas_destino": [
+              {
+                "factura_id": "f0000000-0000-4000-8000-000000000015",
+                "numero": "DF-FIC-0001"
+              },
+              {
+                "factura_id": "f0000000-0000-4000-8000-000000000016",
+                "numero": "DF-FIC-0002"
+              }
+            ]
+          },
+          "mensaje": "abono DF-FIC-AB01 reasignado de DF-FIC-0003 (2026-12-20, CALCULADA) a DF-FIC-0001 + DF-FIC-0002 (2026-12-10, CALCULADA)",
+          "visible_hasta": "2026-12-20"
+        }
+      ]
+    }
+  }
+}

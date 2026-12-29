@@ -101,6 +101,15 @@
 .ve-sin-cif { color: var(--rojo-texto); font-weight: 600; }
 .ve-importe-negativo { display: inline-flex; flex-direction: column; align-items: flex-end; }
 .ve-aviso-negativo { color: var(--naranja-texto); font-weight: 700; white-space: nowrap; }
+/* M56B: abonos de Dermofarm aplicados, avisos de reasignación y abonos que no restan */
+.ve-importe-abono { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.ve-importe-abono .insignia { white-space: nowrap; }
+.ve-avisos-abonos ul { margin: 6px 0 0; padding-left: 18px; font-weight: 500; }
+.ve-abonos-no-restan { border-left: 4px solid var(--gris-texto); }
+.ve-abonos-no-restan h2 { margin: 0 0 4px; font-size: 16px; }
+.ve-abonos-no-restan > p { margin: 0 0 8px; font-size: 13.5px; }
+.ve-abonos-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ve-abonos-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--borde); font-variant-numeric: tabular-nums; }
 .ve-estado { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .ve-estado .insignia { white-space: nowrap; }
 .ve-enlace-boton {

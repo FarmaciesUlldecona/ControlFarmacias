@@ -76,9 +76,14 @@ export function vencimientoCashflow(f: FilaVencimientoPago): VencimientoCashflow
     // H7-VENC-3 (corrección 2): fecha de la factura, para el plazo de pago por proveedor (decena parcial / cerrada).
     fecha_factura: f.fecha_factura ?? null,
     // H6-REAL: una marca «a revisar» (ya no coincide con el vencimiento) no cuenta como pagada.
-    fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago : null, cargo_negativo: f.cargo_negativo,
+    // M56B: un abono aplicado con su cargo pagado lleva la fecha de pago del cargo (no tiene marca propia).
+    fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago
+      : f.fecha_pago_cargo !== undefined && esPagado(f.estado_pago) ? f.fecha_pago_cargo : null, cargo_negativo: f.cargo_negativo,
     // H7-S4: no pasa por el banco: fuera de todo el cálculo de Cashflow.
     ...(f.fuera_del_banco === true ? { fuera_del_banco: true } : {}),
+    // M56B: abono de Dermofarm aplicado a su cargo del día; neto negativo del día: fuera del cálculo hasta revisarlo.
+    ...(f.origen === 'APLICACION_ABONO' ? { abono_aplicado: true } : {}),
+    ...(f.abono_neto_negativo === true ? { abono_neto_negativo: true } : {}),
   };
 }
 
