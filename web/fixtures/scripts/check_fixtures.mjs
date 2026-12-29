@@ -110,6 +110,10 @@ comprobar('DTO al día: idénticos a regenerarlos con el contrato', () => {
   const distintos = Object.entries(FICHEROS_DTO).filter(([b, f]) => !isDeepStrictEqual(nuevos[f], dto[b])).map(([, f]) => f);
   return si(distintos.length === 0, `desactualizados: ${distintos.join(', ')} (ejecuta fixtures:gen)`);
 });
+/** SQL con alguna orden de escritura o de DDL (vetada en toda consulta). */
+const esEscritura = (sql) => /\b(insert|update|delete|truncate|grant|alter|create|drop)\b/i.test(sql);
+/** H10-4a: funciones de BD llamadas en el SQL (public.cf_x(...)) que no están en la lista cerrada FUNCIONES_BD_PERMITIDAS. */
+const funcionesNoPermitidas = (sql) => [...sql.matchAll(/public\.(cf_[a-z_]+)\s*\(/g)].map((m) => m[1]).filter((f) => !FUNCIONES_BD_PERMITIDAS.includes(f));
 comprobar('consultas: solo objetos de la lista cerrada 2BN, sin v_dashboard_diario', () => {
   const malos = [];
   for (const [n, c] of Object.entries({ ...CONSULTAS, ...CONSULTAS_CHECK })) {
@@ -117,12 +121,33 @@ comprobar('consultas: solo objetos de la lista cerrada 2BN, sin v_dashboard_diar
     // Toda referencia public.<objeto> del SQL debe estar declarada y permitida.
     for (const m of c.sql.matchAll(/public\.([a-z_]+)/g)) if (!c.objetos.includes(m[1])) malos.push(`${n}:${m[1]} (no declarado)`);
     if (/resultado_json|v_dashboard_diario|service_role/.test(c.sql)) malos.push(`${n}: texto vetado`);
-    if (/\b(insert|update|delete|truncate|grant|alter|create|drop)\b/i.test(c.sql)) malos.push(`${n}: escritura`);
-    // M56B (excepción de Pío, 28/12/2026): solo public.cf_abonos_aplicacion() (security invoker, EXECUTE de cf_lectura).
-    for (const m of c.sql.matchAll(/public\.(cf_[a-z_]+)\s*\(/g)) if (!FUNCIONES_BD_PERMITIDAS.includes(m[1])) malos.push(`${n}: llama a una función de BD (${m[1]})`);
+    if (esEscritura(c.sql)) malos.push(`${n}: escritura`);
+    // H10-4a (decisión de Pío, diseño B del 23/12): solo las funciones de la lista cerrada FUNCIONES_BD_PERMITIDAS.
+    for (const f of funcionesNoPermitidas(c.sql)) malos.push(`${n}: llama a una función de BD (${f})`);
     if (!/\$1/.test(c.sql) || !/cross join hab/.test(c.sql)) malos.push(`${n}: sin filtro de farmacia/habilitación`);
   }
   return si(malos.length === 0, malos.join('; '));
+});
+// H10-4a: la regla de funciones de BD con SQL ficticio (no va a CONSULTAS): las 3 de la lista cerrada pasan, otra
+// cualquiera falla y una escritura sigue fallando aunque llame a una función permitida.
+comprobar('H10-4a: funciones de BD, lista cerrada de 3 (otra cualquiera y escrituras fallan)', () => {
+  const lista = ['cf_abonos_aplicacion', 'cf_cashflow_ocurrencias', 'cf_cashflow_fechas_recurrente'];
+  const sqlFn = (fn, extra = '') => `select * from public.${fn}($1::date, $1::date) f cross join hab${extra}`;
+  const fallos = [];
+  if (!isDeepStrictEqual([...FUNCIONES_BD_PERMITIDAS], lista)) fallos.push(`lista distinta: ${FUNCIONES_BD_PERMITIDAS.join(', ')}`);
+  for (const fn of lista) {
+    const sql = sqlFn(fn);
+    if (funcionesNoPermitidas(sql).length || esEscritura(sql)) fallos.push(`${fn} debería pasar`);
+  }
+  if (!isDeepStrictEqual(funcionesNoPermitidas(sqlFn('cf_otra_funcion')), ['cf_otra_funcion'])) fallos.push('cf_otra_funcion no se veta');
+  // Las funciones de la RLS existen en la BD pero la web no las llama: vetadas en una consulta.
+  for (const fn of ['cf_cashflow_farmacia_habilitada', 'cf_pagos_farmacia_habilitada']) {
+    if (!isDeepStrictEqual(funcionesNoPermitidas(sqlFn(fn)), [fn])) fallos.push(`${fn} (RLS) no se veta`);
+  }
+  if (!isDeepStrictEqual(funcionesNoPermitidas('select public.cf_cashflow_ocurrencias($1), public.cf_abonos_x()'), ['cf_abonos_x'])) fallos.push('mezcla: no se veta la no permitida');
+  const escritura = sqlFn('cf_cashflow_ocurrencias', '; delete from public.cf_cashflow_apuntes');
+  if (!esEscritura(escritura) || funcionesNoPermitidas(escritura).length) fallos.push('la escritura no se veta');
+  return si(fallos.length === 0, fallos.join('; '));
 });
 
 // --- Reglas transversales ------------------------------------------------------

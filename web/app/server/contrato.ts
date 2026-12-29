@@ -1044,12 +1044,17 @@ export const OBJETOS_PERMITIDOS = [
   // del objeto ya permitido cf_configuracion).
   'cf_noches_automaticas',
   // M56B (migraciones 56B y 57, contrato de VERDE): abonos de Dermofarm. Las tres vistas son security_invoker (RLS de
-  // cf_lectura). cf_abonos_aplicacion(): ÚNICA función de BD que la web puede llamar (excepción de Pío, 28/12/2026:
-  // de solo lectura, security invoker, EXECUTE para cf_lectura), para el neto del cargo sin recalcularlo.
+  // cf_lectura). cf_abonos_aplicacion(): función de BD de la lista cerrada FUNCIONES_BD_PERMITIDAS (excepción de Pío,
+  // 28/12/2026: de solo lectura, security invoker, EXECUTE para cf_lectura), para el neto del cargo sin recalcularlo.
   'cf_vencimientos_con_abonos', 'cf_abonos_aplicacion_pendiente', 'cf_abonos_avisos', 'cf_abonos_aplicacion',
 ] as const;
-/** M56B: la única función de BD que puede aparecer en una consulta (public.cf_abonos_aplicacion()). */
-export const FUNCIONES_BD_PERMITIDAS = ['cf_abonos_aplicacion'] as const;
+/**
+ * H10-4a (decisión de Pío, diseño B del 23/12): lista cerrada de funciones de BD que puede llamar una consulta; cualquier
+ * otra la veta check_fixtures. cf_abonos_aplicacion() (migración 57); cf_cashflow_ocurrencias y
+ * cf_cashflow_fechas_recurrente (migración 40, EXECUTE para cf_lectura). Las de la RLS (cf_cashflow_farmacia_habilitada,
+ * cf_pagos_farmacia_habilitada) no las llama la web: fuera de la lista.
+ */
+export const FUNCIONES_BD_PERMITIDAS = ['cf_abonos_aplicacion', 'cf_cashflow_ocurrencias', 'cf_cashflow_fechas_recurrente'] as const;
 /** Permitidos por el rol pero vetados por la web. */
 export const OBJETOS_VETADOS = ['v_dashboard_diario'] as const;
 

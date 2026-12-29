@@ -37,7 +37,8 @@ const destino = (...xs: [string, string][]) => xs.map(([factura_id, numero]) => 
 describe('M56B: consultas y lista cerrada', () => {
   test('solo cf_lectura lee: 3 vistas + la función cf_abonos_aplicacion(), declaradas y en la lista cerrada', () => {
     for (const o of ['cf_vencimientos_con_abonos', 'cf_abonos_aplicacion_pendiente', 'cf_abonos_avisos', 'cf_abonos_aplicacion']) assert.ok(OBJETOS_PERMITIDOS.includes(o as never), o);
-    assert.deepEqual([...FUNCIONES_BD_PERMITIDAS], ['cf_abonos_aplicacion']);
+    // H10-4a (decisión de Pío, diseño B del 23/12): lista cerrada de 3 funciones de BD.
+    assert.deepEqual([...FUNCIONES_BD_PERMITIDAS], ['cf_abonos_aplicacion', 'cf_cashflow_ocurrencias', 'cf_cashflow_fechas_recurrente']);
     assert.match(CONSULTAS.abonos_aplicacion.sql, /from public\.cf_abonos_aplicacion\(\) a/);
     for (const n of ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos'] as const) {
       assert.match(CONSULTAS[n].sql, /\$1/);
