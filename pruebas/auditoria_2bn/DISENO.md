@@ -41,8 +41,23 @@ lo que necesitan, no puede escribir ni ejecutar RPC que escriban y no tiene acce
       (`pruebas/auditoria_h7b/DISENO.md` §4 y §7). `cf_cashflow_farmacia_habilitada` es solo de `cf_cashflow_web`.
     - Nota: la RLS de lectura de esas cuatro tablas consulta `cf_modulos_farmacias`, que `cf_lectura` lee desde la
       31 (`sql/migrations/31_cf_trabajadores.sql:300-302`); la 40 no la concede de nuevo.
+  - **Ampliación de la 57 (abonos de Dermofarm, `DECISIONES DE PIO` del 2026-12-23 y 2026-12-24; aplicada en
+    producción el 2026-12-28 junto con la 56B, con su postcheck):** lo que lee la web para los abonos, solo con
+    `cf_lectura` (`sql/migrations/57_cf_abonos_lectura_cf_lectura.sql:155-157`):
+    - `EXECUTE` de `cf_abonos_aplicacion()`, stable y security invoker (`57_…sql:40-54`): de qué cargo se resta cada
+      abono, calculado en cada lectura con la RLS de quien lee;
+    - `SELECT` de tres vistas con `security_invoker = true`:
+      - `cf_vencimientos_con_abonos`: los vencimientos de `facturas_vencimientos` más las filas de aplicación de los
+        abonos, que salen de la función;
+      - `cf_abonos_aplicacion_pendiente`: los abonos que no se pueden aplicar, también de la función;
+      - `cf_abonos_avisos`: los eventos `ABONO_REASIGNADO` de `historial_facturas` (`57_…sql:143-150`).
+    - Nada a `cf_cashflow_web`, `anon`, `authenticated` ni `cf_lector_ia`. Ninguna función security definer para
+      `cf_lectura`: la 57 borra `cf_abonos_avisos_lista()` (definer) y pasa la función a invoker. La tabla de estado
+      `cf_abonos_aplicacion_estado`, el recálculo, su trigger y la RPC de promoción siguen solo para su propietario.
+    - Columnas, estados y cómo se une cada fila con `facturas_vencimientos`: `docs/web/CONTRATO_ABONOS_56B_57.md`.
 - **Sin escritura ni RPC:** ningún `INSERT/UPDATE/DELETE/TRUNCATE`, ninguna secuencia, ningún `EXECUTE`
-  concedido por la 29. La única excepción posterior son las dos funciones de lectura de la 40 (arriba). Las únicas funciones de `public` ejecutables por `PUBLIC` son dos de trigger y una inmutable de
+  concedido por la 29. Las únicas excepciones posteriores son las dos funciones de lectura de la 40 y
+  `cf_abonos_aplicacion()` de la 57 (arriba). Las únicas funciones de `public` ejecutables por `PUBLIC` son dos de trigger y una inmutable de
   cálculo (`cf_resultado_conciliacion`); ninguna `SECURITY DEFINER` ni volátil es ejecutable por el rol.
 - **RLS coherente:** las 15 políticas de lectura de `authenticated` pasan a aplicarse también a `cf_lectura`
   (`ALTER POLICY … TO authenticated, cf_lectura`: la misma regla, farmacias habilitadas). Las 5 tablas sin política

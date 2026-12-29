@@ -1,6 +1,7 @@
 # Estado actual
 
-Actualizado: 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY); 2026-12-28
+Actualizado: 2026-12-29 (56B y 57 APLICADAS el 28/12; tanda 4 de la 52 y abonos 2700279906 y 2700282621 promovidos
+el 29/12; abono de 31,50 sin promover, decisión de Pio); 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY); 2026-12-28
 (`desplegar_57` exige que despliegue `postgres`, orden de Pio; la importación admite por
 su sha una lista cerrada de PDF de PIO fuera del alcance, opción 3, decisión de Pio; ventana 56B + 57 el 28/12 a las
 17:00 con la opción 2); 2026-12-24 (noche 23→24 y F1 de la mañana; lector IA 0.13.0: `--sha` en todo FACTURES PIO y la IA
@@ -691,6 +692,45 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   marca real), de la noche (los 4 casos del informe del banco) y de la comprobación por tanda
   (`test_integracion_pg17_52_tanda.py`).
 
+### Migraciones 56B y 57 APLICADAS y abonos de Dermofarm promovidos (2026-12-28 y 2026-12-29)
+
+- **Ventana del 28/12 (Pio, 17:26–17:31 UTC, scripts de `d4344be`; evidencias en
+  `C:\ControlFarmacias\evidencias_57\v2812`, con `NOTA_VENTANA_2812.md` y `SHA256SUMS`):**
+  - tanda 3 de la 52 (2001498173): `PLAN_OK`, `PROMOVIDA`, `POSTCHECK_OK` y `TANDA_OK`;
+  - **migración 56B APLICADA** (sha LF `1fed9069…41e5`, `PRECONDICIONES_OK`, `POSTCHECK_OK`);
+  - **migración 57 APLICADA** (sha LF `5f048feb…0305`), desplegada por `postgres`, con `PRECONDICIONES_OK` y
+    `POSTCHECK_OK`;
+  - el plan del abono del 17/07 dio `PLAN_NO_OK: NO_PASA:2700282621:SIN_SI_VIGENTE` y no se aplicó: en el staging
+    local la fila del abono no tenía el SÍ de Pio (ni marca en `confirmaciones_pio.json` ni relectura). Pio lo marcó
+    esa tarde, también el del 16/04;
+  - flags encendidos: `FLAGS_OK t|t|f|{PIO}`.
+- **Noche 28→29:** `NOCHE OK` (commit `d594784`). Registró por su sha (`SHA_INCLUIDOS_FUERA_DE_ALCANCE`) las dos
+  facturas de Dermofarm que faltaban, `FEBRER 26\2A DESENA` y `ABRIL 26\1A DESENA`, y las dejó
+  `PROVEEDOR_NO_SOPORTADO`. El M0 del 29/12 (`C:\ControlFarmacias\evidencias_57\m0_2912`) da que pasan 2001447268 y
+  2001460626, antes `SIN_DOCUMENTO`.
+- Pasada IA de las 10:30 del 29/12: los SÍ de los dos abonos guardados (2 confirmaciones nuevas) y subidos a la base.
+- **Ventana del 29/12 (Pio, 11:08–11:11 UTC, scripts de `d594784`; evidencias en
+  `C:\ControlFarmacias\evidencias_57\v2912`, con `NOTA_VENTANA_2912.md` y `SHA256SUMS`):**
+  - tanda 4 de la 52: 2001447268 (12/02, 224,69, vence el 07/05) y 2001460626 (31/03, 344,60, vence el 25/06):
+    `PLAN_OK`, `PROMOVIDA`, `POSTCHECK_OK` y `TANDA_OK`;
+  - abonos promovidos por la 56B, los dos `CALCULADA`, con la aplicación de la base igual a la del plan:
+    - 2700279906 (16/04, −106,57): resta del cargo del 07/05 de 2001447268, neto 118,12;
+    - 2700282621 (17/07, −109,36): resta del cargo del 05/08 de 2001475903, neto 159,60;
+  - flags encendidos: `FLAGS_OK t|t|f|{PIO}`.
+- El banco F1 aún no lee `cf_vencimientos_con_abonos`. Mientras no lo haga, compara los vencimientos enteros de
+  2001447268 y 2001475903 con cargos que ya llevan restado el abono.
+- **Abono de 31,50 (`C:\GoogleDrive\FACTURES PIO\NOVEMBRE 26\2A DESENA\DERMOFARM ABONO VTO 25.12.26 PIO.pdf`): no se
+  promueve (DECISIÓN DE PIO, 2026-12-28).** El F1 del 28/12 casó el cargo de Dermofarm del 23/12 con 2001509970 por
+  444,76 enteros: el abono no se descontó. Con la 56B antes de la 55 caería en una factura ya pagada. Esperado: el
+  cargo del 13/01 de **1.018,40** (1.049,90 − 31,50). **Pendiente de confirmar con el extracto de enero.** Es caso de
+  prueba para la 55: `ABONO_NO_DESCONTADO`, el abono pasa al siguiente cargo pendiente.
+- **`FIJADA` con la 55 (condiciones aprobadas por Pio el 2026-12-28):**
+  - `FIJADA` sale de `cf_abonos_aplicacion()`, con su fecha, sus facturas y su neto;
+  - las tres vistas siguen leyendo solo de la función, nunca de `cf_abonos_aplicacion_estado`;
+  - un test en PG17 de la 55 compara, abono a abono, la función y la vista, también con `FIJADA`.
+  La web falla cerrado si no coinciden.
+- Lo que lee la web: `docs/web/CONTRATO_ABONOS_56B_57.md` y `pruebas/auditoria_2bn/DISENO.md` (ampliación de la 57).
+
 ### Noche 21→22, extractos nuevos y banco F1 1.3.0 (2026-12-22)
 
 - Noche 21→22: `NOCHE OK` (0 documentos y 0 facturas nuevas; 179 facturas de PIO). `f57cd3a` subido por Pio.
@@ -730,7 +770,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
     comprueba a mano, por la `DISCREPANCIA` del lector local.
 
   El código de la 56B quedó aparcado fuera del repo la noche del 22/12 y volvió al repo el 23/12 (abajo).
-- **Migración 56B: PREPARADA, NO APLICADA (2026-12-23).** Abonos de Dermofarm sin vencimiento propio, con la
+- **Migración 56B: PREPARADA el 2026-12-23; APLICADA el 2026-12-28 (arriba).** Abonos de Dermofarm sin vencimiento propio, con la
   aplicación calculada en cada lectura (`cf_abonos_aplicacion()`), tabla de estado, recálculo con triggers e historial
   `ABONO_REASIGNADO`, vistas y la RPC `cf_ia_promover_abono_dermofarm`; todo solo para su propietario, sin ningún
   lector (DECISIÓN DE PIO, 2026-12-23, M1 opción A). El tipo, de `datos_extraidos` (regla del 2026-11-08). Scripts de la ventana en
@@ -745,7 +785,7 @@ Evidencias en `C:\ControlFarmacias\estrategia_facturas\cofares_conciliacion_0412
   `ABRIL 26\1A DESENA`, subcarpeta excluida entera del recorrido (`SUBCARPETAS_EXCLUIDAS`, decisión de Pio del
   2026-11-23 por la factura de Alliance de 21-31/03). `--sha` solo elegía entre los PDF del recorrido, así que el
   23/12 tampoco las leía; desde la 0.13.0 (abajo) busca en todo FACTURES PIO.
-- **Migración 57: PREPARADA, NO APLICADA (2026-12-24; diseño B).** `cf_abonos_aplicacion()` en `security invoker`
+- **Migración 57: PREPARADA el 2026-12-24 (diseño B); APLICADA el 2026-12-28 (arriba).** `cf_abonos_aplicacion()` en `security invoker`
   con el CIF ya normalizado (falla cerrada con `CIF_SIN_NORMALIZAR`), `cf_abonos_avisos` desde el historial y
   `cf_abonos_avisos_lista()` borrada; solo `cf_lectura` lee (la función y las tres vistas, con su RLS), nada para
   `cf_cashflow_web`. El ensayo en PG17 encontró que `cf_lectura` no vería los avisos: el recálculo de la 56B los

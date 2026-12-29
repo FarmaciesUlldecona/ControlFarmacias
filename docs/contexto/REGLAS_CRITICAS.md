@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY, aprobado por Pio el
+Actualizado: 2026-12-29 (56B y 57 APLICADAS el 28/12; tanda 4 y abonos del 16/04 y del 17/07 promovidos el 29/12;
+abono del 17/11 sin promover y condiciones de `FIJADA` para la 55, decisiones de Pio del 28/12); 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY, aprobado por Pio el
 24/12); 2026-12-28 (`desplegar_57` exige que quien despliega sea `postgres`, orden de Pio del 24/12; la
 importación admite por su sha los PDF de PIO de una lista cerrada fuera del alcance, opción 3, decisión de Pio; ventana
 del 28/12 con la opción 2);
@@ -131,6 +132,29 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
   - Hasta H11 (permisos por correo), la contraseña de la web no se comparte con nadie.
   - Por el túnel solo se sirve la web compilada, nunca el modo de desarrollo.
   - El fichero de credenciales del túnel, fuera de cualquier repositorio y fuera de `C:\GoogleDrive`.
+- **Funciones de la base que puede usar la web: lista cerrada (DECISIÓN DE PIO; fecha del diseño B, 2026-12-23).**
+  Ninguna más sin una decisión nueva de Pio.
+  - Las que **llama** la web:
+
+    | función | migración | roles |
+    |---|---|---|
+    | `cf_abonos_aplicacion()` | 57 (`sql/migrations/57_cf_abonos_lectura_cf_lectura.sql:155`) | `cf_lectura` |
+    | `cf_cashflow_ocurrencias(date, date)` | 40 (`sql/migrations/40_cf_cashflow_prevision.sql:616-618`) | `cf_cashflow_web`, `cf_lectura` |
+    | `cf_cashflow_fechas_recurrente(text, integer, date, date, date, date)` | 40 (`40_…sql:616-618`) | `cf_cashflow_web`, `cf_lectura` |
+
+  - Las que **usa la RLS** de las tablas de la web y la web **no llama**. Comprueban la farmacia; sin ese permiso, el
+    rol no podría leer ni escribir sus tablas:
+
+    | función | migración | rol |
+    |---|---|---|
+    | `cf_cashflow_farmacia_habilitada(text)` | 40 (`40_…sql:619`), políticas de la 40 y de la 51 (`sql/migrations/51_cf_cashflow_cif_fila.sql:133-147`) | `cf_cashflow_web` |
+    | `cf_pagos_farmacia_habilitada(text)` | 35 (`sql/migrations/35_cf_pagos_marcas.sql:232`), políticas de la 35 | `cf_pagos_web` |
+
+  - Fuera de la lista: las funciones que ejecuta `PUBLIC` (dos de trigger y `cf_resultado_conciliacion`, ver
+    `pruebas/auditoria_2bn/DISENO.md`). Tampoco entran las cuatro de la 12 concedidas a `authenticated`
+    (`cf_validar_factura`, `cf_desvalidar_factura`, `cf_solicitar_reprocesado` y
+    `cf_solicitar_reintento_conciliacion`, en `sql/migrations/12_cf_views_rls_rpc.sql:887-891`), que no son de
+    ningún rol de la web. Pio las revisará otro día.
 - **Datos personales del texto de los PDF (DECISIÓN DE PIO, 2026-12-16; barrera técnica, no solo regla):** el texto
   de un PDF de factura **nunca se muestra en claro** fuera de los lectores y de los tests: ni líneas, ni trozos, ni
   trazas. Para inspeccionarlo, solo `python -m src.privacidad.inspeccion_pdf` (`--sha <prefijo>` o `--ruta`), que
@@ -889,7 +913,7 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
         - el F1 y el cashflow de la web leen la aplicación calculada (vista de la 56B); la web se coordina cuando esté
           la 56B.
 
-        **Migración 56B: PREPARADA, NO APLICADA (código del 2026-12-23).** Mismo fichero
+        **Migración 56B: APLICADA el 2026-12-28 (código del 2026-12-23; ventana única con la 57, abajo).** Mismo fichero
         `sql/migrations/56_cf_abonos_siguiente_factura.sql` (sustituye a la de `8272a62`, nunca aplicada), con su
         rollback. Exige la 52 y la 54. Contenido:
         - tabla `cf_abonos_aplicacion_estado` (última aplicación conocida de cada abono; RLS, solo para su
@@ -950,9 +974,24 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           56B y 57, el abono del 17/07). Esas dos facturas las registra la importación de la noche por la excepción por
           sha (opción 3, en «Importación de PDF» abajo); después de que la noche las registre, tanda 4 con las dos y
           el abono del 16/04.
+        - **Hecho:** la noche 28→29 registró las dos facturas. En la ventana del 2026-12-29 (Pio; evidencias en
+          `C:\ControlFarmacias\evidencias_57\v2912`) se hizo la tanda 4 (2001447268 y 2001460626, `TANDA_OK`) y se
+          promovieron los abonos del 16/04 y del 17/07, los dos `CALCULADA`:
+          - 2700279906: cargo del 07/05 de 2001447268, neto 118,12;
+          - 2700282621: cargo del 05/08 de 2001475903, neto 159,60.
+        - **DECISIÓN DE PIO, 2026-12-28: el abono del 17/11 (2500032637, 31,50) no se promueve.** El extracto confirmó
+          que Dermofarm cobró el 23/12 los 444,76 enteros de 2001509970: el abono no se descontó. Con la 56B antes de
+          la 55 caería en una factura ya pagada. Esperado: el cargo del 13/01 de 1.018,40 (1.049,90 − 31,50),
+          pendiente de confirmar con el extracto de enero. Es caso de prueba para la 55: `ABONO_NO_DESCONTADO`, el
+          abono pasa al siguiente cargo pendiente.
+        - **`FIJADA` en la 55 (condiciones aprobadas por Pio, 2026-12-28):**
+          - `FIJADA` sale de `cf_abonos_aplicacion()`, con su fecha, sus facturas y su neto, no solo de la vista;
+          - las tres vistas siguen leyendo solo de la función, nunca de `cf_abonos_aplicacion_estado`;
+          - un test en PG17 de la 55 compara, abono a abono, la función y la vista, también con `FIJADA`.
+          La web falla cerrado si la función y la vista no coinciden (`docs/web/CONTRATO_ABONOS_56B_57.md`).
 
-        **Migración 57: PREPARADA, NO APLICADA (código del 2026-12-24; diseño B de las DECISIONES DE PIO del
-        2026-12-23).** `sql/migrations/57_cf_abonos_lectura_cf_lectura.sql`, con su rollback. Exige la 56B
+        **Migración 57: APLICADA el 2026-12-28, desplegada por `postgres` (código del 2026-12-24; diseño B de las
+        DECISIONES DE PIO del 2026-12-23).** `sql/migrations/57_cf_abonos_lectura_cf_lectura.sql`, con su rollback. Exige la 56B
         (`MIGRACION_56_AUSENTE`) y `cf_lectura`; falla cerrada con `CIF_SIN_NORMALIZAR` si alguna factura de PIO tiene
         el `proveedor_cif` distinto de su forma normalizada. Contenido:
         - `cf_abonos_aplicacion()` pasa a `security invoker`, con el cuerpo de la 56B y `f.proveedor_cif =
@@ -960,15 +999,21 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
           formas). El recálculo (definer), su trigger y la RPC la siguen llamando como propietario;
         - `cf_abonos_avisos` lee `historial_facturas` (`ABONO_REASIGNADO`) con `security_invoker` y se borra
           `cf_abonos_avisos_lista()`;
-        - `EXECUTE` de la función y `SELECT` de las tres vistas solo para `cf_lectura`, con su RLS: lo de una farmacia
+        - `EXECUTE` de la función y `SELECT` de las tres vistas (`cf_vencimientos_con_abonos`,
+          `cf_abonos_aplicacion_pendiente` y `cf_abonos_avisos`) solo para `cf_lectura`, con su RLS: lo de una farmacia
           no habilitada no aparece (con PIO fuera, ningún abono ni cargo de PIO). Nada a `cf_cashflow_web`, `anon`,
           `authenticated` ni `cf_lector_ia`; `cf_lectura` sin ninguna función security definer (regla del 2BN), sin
           permisos nuevos sobre tablas, sin poder leer ni escribir la tabla de estado ni llamar al recálculo ni a la RPC;
+        - **la web** (que lee con `cf_lectura`) puede llamar a `cf_abonos_aplicacion()`: es de solo lectura (stable,
+          security invoker, sin DML) y la concede el diseño B (DECISIONES DE PIO del 2026-12-23). Las tres vistas y
+          esa función son lo único de la 57 que lee la web (`docs/web/CONTRATO_ABONOS_56B_57.md`). Está en la lista
+          cerrada de funciones de la base que puede usar la web («Seguridad y operación», tras el acceso remoto);
         - ningún DML; no nombra el rol del sistema ni toca privilegios por defecto; idempotente;
         - rollback: vuelve exactamente al esquema de la 56B (definer, sin lectores y con `cf_abonos_avisos_lista()`),
           también con abonos promovidos; la aplicación no cambia.
 
-        **Ventana única 56B + 57** (pendiente de Pio; flags apagados): `pruebas/auditoria_56/preflight_readonly.py` →
+        **Ventana única 56B + 57** (hecha por Pio el 2026-12-28, con los flags apagados; evidencias en
+        `C:\ControlFarmacias\evidencias_57\v2812`): `pruebas/auditoria_56/preflight_readonly.py` →
         `desplegar_56.py` (con su postcheck: sin lectores) → `pruebas/auditoria_57/preflight_readonly.py precondiciones
         <salida>` (exige la 56B como la deja su postcheck, la 57 sin aplicar y el CIF normalizado) →
         `desplegar_57.py <commit> <sha256> <preflight_57.json> <salida>` (lo primero tras conectar, quien despliega

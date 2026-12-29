@@ -20,7 +20,9 @@ de las columnas que vienen de las tablas salen de `sql/migrations/06_reestructur
 - **no tiene ninguna fila en `facturas_vencimientos`**;
 - el sitio donde resta se calcula en cada lectura.
 
-**Hoy no hay ningún abono promovido.** El primero, el 2700282621 del 17/07, espera el SÍ de Pio. Hasta entonces las vistas no dan ninguna fila de abono.
+**Abonos promovidos.** Esta lista es la del 2026-12-29 y no se actualiza sola; la fuente es siempre `cf_abonos_aplicacion()`. En la ventana de Pio del 2026-12-29 se promovieron dos, los dos `CALCULADA`:
+- 2700279906, del 16/04: resta del cargo del 07/05 de 2001447268, neto 118,12;
+- 2700282621, del 17/07: resta del cargo del 05/08 de 2001475903, neto 159,60.
 
 ## 1. `public.cf_vencimientos_con_abonos`
 
@@ -30,7 +32,7 @@ Son los vencimientos de siempre, más una fila negativa por cada abono que resta
 |---|---|---|---|
 | `vencimiento_id` | uuid | `facturas_vencimientos.id` | `null` |
 | `factura_id` | uuid | la factura del vencimiento | **el abono** (`facturas.id` del abono), no la factura del cargo |
-| `fecha_vencimiento` | date | la del vencimiento | el día del cargo en que resta (`fecha_aplicacion`) |
+| `fecha_vencimiento` | date | la del vencimiento; **puede ser `null`**, porque la columna de `facturas_vencimientos` admite nulos (`sql/migrations/06_reestructurar_documentos_y_facturas.sql:244`) | el día del cargo en que resta (`fecha_aplicacion`); no es `null` en los estados de esta vista |
 | `importe` | numeric | el del vencimiento | el del abono, **negativo** |
 | `orden` | integer | el del vencimiento | siempre 1, sin significado |
 | `origen` | text | `'VENCIMIENTO'` | `'APLICACION_ABONO'` |
@@ -73,7 +75,7 @@ Avisos «abono reasignado»: el evento `ABONO_REASIGNADO` de `historial_facturas
 | `created_at` | timestamptz | cuándo cambió |
 | `estado_anterior` | jsonb | `{"estado", "fecha_aplicacion", "facturas_destino"}` antes del cambio |
 | `estado_nuevo` | jsonb | lo mismo, después del cambio |
-| `mensaje` | text | `abono <n> reasignado de <facturas> (<fecha>, <estado>) a <facturas> (<fecha>, <estado>)`; si no hay facturas, solo el estado |
+| `mensaje` | text | `abono <n> reasignado de <facturas> (<fecha>, <estado>) a <facturas> (<fecha>, <estado>)`. `<facturas>` son los números unidos con `+`, sin espacios, como `<n1>+<n2>` (`56_…sql:223-227`). Si no hay facturas, solo sale el estado |
 
 Solo sale cuando cambia el cargo, sus facturas o el estado. La primera aplicación (`ABONO_APLICACION_CALCULADA`) no es un aviso. Un cambio solo del neto tampoco.
 
@@ -104,7 +106,14 @@ Columnas:
 | `NETO_NEGATIVO` | El primer abono de un cargo, y él solo supera el cargo. Resta y el neto queda negativo. Cierra el cargo: los posteriores de ese día van a `REVISION`. | sí | vista 1 y función |
 | `REVISION` | No cabe en lo que queda del cargo, o el cargo ya está cerrado. El primero que no cabe también cierra el cargo: los posteriores de ese día van a `REVISION` aunque cupieran. `fecha_aplicacion` dice a qué cargo iría y `neto_cargo` es `null`. | no | vista 2 y función |
 | `SIN_FACTURA_PENDIENTE` | No hay ningún cargo de Dermofarm con fecha igual o posterior a la del abono. Sin fecha ni facturas, y `neto_cargo` `null`. | no | vista 2 y función |
-| `FIJADA` | Reservado para la 55: aplicación fijada con el pago del banco. **Hoy no sale nunca.** La vista 1 ya lo incluye. | sí (cuando exista) | vista 1 |
+| `FIJADA` | Reservado para la 55: aplicación fijada con el pago del banco. **Hoy no sale nunca.** La vista 1 ya lo incluye. | sí (cuando exista) | vista 1 y función (condición de la 55, abajo) |
+
+**`FIJADA` con la 55** (condiciones aprobadas por Pio el 2026-12-28):
+- sale también de `cf_abonos_aplicacion()`, con su fecha, sus facturas y su neto;
+- las tres vistas siguen leyendo solo de la función, nunca de `cf_abonos_aplicacion_estado`;
+- un test en PG17 de la 55 compara, abono a abono, la función y la vista, también con `FIJADA`.
+
+La web falla cerrado si la función y la vista no coinciden.
 
 **Lo que la web no debe hacer:**
 - tratar `REVISION` ni `SIN_FACTURA_PENDIENTE` como pagos ni como restas;
