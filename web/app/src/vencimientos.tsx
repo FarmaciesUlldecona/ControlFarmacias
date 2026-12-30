@@ -7,6 +7,10 @@
 // H6-4: calendario sobre la lista (calendario_vencimientos.tsx); sin tarjetas de totales por semana y mes (queda la
 // cabecera de totales generales); la lista con las capacidades de Facturas (pestañas, filtros, búsqueda también por
 // importe, orden por columna) más los filtros de H6. Filtros, orden y vista del calendario en la URL.
+// M55-web (banco F2): «Pagado según banco» manda sobre la marca manual y no se ofrece marcar; lo que el banco tiene a
+// revisar, en naranja y nunca como pagado; avisos de marca manual distinta del banco; extracto de PIO; recibo del cargo;
+// bandeja del banco (cf_banco_excepciones) y, aparte, los movimientos sin casar que no piden mirada. Sin las vistas o
+// con ellas vacías: «sin datos del banco todavía» (gris; contrato docs/web/CONTRATO_BANCO_55.md).
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -25,8 +29,9 @@ import {
   bloqueTotal, cumplePeriodo, esFechaIso, formaPorDefectoMarca, textoCifDuplicado, textoEstadoPago, totalGeneral,
   type BloqueTotal, type ColorEstadoPago, type EventoPagoVista, type FilaVencimientoPago, type MarcaHuerfana, type MarcaVista,
   type FormaEfectiva, type FormaPago, type MotivoNoMarcable, type PantallaVencimientosDTO, type ProveedorPagoVista, type TotalPeriodo,
+  AVISOS_BANCO, TEXTO_AVISO_BANCO, TEXTO_ESTADO_BANCO, TEXTO_ESTADO_SIN_CASAR, TEXTO_MOTIVO_BANCO, TEXTO_MOTIVO_SIN_CASAR, TEXTO_TIPO_EXCEPCION_BANCO, type AvisoBanco,
 } from '../server/pagos/pagos.ts';
-import { MARCA_CIF_DERIVADO, etiquetaSentidoExcepcion, type AbonoNoResta, type AvisoAbono, type EstadoAbonoAplicado } from '../server/contrato.ts';
+import { MARCA_CIF_DERIVADO, MOTIVOS_SIN_CASAR_EN_BANDEJA, TEXTO_BANCO_NO_DESPLEGADO, etiquetaSentidoExcepcion, type AbonoNoResta, type AvisoAbono, type BancoF2, type EstadoAbonoAplicado } from '../server/contrato.ts';
 import { ErrorApi, enviar, useApiRecargable } from './api.ts';
 import { CalendarioVencimientos, textoFiltroCalendario } from './calendario_vencimientos.tsx';
 import { euros, fechaCorta, fechaHora, plural } from './formato.ts';
@@ -171,6 +176,92 @@ function AbonosNoRestan({ xs }: { xs: readonly AbonoNoResta[] }) {
   );
 }
 
+/**
+ * M55-web: «sin datos del banco todavía» (gris; vistas aún no creadas o vacías, contrato) o el extracto de PIO
+ * («extracto del <desde> al <hasta>»). RITA nunca aparece.
+ */
+function EstadoBancoF2({ b }: { b: BancoF2 | undefined }) {
+  if (!b) return null;
+  if (!b.desplegado) return <p className="tenue ve-banco-f2" role="status" data-banco-f2="no-desplegado"><span className="insignia n">{TEXTO_BANCO_NO_DESPLEGADO}</span></p>;
+  return (
+    <p className="tenue ve-banco-f2" role="status" data-banco-f2="desplegado">
+      Banco PIO: {b.extracto
+        ? <span data-banco-extracto>extracto del {fechaCorta(b.extracto.desde)} al {fechaCorta(b.extracto.hasta)}</span>
+        : <span className="insignia n" data-banco-extracto="vacio">{TEXTO_BANCO_NO_DESPLEGADO}</span>}
+    </p>
+  );
+}
+
+/** M55-web: marcas manuales que no coinciden con el banco (naranja). Manda el banco. */
+function AvisosBanco({ filas }: { filas: readonly FilaVencimientoPago[] }) {
+  const xs = filas.filter((f) => f.aviso_banco);
+  if (xs.length === 0) return null;
+  const n = (a: AvisoBanco) => xs.filter((f) => f.aviso_banco === a).length;
+  return (
+    <section className="ve-aviso-revisar ve-avisos-banco" role="status" aria-label="Marcas manuales distintas del banco" data-avisos-banco={xs.length}>
+      <strong>{plural(xs.length, 'marca manual no coincide con el banco', 'marcas manuales no coinciden con el banco')}</strong>
+      <ul>
+        {AVISOS_BANCO.filter((a) => n(a) > 0).map((a) => <li key={a} data-avisos-banco-tipo={a}>{n(a)} · {TEXTO_AVISO_BANCO[a]}</li>)}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * M55-web: bandeja del banco = cf_banco_excepciones entera (contrato §5; no se oculta ningún tipo por antigüedad,
+ * decisión de Pío del 29/12/2026). Aparte, en gris, los movimientos sin casar que no piden mirada (contrato §3: préstamo,
+ * por cuenta de RITA, anterior al corte, proveedor sin vencimientos, ingreso); los que sí, ya están en la bandeja.
+ */
+function BandejaBanco({ b }: { b: BancoF2 | undefined }) {
+  if (!b || !b.desplegado) return null;
+  const total = b.excepciones.length;
+  const otros = b.sin_casar.filter((x) => !MOTIVOS_SIN_CASAR_EN_BANDEJA.includes(x.motivo));
+  return (
+    <details className="tarjeta ve-bandeja-banco" data-bandeja-banco={total} open={total > 0}>
+      <summary><h2>Bandeja del banco</h2><span className={`insignia ${total ? 'o' : 'n'}`}>{total}</span></summary>
+      {total === 0 && <p className="tenue">Nada que mirar en la última ejecución del banco.</p>}
+      {total > 0 && (
+        <ul className="ve-bandeja-lista">
+          {b.excepciones.map((x, i) => {
+            const t = TEXTO_TIPO_EXCEPCION_BANCO[x.tipo];
+            return (
+              <li key={`${x.tipo}-${i}`} data-excepcion-banco={x.tipo}>
+                <span className={`insignia ${CLASE_ESTADO[t.color]}`}>{t.texto}</span>
+                <span className="tenue">{fechaCorta(x.fecha)}</span>
+                <span>{euros(x.importe) ?? 'sin importe'}</span>
+                {x.factura_id
+                  ? <Link to={`/facturas/${x.factura_id}`} className="enlace-factura">{x.numero_factura ?? '(sin número)'}{x.vencimiento_orden !== null ? ` · vto. ${x.vencimiento_orden}` : ''}</Link>
+                  : x.clase && <span className="nota-celda" data-excepcion-clase>{x.clase}</span>}
+                {x.motivo && <span className="nota-celda" data-excepcion-motivo={x.motivo}>{TEXTO_MOTIVO_BANCO[x.motivo as keyof typeof TEXTO_MOTIVO_BANCO]}</span>}
+                {x.diferencia !== null && <span className="nota-celda" data-excepcion-diferencia>diferencia {euros(x.diferencia)}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {otros.length > 0 && (
+        <>
+          <h3>Otros movimientos sin casar <span className="tenue">· {otros.length} · no piden mirada</span></h3>
+          <ul className="ve-bandeja-lista" data-sin-casar-otros={otros.length}>
+            {otros.map((x, i) => {
+              const m = TEXTO_MOTIVO_SIN_CASAR[x.motivo];
+              return (
+                <li key={`${x.motivo}-${i}`} data-sin-casar={x.estado} data-sin-casar-motivo={x.motivo}>
+                  <span className={`insignia ${CLASE_ESTADO[m.color]}`}>{TEXTO_ESTADO_SIN_CASAR[x.estado]}</span>
+                  <span className="tenue">{fechaCorta(x.fecha)}</span>
+                  <span>{euros(x.importe) ?? 'sin importe'}</span>
+                  {x.clase && <span className="nota-celda">{x.clase}</span>}
+                  <span className="nota-celda">{m.texto}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
 function Sentido({ f }: { f: FilaVencimientoPago }) {
   // H7-REAL-13 (corrección S7): excepción de presentación: etiqueta gris informativa; el sentido sigue no documentado.
   const etiqueta = etiquetaSentidoExcepcion(f.sentido, f.excepcion_presentacion);
@@ -227,14 +318,58 @@ function AnularMarca({ m, nombre, disponible, motivo, clave, onAnular }: {
   );
 }
 
+/**
+ * M55-web: lo que dice el banco F2 del vencimiento. PAGADO_BANCO: fecha e importe del cargo. PAGADO_BANCO_A_REVISAR: lo
+ * copiado al casar y lo de ahora. Los demás (salvo FUERA_DEL_BANCO, que ya es el estado): una nota con su color.
+ */
+function NotaBanco({ f }: { f: FilaVencimientoPago }) {
+  const b = f.banco;
+  if (!b || f.estado_pago === 'FUERA_DEL_BANCO') return null;
+  // El neto es importe_cargado (del recibo entero si paga varios): la web no reparte ni suma (contrato §7).
+  const cargo = `cargo del banco: ${fechaCorta(b.fecha_cargo)} · ${euros(b.importe_cargado)}${b.movimiento_fecha_valor ? ` · valor ${fechaCorta(b.movimiento_fecha_valor)}` : ''}`;
+  const r = b.recibo;
+  const recibo = r && r.n_vencimientos + r.n_abonos > 1 && (
+    <span className="nota-celda" data-banco-recibo={`${r.n_vencimientos}+${r.n_abonos}`}>
+      recibo de {plural(r.n_vencimientos, 'vencimiento', 'vencimientos')}{r.n_abonos ? ` y ${plural(r.n_abonos, 'abono', 'abonos')}` : ''}: {euros(r.total_vencimientos)}{r.n_abonos ? ` − ${euros(Math.abs(r.total_abonos ?? 0))}` : ''} = {euros(r.importe_cargado)}
+    </span>
+  );
+  if (b.estado === 'PAGADO_BANCO') {
+    return (
+      <>
+        <span className="nota-celda" data-banco-cargo>{cargo}</span>
+        {recibo}
+        {b.motivo === 'ABONO_NO_DESCONTADO' && <span className="nota-celda ve-revisar" data-banco-motivo={b.motivo}>{TEXTO_MOTIVO_BANCO[b.motivo]}</span>}
+      </>
+    );
+  }
+  if (b.estado === 'PAGADO_BANCO_A_REVISAR') {
+    const hoy = b.motivo === 'VENCIMIENTO_YA_NO_EXISTE' ? 'el vencimiento ya no existe' : `hoy: ${fechaCorta(b.fecha_vencimiento)} · ${euros(b.importe) ?? 'sin importe'}`;
+    return (
+      <>
+        <span className="nota-celda ve-revisar" data-banco-a-revisar={b.motivo ?? ''}>
+          Al casar: {fechaCorta(b.fecha_copiada)} · {euros(b.importe_copiado) ?? 'sin importe'}; {hoy}. No cuenta como pagado.
+        </span>
+        <span className="nota-celda" data-banco-cargo>{cargo}</span>
+        {recibo}
+      </>
+    );
+  }
+  const t = TEXTO_ESTADO_BANCO[b.estado];
+  const extra = b.estado === 'AMBIGUO' ? ` · ${b.candidatos} cargos posibles`
+    : b.estado === 'REVISAR_TRANSFERENCIA' && b.fecha_movimiento ? ` · movimiento del ${fechaCorta(b.fecha_movimiento)}` : '';
+  return <span className={`insignia ${CLASE_ESTADO[t.color]} ve-insignia-banco`} data-estado-banco={b.estado}>{t.texto}{extra}</span>;
+}
+
 function Estado({ f, d, onAnular }: { f: FilaVencimientoPago; d: PantallaVencimientosDTO; onAnular: (f: FilaVencimientoPago) => Promise<void> }) {
   const m = f.marca;
   return (
     <span className="ve-estado">
       <EstadoInsignia f={f} />
+      <NotaBanco f={f} />
+      {f.aviso_banco && <span className="nota-celda ve-aviso-banco" data-aviso-banco={f.aviso_banco}>{TEXTO_AVISO_BANCO[f.aviso_banco]}</span>}
       {m && (
         <>
-          <span className="nota-celda" data-marca={m.marca_id}>{fechaCorta(m.fecha_pago)} · {TEXTO_FORMA[m.forma]}{m.origen === 'DOMICILIADOS' ? ' · domiciliado confirmado' : ''}</span>
+          <span className="nota-celda" data-marca={m.marca_id}>{f.estado_pago === 'PAGADO_BANCO' ? 'marca manual (histórico): ' : ''}{fechaCorta(m.fecha_pago)} · {TEXTO_FORMA[m.forma]}{m.origen === 'DOMICILIADOS' ? ' · domiciliado confirmado' : ''}</span>
           <NotaRevisar m={m} />
           <AnularMarca m={m} nombre={f.numero_factura ?? 'la factura'} disponible={d.marcas_disponibles} motivo={d.mensaje_escritura}
             clave={f.vencimiento_id} onAnular={() => onAnular(f)} />
@@ -304,7 +439,8 @@ function NotasTotal({ t }: { t: Omit<TotalPeriodo, 'clave' | 'desde' | 'hasta'> 
 function Totales({ filas }: { filas: FilaVencimientoPago[] }) {
   const g = totalGeneral(filas);
   const hayAbonos = filas.some((f) => f.estado_pago === 'ABONO_PENDIENTE_COMPENSAR');
-  const hayRevisar = filas.some((f) => f.estado_pago === 'A_REVISAR');
+  // M55-web: lo que el banco tiene a revisar va con lo «a revisar» (nunca como pagado).
+  const hayRevisar = filas.some((f) => f.estado_pago === 'A_REVISAR' || f.estado_pago === 'BANCO_A_REVISAR');
   // M56B: línea aparte de los abonos de Dermofarm aplicados (bruto, abonos y neto a la vista; los que suman).
   const aplicados = filas.filter((f) => f.origen === 'APLICACION_ABONO' && f.abono_neto_negativo !== true && f.estado_pago !== 'FUERA_DEL_BANCO');
   const brutoAplicados = bloqueTotal(filas.filter((f) => f.abono_neto_negativo !== true));
@@ -695,6 +831,9 @@ export function PaginaVencimientos() {
           {aviso && <p className={aviso.tipo === 'ok' ? 'rrhh-aviso-ok' : 'rrhh-error'} role={aviso.tipo === 'ok' ? 'status' : 'alert'} data-aviso-pagos={aviso.tipo}>{aviso.texto}</p>}
           {/* M56B: avisos de reasignación de abonos de Dermofarm (hasta que vence el cargo afectado, sin «visto»). */}
           <AvisosAbonos avisos={d.abonos_dermofarm?.avisos ?? []} />
+          {/* M55-web: banco F2 (no desplegado o extracto de PIO) y marcas manuales que no coinciden con el banco. */}
+          <EstadoBancoF2 b={d.banco_f2} />
+          <AvisosBanco filas={d.filas} />
 
           <div className="ve-estados" role="group" aria-label="Filtrar por estado">
             {ESTADOS_IMPLEMENTADOS.map((e) => {
@@ -702,8 +841,8 @@ export function PaginaVencimientos() {
               const activo = filtros.estado === e;
               // H6-REAL: las marcas huérfanas (sin fila) también cuentan como «a revisar».
               const n = sinEstado.filter((f) => f.estado_pago === e).length + (e === 'A_REVISAR' ? d.marcas_huerfanas.length : 0);
-              // H7-S4: «No pasa por banco», como «a revisar»: solo si hay alguno (o está elegido).
-              if ((e === 'A_REVISAR' || e === 'FUERA_DEL_BANCO') && n === 0 && !activo) return null;
+              // H7-S4: «No pasa por banco», como «a revisar»: solo si hay alguno (o está elegido). M55-web: también los del banco.
+              if ((e === 'A_REVISAR' || e === 'FUERA_DEL_BANCO' || e === 'PAGADO_BANCO' || e === 'BANCO_A_REVISAR') && n === 0 && !activo) return null;
               return (
                 <button key={e} type="button" className={`ve-estado-boton c-${def.color}${activo ? ' activo' : ''}`} aria-pressed={activo}
                   title={def.descripcion} onClick={() => cambiar({ estado: activo ? null : e })} data-filtro-estado={e}>
@@ -712,10 +851,13 @@ export function PaginaVencimientos() {
                 </button>
               );
             })}
-            <span className="ve-estado-boton c-gris reservado" aria-disabled="true" title={DICCIONARIO_ESTADOS.PAGADO_BANCO.descripcion} data-estado-reservado="PAGADO_BANCO">
-              <span className="ve-estado-n">—</span>
-              <span className="ve-estado-texto">{DICCIONARIO_ESTADOS.PAGADO_BANCO.texto}<span className="ve-estado-sub">sin datos bancarios</span></span>
-            </span>
+            {/* M55-web: sin banco F2 (no desplegado), «Pagado según banco» queda a la vista, sin datos bancarios. */}
+            {!d.banco_f2?.desplegado && (
+              <span className="ve-estado-boton c-gris reservado" aria-disabled="true" title={d.banco_f2 ? TEXTO_BANCO_NO_DESPLEGADO : 'Sin datos bancarios'} data-estado-reservado="PAGADO_BANCO">
+                <span className="ve-estado-n">—</span>
+                <span className="ve-estado-texto">{DICCIONARIO_ESTADOS.PAGADO_BANCO.texto}<span className="ve-estado-sub">sin datos bancarios</span></span>
+              </span>
+            )}
           </div>
 
           <CalendarioVencimientos filas={delCalendario} hoy={d.hoy} vista={vista} fecha={fechaCal} filtro={cal}
@@ -780,6 +922,7 @@ export function PaginaVencimientos() {
 
           <Totales filas={filas} />
           <AbonosNoRestan xs={d.abonos_dermofarm?.no_restan ?? []} />
+          <BandejaBanco b={d.banco_f2} />
 
           <div className="ve-lista-cabecera">
             <p className="tenue resumen-listado" data-resumen-listado aria-live="polite">
@@ -873,7 +1016,9 @@ export function PaginaVencimientos() {
           <Historial eventos={d.historial} />
 
           <p className="tenue nota-listado" data-nota-banco>
-            Banco: <span className="pago-gris">{d.pago.texto}</span>. «Pagado (banco)» queda reservado hasta tener datos bancarios.
+            {d.banco_f2?.desplegado
+              ? <>Banco: estado del banco F2 por vencimiento (sin él, el banco aún no lo ha visto); «Pagado según banco» manda sobre la marca manual.</>
+              : <>Banco: <span className="pago-gris">{d.pago.texto}</span>. «Pagado según banco» llega con el banco F2.</>}
             Los totales restan los abonos de los cargos y no suman los vencimientos con importe pendiente, los de sentido no documentado
             ni los cargos con importe negativo.
           </p>

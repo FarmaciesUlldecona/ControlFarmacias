@@ -1608,6 +1608,9 @@
           "visible_hasta": "2026-12-20"
         }
       ]
+    },
+    "banco_f2": {
+      "desplegado": false
     }
   }
 }

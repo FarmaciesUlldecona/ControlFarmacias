@@ -16,7 +16,7 @@
 import { CATEGORIAS_TIPO_DOCUMENTAL, categoriaTipoDocumental, type Fila, type ValorDiagnostico } from '../contrato.ts';
 import {
   CONFIG_CASHFLOW, CUENTAS_CASHFLOW, CUENTA_VENCIMIENTOS, ESTADO_NO_REQUIERE_CONCILIACION, MESES_INDICADOR, calcularCashflow, comercialDeConcepto, decenaDe, esDecenaInicio, esFecha, esModeloTrimestral, fechaMadrid, finDecena,
-  moverDecena, variacionMensual, variacionOperativa,
+  moverDecena, variacionMensual, variacionOperativa, yaEnBanco,
   type Celda, type CuentaCashflow, type ResultadoCashflow, type VencimientoCashflow,
   type CuentaCashflowFila, type DatosCashflow, type ImportacionCashflow, type ImporteCashflow, type OtraCuentaCashflow, type SaldoCashflow,
 } from './cashflow.ts';
@@ -816,7 +816,7 @@ export function diagnosticoVencimientosCashflow(r: ResultadoCashflow, todos: rea
     }
   }
   for (const v of r.fuera.venc_no_suman) {
-    const ya = v.fecha_pago !== null && finReal !== null && v.fecha_pago <= finReal;
+    const ya = yaEnBanco(v, finReal); // M55-web: también lo pagado según banco
     marcar([v], ya ? 'excluidos_ya_en_banco' : v.importe !== null && v.sentido === 'NO_DOCUMENTADO' ? 'excluidos_por_tipo'
       : v.cargo_negativo ? 'excluidos_cargo_negativo' : 'no_localizados');
   }

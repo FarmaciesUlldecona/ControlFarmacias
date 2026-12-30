@@ -845,6 +845,15 @@ export interface VencimientoCashflow {
   abono_aplicado?: boolean;
   /** M56B: cargo o abono de un día con neto negativo: fuera del cálculo hasta revisarlo (fuera.venc_abono_neto_negativo). */
   abono_neto_negativo?: boolean;
+  /**
+   * M55-web (decisión de Pío, 29/12/2026): pagado según el banco F2: sale de la previsión (cuenta como «ya en el banco»,
+   * con cualquier fecha de cargo). Ausente = false.
+   */
+  pagado_banco?: boolean;
+}
+/** M55-web: el vencimiento ya está en el banco (pagado hasta el fin de lo real, o pagado según el banco F2). */
+export function yaEnBanco(v: Pick<VencimientoCashflow, 'fecha_pago' | 'pagado_banco'>, finReal: string | null): boolean {
+  return v.pagado_banco === true || (v.fecha_pago !== null && finReal !== null && v.fecha_pago <= finReal);
 }
 /** H7-LAB-1: marcas de origen del vencimiento (solo se muestran; no cambian ningún cálculo). */
 export const MARCAS_VENCIMIENTO = ['DERIVADO:R14', 'DERIVADO:PLAZO', 'DECLARADO:PIO'] as const;
@@ -1364,7 +1373,7 @@ export function estimarCategoria(
 const signo = (f: { sentido: SentidoMovimiento }) => (f.sentido === 'ENTRADA' ? 1 : -1);
 
 function desgloseVencimientos(comercial: string, vs: readonly VencimientoCashflow[], finReal: string | null): DesgloseVencimientos {
-  const ya = vs.filter((v) => v.fecha_pago !== null && finReal !== null && v.fecha_pago <= finReal);
+  const ya = vs.filter((v) => yaEnBanco(v, finReal));
   const resto = vs.filter((v) => !ya.includes(v));
   const noDoc = resto.filter((v) => v.importe !== null && v.sentido === 'NO_DOCUMENTADO');
   const neg = resto.filter((v) => v.cargo_negativo);

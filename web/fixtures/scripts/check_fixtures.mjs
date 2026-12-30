@@ -49,10 +49,12 @@ import { noRequiereConciliacion } from '../../app/server/contrato.ts';
 import { fueraDeConciliacion, sinReglaConciliacion } from '../../app/server/contrato.ts';
 import { F12_SIN_REGLA, H7_LAB2, generarH7Lab2, F13_S4, F14_S4_OTRO_CIF, H7_S4, generarH7S4 } from './gen_fixtures.mjs';
 import { AVISOS_M56, generarM56 } from './gen_fixtures.mjs';
+import { M55, generarM55 } from './gen_fixtures.mjs';
+import { ESTADOS_BANCO, ESTADOS_SIN_CASAR, MOTIVOS_DE_ESTADO_BANCO, MOTIVOS_SIN_CASAR, PASOS_BANCO, TIPOS_EXCEPCION_BANCO } from '../../app/server/contrato.ts';
 import { notaSinConciliacion } from '../../app/server/conciliacion.ts';
 import { etiquetaConciliacion, OPCIONES_CONCILIACION } from '../../app/server/detalle.ts';
 import {
-  DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, MENSAJE_FALTA_CREDENCIAL_PAGOS, construirPantalla, crearAlmacenPagos, totalesPorPeriodo,
+  DICCIONARIO_ESTADOS, ESTADOS_IMPLEMENTADOS, MENSAJE_FALTA_CREDENCIAL_PAGOS, construirPantalla, crearAlmacenPagos, esPagado, totalesPorPeriodo,
 } from '../../app/server/pagos/pagos.ts';
 import { SQL_PAGOS } from '../../app/server/pagos/sql.ts';
 import { leerSemillaPagos } from '../../app/server/pagos/rutas.ts';
@@ -1510,12 +1512,13 @@ comprobar('H6/H6-REAL: semilla de pagos coherente (hoy 16/11/2026; marcas por (f
     && new Set(vig.map((m) => `${m.factura_id}#${m.vencimiento_orden}`)).size === vig.length && new Set(fvig.map((f) => f.cif)).size === fvig.length
     && semillaPagos.marcas.some((m) => m.anulada) && semillaPagos.marcas.every((m) => m.fecha_pago <= semillaPagos.hoy), 'semilla incoherente');
 });
-comprobar('H6/H6-3/H6-REAL: los fixtures cubren los estados (4 pendientes + F09 de M48, 3 rojos, 4 domiciliados previstos, 1 abono pendiente de compensar, 1 pagado a mano; ninguno a revisar); PAGADO_BANCO solo reservado', () => {
+comprobar('H6/H6-3/H6-REAL: los fixtures cubren los estados (4 pendientes + F09 de M48, 3 rojos, 4 domiciliados previstos, 1 abono pendiente de compensar, 1 pagado a mano; ninguno a revisar); sin banco F2 en el juego base', () => {
   const n = Object.fromEntries(ESTADOS_IMPLEMENTADOS.map((e) => [e, pantallaH6.filas.filter((f) => f.estado_pago === e).length]));
-  // H7-S4: FUERA_DEL_BANCO solo en la variante dto/h7_s4.json (el juego base, 0).
-  return si(isDeepStrictEqual(n, { PENDIENTE: 5, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1, FUERA_DEL_BANCO: 0 })
+  // H7-S4: FUERA_DEL_BANCO solo en la variante dto/h7_s4.json (el juego base, 0). M55-web: PAGADO_BANCO y
+  // BANCO_A_REVISAR solo en la variante dto/m55_banco.json (el juego base: «sin datos del banco todavía»).
+  return si(isDeepStrictEqual(n, { PENDIENTE: 5, VENCIDO_SIN_PAGAR: 3, DOMICILIADO_PREVISTO: 4, ABONO_PENDIENTE_COMPENSAR: 1, A_REVISAR: 0, PAGADO_MANUAL: 1, PAGADO_BANCO: 0, BANCO_A_REVISAR: 0, FUERA_DEL_BANCO: 0 })
     && pantallaH6.a_revisar === 0 && pantallaH6.marcas_huerfanas.length === 0
-    && !pantallaH6.filas.some((f) => f.estado_pago === 'PAGADO_BANCO') && DICCIONARIO_ESTADOS.PAGADO_BANCO.implementado === false
+    && isDeepStrictEqual(pantallaH6.banco_f2, { desplegado: false })
     && DICCIONARIO_ESTADOS.DOMICILIADO_PREVISTO.color !== 'rojo', JSON.stringify(n));
 });
 comprobar('H6: sin CIF = forma sin determinar con aviso (V08 sin importe: no marcable; V13 con importe: marcable); sin configurar = domiciliación por defecto', () => {
@@ -2313,6 +2316,55 @@ comprobar('M56B: abonos aplicados con su cargo y neto del motor; neto negativo m
     && M56J.vencimientos.abonos_dermofarm.avisos.length === AVISOS_M56.length
     && M56J.inicio.avisos_abonos?.length === 1 && M56J.inicio.avisos_abonos[0].historial_id === 9002;
   return si(ok, JSON.stringify({ ab: ab.length, c1: c1.length, neg: neg.length, nr: nr.map((x) => x.estado), ini: M56J.inicio.avisos_abonos?.length }));
+});
+
+// M55-web: banco F2 (contrato de VERDE docs/web/CONTRATO_BANCO_55.md). El juego base y las demás variantes: «sin datos
+// del banco todavía» (42P01). Variante dto/m55_banco.json: cada estado y motivo, los tres avisos de marca manual, recibos,
+// FIJADA y NETO_NEGATIVO, la bandeja con cada tipo, cada motivo sin casar, la misma sin desplegar y las vistas vacías.
+const M55J = JSON.parse(readFileSync(join(DTO, 'm55_banco.json'), 'utf8'));
+comprobar('M55-web: variante dto/m55_banco.json al día; el juego base y las demás variantes, banco F2 no desplegado; vistas vacías sin error', () => {
+  const otras = [vencimientos, M56J.vencimientos, H7S4J.vencimientos];
+  return si(isDeepStrictEqual(M55J, generarM55()) && otras.every((d) => isDeepStrictEqual(d.banco_f2, { desplegado: false }))
+    && !otras.some((d) => d.vencimientos.some((v) => 'banco' in v))
+    && isDeepStrictEqual(M55J.no_desplegado.banco_f2, { desplegado: false }) && !M55J.no_desplegado.vencimientos.some((v) => 'banco' in v)
+    && isDeepStrictEqual(M55J.vacias.banco_f2, { desplegado: true, extracto: null, excepciones: [], sin_casar: [] })
+    && !M55J.vacias.vencimientos.some((v) => 'banco' in v),
+  'desactualizada (npm run fixtures:gen)');
+});
+comprobar('M55-web: cubre cada estado/motivo del banco, paso, tipo de excepción y motivo sin casar; FIJADA y NETO_NEGATIVO; extracto de PIO', () => {
+  const d = M55J.vencimientos;
+  const bs = d.vencimientos.flatMap((v) => (v.banco ? [v.banco] : []));
+  const pares = new Set(bs.map((b) => `${b.estado}/${b.motivo}`));
+  const esperados = Object.entries(MOTIVOS_DE_ESTADO_BANCO).flatMap(([e, ms]) => ms.map((m) => `${e}/${m}`))
+    .filter((x) => x !== 'PAGADO_BANCO_A_REVISAR/VENCIMIENTO_YA_NO_EXISTE'); // sin vencimiento en la lista: solo en la bandeja
+  const tipos = new Set(d.banco_f2.excepciones.map((x) => x.tipo));
+  const ok = esperados.every((x) => pares.has(x)) && ESTADOS_BANCO.every((e) => bs.some((b) => b.estado === e))
+    && PASOS_BANCO.every((p) => bs.some((b) => b.paso === p)) && TIPOS_EXCEPCION_BANCO.every((t) => tipos.has(t))
+    && d.banco_f2.excepciones.some((x) => x.motivo === 'VENCIMIENTO_YA_NO_EXISTE')
+    && ESTADOS_SIN_CASAR.every((e) => d.banco_f2.sin_casar.some((x) => x.estado === e))
+    && MOTIVOS_SIN_CASAR.every((m) => d.banco_f2.sin_casar.some((x) => x.motivo === m))
+    && d.vencimientos.some((v) => v.abono_aplicado?.estado === 'FIJADA') && d.vencimientos.some((v) => v.abono_aplicado?.estado === 'NETO_NEGATIVO')
+    && isDeepStrictEqual(d.banco_f2.extracto, { desde: M55.extracto[0], hasta: M55.extracto[1] })
+    // Sin fila: el juego base y V13 no llevan banco (el banco aún no los ha visto).
+    && !d.vencimientos.some((v) => v.factura_id === M55.cargos.find((x) => x.k === 'V13').factura_id && 'banco' in v)
+    // Ninguna fila APLICACION_ABONO lleva banco propio (hereda el de su cargo); una de abril sigue en la bandeja.
+    && !d.vencimientos.some((v) => v.origen === 'APLICACION_ABONO' && 'banco' in v) && d.banco_f2.excepciones.some((x) => x.fecha < '2026-05-01')
+    // El paso CALCULADA → FIJADA no sale como aviso (decisión de Pío, 30/12/2026).
+    && d.abonos_dermofarm === undefined;
+  return si(ok, JSON.stringify({ faltan: esperados.filter((x) => !pares.has(x)), tipos: [...tipos] }));
+});
+comprobar('M55-web: manda el banco (PAGADO_BANCO no se marca), a revisar nunca pagado, los tres avisos y ninguno con PENDIENTE, AMBIGUO, REVISAR_TRANSFERENCIA, FUERA_DEL_BANCO, NETO_NEGATIVO o sin fila', () => {
+  const p = construirPantalla(M55J.vencimientos, crearAlmacenPagos({ hoy: M55J.hoy, formas: [], marcas: M55J.marcas }).fuente(), { modo: 'FIXTURES' });
+  const de = (k) => p.filas.find((f) => f.factura_id === M55.cargos.find((x) => x.k === k).factura_id && f.origen === undefined);
+  const abono = (i) => p.filas.find((f) => f.factura_id === M55.abonos[i].factura_id);
+  const avisos = Object.fromEntries(p.filas.filter((f) => f.aviso_banco).map((f) => [f.numero_factura, f.aviso_banco]));
+  const ok = de('V1').estado_pago === 'PAGADO_BANCO' && de('V1').no_marcable === 'PAGADO_BANCO'
+    && de('V2').estado_pago === 'PAGADO_BANCO' && de('V2').marca !== null
+    && de('V3').estado_pago === 'BANCO_A_REVISAR' && de('V8').estado_pago === 'FUERA_DEL_BANCO' && de('C11').abono_neto_negativo === true
+    && isDeepStrictEqual(avisos, { 'BD-FIC-0002': 'FECHA_PAGO_DISTINTA', 'BD-FIC-0003': 'MARCA_BANCO_A_REVISAR', 'BD-FIC-0005': 'MARCA_SIN_PAGO_BANCO' })
+    // FIJADA sigue a su cargo pagado según banco; el no descontado (CALCULADA) sigue al cargo pendiente siguiente.
+    && abono(0)?.estado_pago === 'PAGADO_BANCO' && abono(2)?.estado_pago === de('V4').estado_pago && !esPagado(abono(2)?.estado_pago);
+  return si(ok, JSON.stringify({ avisos, v3: de('V3').estado_pago, ab12: abono(2)?.estado_pago }));
 });
 
 // --- Informe ----------------------------------------------------------------------

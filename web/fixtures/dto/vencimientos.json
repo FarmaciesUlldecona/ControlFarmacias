@@ -421,5 +421,8 @@
     "estado": "SIN_DATOS_BANCARIOS",
     "texto": "sin datos bancarios",
     "color": "gris"
+  },
+  "banco_f2": {
+    "desplegado": false
   }
 }

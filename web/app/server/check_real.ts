@@ -47,9 +47,11 @@
  * (diagnosticoVencimientosCashflow), los de decenas futuras por destino (incluidos con su neto: entero + _negativa, por
  * tipo de la columna; excluidos por tipo, por cargo negativo, ya en el banco o sin concepto) y por mayorista.
  * Solo recuentos, sí/no o nombres de columna; nunca valores.
+ * M55-web: una consulta del banco F2 cuya vista aún no existe sale como «<consulta> NO_DESPLEGADA (Banco F2 aún no
+ * desplegado)» y no cuenta como error; cualquier otro error de esas consultas sí.
  * Código de salida: 0 si todas OK; 1 si alguna falla (también sin conexión); 2 si falta .env.web o está incompleto.
  */
-import { CONSULTAS, type NombreConsulta } from './contrato.ts';
+import { CONSULTAS, ErrorBancoNoDesplegado, TEXTO_BANCO_NO_DESPLEGADO, type NombreConsulta } from './contrato.ts';
 import { ErrorRecuentosIncoherentes, NOMBRES_DIAGNOSTICO, crearAdaptadorReal, type AdaptadorReal } from './adaptador_real.ts';
 import { configuracionRrhh, crearAdaptadorRrhhReal, crearPoolRrhh, leerEnvWeb } from './rrhh/adaptador_real.ts';
 import { configuracionPagos, crearAlmacenPagosReal, crearPoolPagos, fuenteDesdeFilas } from './pagos/adaptador_real.ts';
@@ -81,6 +83,8 @@ for (const n of Object.keys(CONSULTAS) as NombreConsulta[]) {
     const { columnas, filas, factura } = await real.probar(n);
     console.log(`${n} OK columnas=${columnas} filas=${filas}${factura ? ' factura=' + factura : ''}`);
   } catch (e) {
+    // M55-web: vista del banco F2 aún no desplegada (relación inexistente de una vista cf_banco_*): no es un error.
+    if (e instanceof ErrorBancoNoDesplegado && e.consulta === n) { console.log(`${n} NO_DESPLEGADA (${TEXTO_BANCO_NO_DESPLEGADO})`); continue; }
     fallos += 1;
     console.log(`${n} ${error(e)}`);
   }

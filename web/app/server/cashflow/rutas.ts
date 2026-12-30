@@ -77,8 +77,12 @@ export function vencimientoCashflow(f: FilaVencimientoPago): VencimientoCashflow
     fecha_factura: f.fecha_factura ?? null,
     // H6-REAL: una marca «a revisar» (ya no coincide con el vencimiento) no cuenta como pagada.
     // M56B: un abono aplicado con su cargo pagado lleva la fecha de pago del cargo (no tiene marca propia).
-    fecha_pago: f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago
-      : f.fecha_pago_cargo !== undefined && esPagado(f.estado_pago) ? f.fecha_pago_cargo : null, cargo_negativo: f.cargo_negativo,
+    // M55-web: pagado según banco: la fecha del cargo del banco (manda sobre la marca).
+    fecha_pago: f.estado_pago === 'PAGADO_BANCO' && f.banco?.fecha_cargo ? f.banco.fecha_cargo
+      : f.fecha_pago_cargo !== undefined && esPagado(f.estado_pago) ? f.fecha_pago_cargo
+        : f.marca !== null && esPagado(f.estado_pago) ? f.marca.fecha_pago : null, cargo_negativo: f.cargo_negativo,
+    // M55-web (decisión de Pío, 29/12/2026): lo pagado según banco sale de la previsión.
+    ...(f.estado_pago === 'PAGADO_BANCO' ? { pagado_banco: true } : {}),
     // H7-S4: no pasa por el banco: fuera de todo el cálculo de Cashflow.
     ...(f.fuera_del_banco === true ? { fuera_del_banco: true } : {}),
     // M56B: abono de Dermofarm aplicado a su cargo del día; neto negativo del día: fuera del cálculo hasta revisarlo.

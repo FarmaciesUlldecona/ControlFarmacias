@@ -28,13 +28,14 @@ import {
 
 /** Del peor al mejor. Pagado (a mano o por banco) es el mejor. */
 export const ORDEN_PEOR: readonly EstadoPagoVencimiento[] = [
-  'VENCIDO_SIN_PAGAR', 'A_REVISAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'PENDIENTE', 'PAGADO_MANUAL', 'PAGADO_BANCO',
+  // M55-web: lo que el banco tiene a revisar, junto a las marcas a revisar (naranja).
+  'VENCIDO_SIN_PAGAR', 'A_REVISAR', 'BANCO_A_REVISAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'PENDIENTE', 'PAGADO_MANUAL', 'PAGADO_BANCO',
   // H7-S4: «No pasa por banco» nunca empeora un periodo (neutro).
   'FUERA_DEL_BANCO',
 ];
 export type ColorDia = 'rojo' | 'naranja' | 'domiciliado' | 'azul' | 'neutro' | 'verde';
 export const COLOR_DIA: Readonly<Record<EstadoPagoVencimiento, ColorDia>> = {
-  VENCIDO_SIN_PAGAR: 'rojo', A_REVISAR: 'naranja', DOMICILIADO_PREVISTO: 'domiciliado', ABONO_PENDIENTE_COMPENSAR: 'azul',
+  VENCIDO_SIN_PAGAR: 'rojo', A_REVISAR: 'naranja', BANCO_A_REVISAR: 'naranja', DOMICILIADO_PREVISTO: 'domiciliado', ABONO_PENDIENTE_COMPENSAR: 'azul',
   PENDIENTE: 'neutro', PAGADO_MANUAL: 'verde', PAGADO_BANCO: 'verde', FUERA_DEL_BANCO: 'neutro',
 };
 /** Leyenda del calendario, en el orden de prioridad. */

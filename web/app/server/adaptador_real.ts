@@ -18,6 +18,9 @@
  *    cf_cashflow_ocurrencias; SELECT y EXECUTE para cf_lectura con la misma RLS) y su diagnóstico (solo recuentos).
  *  - H7-LAB-1: en la misma foto, la asignación CIF → fila (cf_cashflow_cif_fila, migración 51, preparada y no aplicada;
  *    SELECT para cf_lectura). Con SAVEPOINT: si no existe (42P01) o falla, regla vigente y aviso gris (cif_fila.ts).
+ *  - M55-web: vistas del banco F2 (migración 55) en la foto de Vencimientos, con SAVEPOINT (consultaBancoF2): solo la
+ *    el SQLSTATE 42P01 (por su código, no por el texto) se tolera («sin datos del banco todavía»); 42501 y cualquier
+ *    otro error, no (contrato docs/web/CONTRATO_BANCO_55.md). Se retira con el primer commit tras la ventana del 08/01.
  */
 import { X509Certificate } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -25,6 +28,7 @@ import { isAbsolute, join } from 'node:path';
 import pg from 'pg';
 import {
   CATEGORIAS_TIPO_DOCUMENTAL, COLUMNA_DIAGNOSTICO_ABONO_EN_BLOQUE, COLUMNA_DIAGNOSTICO_GRUPO, TIPOS_ABONO_EN_BLOQUE, CONSULTAS, CONSULTAS_CHECK, FARMACIA, GRUPOS_SIN_FACTURA, UUID_RE, contratoDesdeConsultas, resumenCasado, resumenDuplicados, resumenPar08C66676,
+  ErrorBancoNoDesplegado, esBancoNoDesplegado, esConsultaBancoF2,
   type Contrato, type EjecutorBloque, type Fila, type NombreConsulta, type ValorDiagnostico,
 } from './contrato.ts';
 import { COLUMNAS_DIAGNOSTICO_PAGOS, SQL_PAGOS } from './pagos/sql.ts';
@@ -260,6 +264,26 @@ export function validarDiagnostico(d: Record<string, ValorDiagnostico>): Record<
   return d;
 }
 
+/** Lo mínimo de pg.PoolClient que usa consultaBancoF2 (para las pruebas). */
+export interface ClienteConsulta { query(sql: string, params?: unknown[]): Promise<{ rows: Fila[] }> }
+/**
+ * M55-web: una consulta del banco F2 dentro de la transacción del bloque, con SAVEPOINT. SQLSTATE 42P01 (solo el
+ * código, nunca el texto): la vista de esta consulta no existe; ROLLBACK TO SAVEPOINT y ErrorBancoNoDesplegado(n). Otro
+ * error (también 42501), o una consulta que no es del banco: se propaga.
+ */
+export async function consultaBancoF2(cliente: ClienteConsulta, n: NombreConsulta, sql: string, params: unknown[]): Promise<Fila[]> {
+  await cliente.query('savepoint banco_f2');
+  try {
+    const r = await cliente.query(sql, params);
+    await cliente.query('release savepoint banco_f2');
+    return r.rows;
+  } catch (e) {
+    if (!esConsultaBancoF2(n) || !esBancoNoDesplegado(e)) throw e;
+    await cliente.query('rollback to savepoint banco_f2');
+    throw new ErrorBancoNoDesplegado(n);
+  }
+}
+
 export function crearAdaptadorReal(): AdaptadorReal {
   const pool = new pg.Pool(configuracionConexion());
 
@@ -273,6 +297,9 @@ export function crearAdaptadorReal(): AdaptadorReal {
       return await trabajo(async (n, idFactura) => {
         const c = CONSULTAS[n];
         const params: string[] = c.porFactura ? [FARMACIA, idFactura ?? UUID_NULO] : [FARMACIA];
+        // M55-web: las vistas del banco F2, con SAVEPOINT: si aún no existen (SQLSTATE 42P01), se vuelve al
+        // SAVEPOINT y la foto sigue («sin datos del banco todavía»); cualquier otro error falla cerrado.
+        if (esConsultaBancoF2(n)) return consultaBancoF2(cliente, n, c.sql, params);
         const r = await cliente.query<Fila>(c.sql, params);
         return r.rows;
       });
@@ -324,7 +351,14 @@ export function crearAdaptadorReal(): AdaptadorReal {
       const c = CONSULTAS[n];
       const id = c.porFactura ? await elegirFactura() : null;
       return soloLectura(async (cliente) => {
-        const r = await cliente.query(c.sql, c.porFactura ? [FARMACIA, id ?? UUID_NULO] : [FARMACIA]);
+        let r: pg.QueryResult;
+        try {
+          r = await cliente.query(c.sql, c.porFactura ? [FARMACIA, id ?? UUID_NULO] : [FARMACIA]);
+        } catch (e) {
+          // M55-web: vista del banco F2 aún no desplegada: check:real la imprime aparte (no es un error).
+          if (esConsultaBancoF2(n) && esBancoNoDesplegado(e)) throw new ErrorBancoNoDesplegado(n);
+          throw e;
+        }
         // Solo recuentos: las filas no salen de esta función.
         const res = { columnas: r.fields.length, filas: r.rows.length };
         return c.porFactura ? { ...res, factura: id === null ? 'ninguna' as const : 'reciente' as const } : res;

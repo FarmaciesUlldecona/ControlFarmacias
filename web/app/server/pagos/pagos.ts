@@ -23,10 +23,18 @@
  *   DOMICILIADO_PREVISTO  vencido, forma DOMICILIACION y sin marca. Color propio (no rojo).
  *   PAGADO_MANUAL         con marca vigente que coincide con el vencimiento: «pagado (marcado a mano)», fecha y forma.
  *   A_REVISAR             con marca vigente cuya fecha o importe copiados ya no coinciden con el vencimiento. Naranja.
- *   PAGADO_BANCO          reservado (sin datos bancarios en esta fase): sin lógica.
+ *   PAGADO_BANCO          M55-web: el banco F2 da PAGADO_BANCO (cf_banco_pagos_vencimiento): «Pagado según banco»,
+ *                         verde. Manda sobre la marca manual (decisión de Pío, 29/12/2026) y no se ofrece marcar.
+ *   BANCO_A_REVISAR       M55-web: el banco da PAGADO_BANCO_A_REVISAR (la fecha o el importe de hoy no son los copiados
+ *                         al casar, o el vencimiento ya no existe): naranja, nunca pagado (tampoco con marca manual).
  *   FUERA_DEL_BANCO       H7-S4: factura con la marca S4 y el CIF de Fedefarma (esFueraDelBanco): «No pasa por banco»,
  *                         gris; manda sobre todo lo anterior. Ni suma ni resta en ningún total (tampoco con importe
- *                         negativo), fuera de los avisos y no se marca.
+ *                         negativo), fuera de los avisos y no se marca. M55-web: también si el banco da FUERA_DEL_BANCO.
+ * M55-web, aviso marca manual / banco (lo calcula la web por (factura_id, orden)): MARCA_SIN_PAGO_BANCO (marca vigente y
+ * el banco da VENCIDO_SIN_CARGO), FECHA_PAGO_DISTINTA (marca vigente y PAGADO_BANCO con otra fecha que fecha_cargo) y
+ * MARCA_BANCO_A_REVISAR (marca vigente y PAGADO_BANCO_A_REVISAR; decisión de Pío del 30/12/2026). Con PENDIENTE, AMBIGUO,
+ * REVISAR_TRANSFERENCIA, FUERA_DEL_BANCO, NETO_NEGATIVO, FUERA_DEL_EXTRACTO o sin fila del banco no se avisa. Las marcas
+ * manuales existentes quedan como histórico.
  * Vencido = fecha de vencimiento anterior a hoy (el mismo día aún no ha vencido).
  *
  * Totales (por semana ISO o por mes): cargos menos abonos (neto = Σ cargos − Σ |abonos|), por estado. Importe ausente
@@ -37,7 +45,7 @@
  * Solo sintaxis TypeScript borrable.
  */
 import { PATRON_CIF_FILA, cifParaGuardar, normalizarCifComparable } from '../cashflow/cif_fila.ts';
-import { TEXTO_FUERA_DEL_BANCO, avisoAbonoVisible, sumaConocida, type AbonosDermofarm, type EstadoPago, type Importe, type SentidoVencimiento, type VencimientoListado, type VencimientosDTO } from '../contrato.ts';
+import { TEXTO_FUERA_DEL_BANCO, avisoAbonoVisible, sumaConocida, type AbonosDermofarm, type BancoF2, type BancoVencimiento, type EstadoBancoF2, type EstadoPago, type EstadoSinCasar, type MotivoBanco, type MotivoSinCasar, type TipoExcepcionBanco, type Importe, type SentidoVencimiento, type VencimientoListado, type VencimientosDTO } from '../contrato.ts';
 
 // ---------------------------------------------------------------------------
 // Formas de pago
@@ -58,7 +66,7 @@ export const TEXTO_FORMA: Readonly<Record<FormaEfectiva, string>> = {
 // Estados
 // ---------------------------------------------------------------------------
 
-export const ESTADOS_PAGO = ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'PAGADO_BANCO', 'FUERA_DEL_BANCO'] as const;
+export const ESTADOS_PAGO = ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'PAGADO_BANCO', 'BANCO_A_REVISAR', 'FUERA_DEL_BANCO'] as const;
 export type EstadoPagoVencimiento = (typeof ESTADOS_PAGO)[number];
 /** Color de cada estado: los de la web más uno propio para lo domiciliado previsto (no rojo: no es una incidencia). */
 export type ColorEstadoPago = 'azul' | 'rojo' | 'domiciliado' | 'naranja' | 'verde' | 'gris';
@@ -72,12 +80,13 @@ export const DICCIONARIO_ESTADOS: Readonly<Record<EstadoPagoVencimiento, Definic
   // H6-REAL: la fecha o el importe del vencimiento han cambiado desde que se marcó (o el vencimiento ya no existe).
   A_REVISAR: { texto: 'a revisar', color: 'naranja', implementado: true, descripcion: 'Tiene marca de pago, pero la fecha o el importe del vencimiento han cambiado desde que se marcó: no cuenta como pagado. Revísala: anúlala y vuelve a marcar si procede.' },
   PAGADO_MANUAL: { texto: 'pagado (marcado a mano)', color: 'verde', implementado: true, descripcion: 'Marcado como pagado a mano, con fecha y forma.' },
-  // Reservado para cuando haya datos bancarios: sin lógica en esta fase.
-  PAGADO_BANCO: { texto: 'Pagado (banco)', color: 'gris', implementado: false, descripcion: 'Reservado: sin datos bancarios en esta fase.' },
+  // M55-web (banco F2): manda sobre la marca manual; no se ofrece marcar.
+  PAGADO_BANCO: { texto: 'Pagado según banco', color: 'verde', implementado: true, descripcion: 'El banco tiene el cargo casado con este vencimiento: manda sobre la marca manual. No se marca.' },
+  BANCO_A_REVISAR: { texto: 'banco: a revisar', color: 'naranja', implementado: true, descripcion: 'Un reproceso del banco ha cambiado la fecha o el importe que se copiaron al casar: no cuenta como pagado. Revísalo en la bandeja del banco.' },
   // H7-S4 (CITA_FUERA_DEL_BANCO): liquidación de intereses de capital de Fedefarma: se queda en el capital social.
   FUERA_DEL_BANCO: { texto: TEXTO_FUERA_DEL_BANCO, color: 'gris', implementado: true, descripcion: 'Liquidación de intereses de capital de Fedefarma: se queda en el capital social, no pasa por el banco. No suma ni resta en los totales ni en el cashflow, y no se marca.' },
 };
-/** Estados que la pantalla puede asignar hoy (PAGADO_BANCO queda solo en el diccionario). */
+/** Estados que la pantalla puede asignar (todos implementados desde M55-web). */
 export const ESTADOS_IMPLEMENTADOS = ESTADOS_PAGO.filter((e) => DICCIONARIO_ESTADOS[e].implementado);
 /** Estados que cuentan como pagado (nunca A_REVISAR). */
 export function esPagado(e: EstadoPagoVencimiento): boolean {
@@ -138,13 +147,14 @@ export function claveDe(v: { factura_id: string; orden: number | null }): string
 }
 
 /** Por qué un vencimiento no se puede marcar (regla previa de la web; la BD también lo impide). */
-export type MotivoNoMarcable = 'SIN_ORDEN' | 'SIN_FECHA' | 'SIN_IMPORTE' | 'FUERA_DEL_BANCO' | 'ABONO_APLICADO';
+export type MotivoNoMarcable = 'SIN_ORDEN' | 'SIN_FECHA' | 'SIN_IMPORTE' | 'FUERA_DEL_BANCO' | 'ABONO_APLICADO' | 'PAGADO_BANCO';
 export const TEXTO_NO_MARCABLE: Readonly<Record<MotivoNoMarcable, string>> = {
   SIN_ORDEN: 'no tiene número de orden en su factura: no se puede marcar',
   SIN_FECHA: 'no tiene fecha de vencimiento: no se puede marcar hasta que la tenga',
   SIN_IMPORTE: 'no tiene importe (importe pendiente): no se puede marcar hasta que se complete',
   FUERA_DEL_BANCO: 'no pasa por el banco: no se marca',
   ABONO_APLICADO: 'abono aplicado a su cargo del día: se compensa al marcar el cargo',
+  PAGADO_BANCO: 'pagado según banco: no se marca',
 };
 export const TEXTO_NO_MARCABLE_PLURAL: Readonly<Record<MotivoNoMarcable, string>> = {
   SIN_ORDEN: 'no tienen número de orden en su factura: no se pueden marcar',
@@ -152,7 +162,12 @@ export const TEXTO_NO_MARCABLE_PLURAL: Readonly<Record<MotivoNoMarcable, string>
   SIN_IMPORTE: 'no tienen importe (importe pendiente): no se pueden marcar hasta que se complete',
   FUERA_DEL_BANCO: 'no pasan por el banco: no se marcan',
   ABONO_APLICADO: 'son abonos aplicados a su cargo del día: se compensan al marcar el cargo',
+  PAGADO_BANCO: 'están pagados según el banco: no se marcan',
 };
+/** M55-web: el banco F2 da el vencimiento por pagado (PAGADO_BANCO): manda sobre la marca y no se ofrece marcar. */
+export function esPagadoBanco(v: Pick<VencimientoListado, 'banco'>): boolean {
+  return v.banco?.estado === 'PAGADO_BANCO';
+}
 /** H7-S4: el vencimiento no pasa por el banco (esFueraDelBanco del contrato). */
 export function esFueraDelBancoV(v: Pick<VencimientoListado, 'fuera_del_banco'>): boolean {
   return v.fuera_del_banco === true;
@@ -166,9 +181,10 @@ export function esNetoNegativoAbono(v: Pick<VencimientoListado, 'abono_neto_nega
   return v.abono_neto_negativo === true;
 }
 export const TEXTO_NETO_NEGATIVO_ABONO = 'neto negativo tras los abonos: revisar (fuera de los totales)';
-export function motivoNoMarcable(v: Pick<VencimientoListado, 'factura_id' | 'orden' | 'fecha_vencimiento' | 'importe' | 'fuera_del_banco' | 'origen'>): MotivoNoMarcable | null {
+export function motivoNoMarcable(v: Pick<VencimientoListado, 'factura_id' | 'orden' | 'fecha_vencimiento' | 'importe' | 'fuera_del_banco' | 'origen' | 'banco'>): MotivoNoMarcable | null {
   if (esFueraDelBancoV(v)) return 'FUERA_DEL_BANCO';
   if (esAbonoAplicado(v)) return 'ABONO_APLICADO';
+  if (esPagadoBanco(v)) return 'PAGADO_BANCO';
   if (claveDe(v) === null) return 'SIN_ORDEN';
   if (fechaDe(v) === null) return 'SIN_FECHA';
   if (v.importe === null) return 'SIN_IMPORTE';
@@ -245,9 +261,12 @@ export function estaVencido(fecha: string | null, hoy: string): boolean {
  * H6-REAL: con marca que ya no coincide con el vencimiento (revisar), A_REVISAR.
  */
 export function estadoPago(fecha: string | null, forma: FormaEfectiva, marcado: boolean, hoy: string,
-  sentido: SentidoVencimiento = 'CARGO', revisar = false, fueraDelBanco = false): EstadoPagoVencimiento {
+  sentido: SentidoVencimiento = 'CARGO', revisar = false, fueraDelBanco = false, banco: EstadoBancoF2 | null = null): EstadoPagoVencimiento {
   // H7-S4: no pasa por el banco: siempre FUERA_DEL_BANCO (gris), con cualquier fecha, sentido, importe o marca.
-  if (fueraDelBanco) return 'FUERA_DEL_BANCO';
+  if (fueraDelBanco || banco === 'FUERA_DEL_BANCO') return 'FUERA_DEL_BANCO';
+  // M55-web: manda el banco sobre la marca manual; lo que el banco tiene a revisar nunca cuenta como pagado.
+  if (banco === 'PAGADO_BANCO') return 'PAGADO_BANCO';
+  if (banco === 'PAGADO_BANCO_A_REVISAR') return 'BANCO_A_REVISAR';
   if (marcado) return revisar ? 'A_REVISAR' : 'PAGADO_MANUAL';
   if (!estaVencido(fecha, hoy)) return 'PENDIENTE';
   if (sentido === 'ABONO') return 'ABONO_PENDIENTE_COMPENSAR';
@@ -259,7 +278,9 @@ export const TEXTO_ABONO_COMPENSADO = 'compensado / cobrado (marcado a mano)';
 /** M56B: abono aplicado cuyo cargo del día está pagado. */
 export const TEXTO_ABONO_APLICADO_COMPENSADO = 'compensado con el pago del cargo';
 export function textoEstadoPago(estado: EstadoPagoVencimiento, sentido: SentidoVencimiento, aplicado = false): string {
-  if (estado === 'PAGADO_MANUAL' && sentido === 'ABONO') return aplicado ? TEXTO_ABONO_APLICADO_COMPENSADO : TEXTO_ABONO_COMPENSADO;
+  // M55-web: un abono aplicado cuyo cargo está pagado según banco también se compensa con el pago del cargo.
+  if (aplicado && sentido === 'ABONO' && esPagado(estado)) return TEXTO_ABONO_APLICADO_COMPENSADO;
+  if (estado === 'PAGADO_MANUAL' && sentido === 'ABONO') return TEXTO_ABONO_COMPENSADO;
   return DICCIONARIO_ESTADOS[estado].texto;
 }
 
@@ -363,7 +384,83 @@ export interface FilaVencimientoPago extends VencimientoListado {
   cargo_negativo: boolean;
   /** M56B: abono aplicado con su cargo del día pagado: fecha de pago del cargo (Cashflow). Ausente en los demás. */
   fecha_pago_cargo?: string;
+  /** M55-web: la marca manual vigente no coincide con el banco F2 (aviso naranja). Ausente = sin aviso. */
+  aviso_banco?: AvisoBanco;
 }
+
+/** M55-web: aviso de marca manual distinta del banco (lo calcula la web; la base no lo da). */
+export const AVISOS_BANCO = ['MARCA_SIN_PAGO_BANCO', 'FECHA_PAGO_DISTINTA', 'MARCA_BANCO_A_REVISAR'] as const;
+export type AvisoBanco = (typeof AVISOS_BANCO)[number];
+/**
+ * MARCA_SIN_PAGO_BANCO: hay marca vigente y el banco da VENCIDO_SIN_CARGO. FECHA_PAGO_DISTINTA: hay marca vigente y el
+ * banco da PAGADO_BANCO con otra fecha que fecha_cargo. MARCA_BANCO_A_REVISAR: hay marca vigente y el banco da
+ * PAGADO_BANCO_A_REVISAR (decisión de Pío, 30/12/2026). Cualquier otro estado del banco (PENDIENTE, AMBIGUO,
+ * REVISAR_TRANSFERENCIA, FUERA_DEL_BANCO, NETO_NEGATIVO, FUERA_DEL_EXTRACTO), sin marca o sin fila del banco: sin aviso.
+ */
+export function avisoBanco(m: Pick<MarcaPago, 'fecha_pago'> | null, b: Pick<BancoVencimiento, 'estado' | 'fecha_cargo'> | undefined): AvisoBanco | null {
+  if (m === null || b === undefined) return null;
+  if (b.estado === 'VENCIDO_SIN_CARGO') return 'MARCA_SIN_PAGO_BANCO';
+  if (b.estado === 'PAGADO_BANCO' && b.fecha_cargo !== null && b.fecha_cargo.slice(0, 10) !== m.fecha_pago.slice(0, 10)) return 'FECHA_PAGO_DISTINTA';
+  if (b.estado === 'PAGADO_BANCO_A_REVISAR') return 'MARCA_BANCO_A_REVISAR';
+  return null;
+}
+export const TEXTO_AVISO_BANCO: Readonly<Record<AvisoBanco, string>> = {
+  MARCA_SIN_PAGO_BANCO: 'marcado a mano, pero el banco no tiene el cargo (vencido sin cargo): revisar',
+  FECHA_PAGO_DISTINTA: 'marcado a mano con otra fecha que la del cargo del banco: manda el banco',
+  MARCA_BANCO_A_REVISAR: 'marcado a mano, y el pago del banco está a revisar: no cuenta como pagado',
+};
+/** M55-web: motivos de cf_banco_pagos_vencimiento y de la bandeja (contrato §1 y §5), en palabras. */
+export const TEXTO_MOTIVO_BANCO: Readonly<Record<MotivoBanco | 'SIN_VENCIMIENTO' | 'IMPORTE_NO_CUADRA', string>> = {
+  ABONO_NO_DESCONTADO: 'el banco cobró la factura entera: el abono sigue pendiente',
+  FECHA_O_IMPORTE_CAMBIADO: 'la fecha o el importe de hoy no son los de cuando casó',
+  VENCIMIENTO_YA_NO_EXISTE: 'el vencimiento ya no existe',
+  VARIAS_SOLUCIONES: 'varias soluciones posibles: no se elige',
+  POSIBLE_TRANSFERENCIA: 'posible transferencia con el importe exacto',
+  S4_CAPITAL_SOCIAL: 'capital social S4 de Fedefarma (no pasa por banco)',
+  NETO_NEGATIVO_REVISAR: 'factura menos abono negativo: no se espera cargo',
+  SIN_VENCIMIENTO: 'cargo de proveedor sin vencimiento que case',
+  IMPORTE_NO_CUADRA: 'hay un grupo de vencimientos, pero el importe no es exacto',
+};
+/** M55-web: el banco F2 de la fila (texto y color) si su estado no es ya el estado de pago (PAGADO_BANCO y FUERA_DEL_BANCO). */
+export const TEXTO_ESTADO_BANCO: Readonly<Record<EstadoBancoF2, { texto: string; color: ColorEstadoPago }>> = {
+  PAGADO_BANCO: { texto: 'banco: pagado', color: 'verde' },
+  PAGADO_BANCO_A_REVISAR: { texto: 'banco: a revisar', color: 'naranja' },
+  PENDIENTE: { texto: 'banco: pendiente', color: 'azul' },
+  VENCIDO_SIN_CARGO: { texto: 'banco: vencido sin cargo', color: 'naranja' },
+  AMBIGUO: { texto: 'banco: ambiguo', color: 'naranja' },
+  REVISAR_TRANSFERENCIA: { texto: 'banco: revisar transferencia', color: 'naranja' },
+  FUERA_DEL_BANCO: { texto: 'banco: no pasa por banco', color: 'gris' },
+  NETO_NEGATIVO: { texto: 'banco: neto negativo', color: 'naranja' },
+  FUERA_DEL_EXTRACTO: { texto: 'banco: fuera del extracto', color: 'gris' },
+};
+/** M55-web: bandeja de excepciones del banco (cf_banco_excepciones): texto y color por tipo (lista cerrada). */
+export const TEXTO_TIPO_EXCEPCION_BANCO: Readonly<Record<TipoExcepcionBanco, { texto: string; color: ColorEstadoPago }>> = {
+  CARGO_SIN_VENCIMIENTO: { texto: 'Cargo sin vencimiento', color: 'naranja' },
+  VENCIDO_SIN_CARGO: { texto: 'Vencido sin cargo', color: 'rojo' },
+  REVISAR_TRANSFERENCIA: { texto: 'Revisar transferencia', color: 'naranja' },
+  FUERA_DEL_BANCO: { texto: 'No pasa por banco', color: 'gris' },
+  AMBIGUO: { texto: 'Ambiguo (varios cargos posibles)', color: 'naranja' },
+  NETO_NEGATIVO: { texto: 'Neto negativo', color: 'naranja' },
+  PAGADO_BANCO_A_REVISAR: { texto: 'Pagado a revisar', color: 'naranja' },
+  ABONO_NO_DESCONTADO: { texto: 'Abono no descontado', color: 'naranja' },
+  IMPORTE_NO_CUADRA: { texto: 'Importe no cuadra', color: 'naranja' },
+};
+/** M55-web: movimientos sin casar (cf_banco_movimientos_sin_casar): estado y motivo (listas cerradas). */
+export const TEXTO_ESTADO_SIN_CASAR: Readonly<Record<EstadoSinCasar, string>> = { SIN_CASAR: 'Sin casar', AMBIGUO: 'Ambiguo' };
+/**
+ * Los de la bandeja (VARIAS_SOLUCIONES, SIN_VENCIMIENTO, IMPORTE_NO_CUADRA) salen en ella por cf_banco_excepciones; los
+ * demás no piden mirada (contrato §3): gris, en la lista aparte.
+ */
+export const TEXTO_MOTIVO_SIN_CASAR: Readonly<Record<MotivoSinCasar, { texto: string; color: ColorEstadoPago }>> = {
+  VARIAS_SOLUCIONES: { texto: 'varias soluciones posibles', color: 'naranja' },
+  SIN_VENCIMIENTO: { texto: 'sin vencimiento', color: 'naranja' },
+  IMPORTE_NO_CUADRA: { texto: 'importe no cuadra', color: 'naranja' },
+  PRESTAMO_ALLIANCE: { texto: 'cuota del préstamo de Alliance (no es factura)', color: 'gris' },
+  POR_CUENTA_DE_RITA: { texto: 'pago por cuenta de RITA', color: 'gris' },
+  ANTERIOR_AL_CORTE: { texto: 'anterior al corte de la carga inicial', color: 'gris' },
+  PROVEEDOR_SIN_VENCIMIENTOS: { texto: 'proveedor sin vencimientos en la base', color: 'gris' },
+  INGRESO_DE_PROVEEDOR: { texto: 'ingreso de un proveedor', color: 'gris' },
+};
 
 /**
  * M56B: estado de un abono aplicado = el de su cargo del día (vencimientos de las facturas del cargo, misma fecha,
@@ -377,9 +474,11 @@ function heredarEstadoAbonos(fs: FilaVencimientoPago[]): FilaVencimientoPago[] {
     const dia = fechaDe(a);
     const cargos = fs.filter((c) => !esAbonoAplicado(c) && ids.has(c.factura_id) && fechaDe(c) === dia && c.importe !== null && c.importe > 0);
     if (cargos.length === 0) throw new Error(`ABONO_SIN_CARGO: ${a.factura_id}`);
-    const sinPagar = cargos.find((c) => c.estado_pago !== 'PAGADO_MANUAL' && c.estado_pago !== 'PAGADO_BANCO');
+    const sinPagar = cargos.find((c) => !esPagado(c.estado_pago));
     if (sinPagar) return { ...a, estado_pago: sinPagar.estado_pago };
-    const fechas = cargos.map((c) => c.marca?.fecha_pago ?? null).filter((x): x is string => x !== null).sort();
+    // M55-web: un cargo pagado según banco lleva la fecha del cargo del banco (manda sobre la marca).
+    const fechas = cargos.map((c) => (c.estado_pago === 'PAGADO_BANCO' ? c.banco?.fecha_cargo ?? null : c.marca?.fecha_pago ?? null))
+      .filter((x): x is string => x !== null).sort();
     return { ...a, estado_pago: cargos[0].estado_pago, ...(fechas.length ? { fecha_pago_cargo: fechas[fechas.length - 1] } : {}) };
   });
 }
@@ -395,11 +494,13 @@ export function filasPagos(vs: readonly VencimientoListado[], formas: ReadonlyMa
     const clave = claveDe(v);
     const m = clave === null ? null : marcas.get(clave) ?? null;
     const dif = m === null ? [] : diferenciasMarca(m, v);
+    const aviso = avisoBanco(m, v.banco);
     return {
       ...v,
       clave,
       no_marcable: motivoNoMarcable(v),
-      estado_pago: estadoPago(v.fecha_vencimiento, f.forma, m !== null, hoy, v.sentido, dif.length > 0, esFueraDelBancoV(v)),
+      estado_pago: estadoPago(v.fecha_vencimiento, f.forma, m !== null, hoy, v.sentido, dif.length > 0, esFueraDelBancoV(v), v.banco?.estado ?? null),
+      ...(aviso ? { aviso_banco: aviso } : {}),
       // H7-S4: fuera de cualquier aviso (tampoco «importe negativo: revisar»).
       cargo_negativo: !esFueraDelBancoV(v) && esCargoNegativo(v),
       forma_pago: f.forma, forma_por_defecto: f.por_defecto, sin_cif: f.sin_cif,
@@ -495,6 +596,8 @@ export type Bloque = 'pagado' | 'domiciliado' | 'por_pagar' | 'abonos' | 'revisa
 export const BLOQUE_DE_ESTADO: Readonly<Record<EstadoPagoVencimiento, Bloque>> = {
   PAGADO_MANUAL: 'pagado', PAGADO_BANCO: 'pagado', DOMICILIADO_PREVISTO: 'domiciliado',
   PENDIENTE: 'por_pagar', VENCIDO_SIN_PAGAR: 'por_pagar', ABONO_PENDIENTE_COMPENSAR: 'abonos', A_REVISAR: 'revisar',
+  // M55-web: lo que el banco tiene a revisar, con lo «a revisar» (nunca como pagado).
+  BANCO_A_REVISAR: 'revisar',
   // H7-S4: bloque propio que nunca suma (bloque() los excluye); solo se cuenta.
   FUERA_DEL_BANCO: 'fuera_banco',
 };
@@ -638,6 +741,8 @@ export interface PantallaVencimientosDTO {
   /** M56B: abonos de Dermofarm que no restan (REVISION naranja, SIN_FACTURA_PENDIENTE gris) y avisos de reasignación
    *  visibles hoy (hasta que vence el cargo afectado). Ausente si no hay ninguno. */
   abonos_dermofarm?: AbonosDermofarm;
+  /** M55-web: banco F2 (no desplegado, o extracto, excepciones y movimientos sin casar). Ausente = DTO anteriores. */
+  banco_f2?: BancoF2;
 }
 
 export interface FuentePagos {
@@ -711,6 +816,7 @@ export function construirPantalla(dto: VencimientosDTO, f: FuentePagos | null,
   const abonosDermofarm = ad && (ad.no_restan.length || avisosHoy.length) ? { no_restan: ad.no_restan, avisos: avisosHoy } : null;
   return {
     ...(abonosDermofarm ? { abonos_dermofarm: abonosDermofarm } : {}),
+    ...(dto.banco_f2 ? { banco_f2: dto.banco_f2 } : {}),
     farmacia: dto.farmacia, generado_at: dto.generado_at, hoy, modo: opciones.modo,
     marcas_disponibles: mensaje === null, mensaje_escritura: mensaje,
     filas, marcas_huerfanas, a_revisar: filas.filter((f) => f.estado_pago === 'A_REVISAR').length + marcas_huerfanas.length,
@@ -783,10 +889,10 @@ export function validarConfirmacion(cuerpo: unknown): boolean {
 
 export interface ItemMarca { factura_id: string; vencimiento_orden: number; fecha_pago: string; forma: FormaPago; origen: OrigenMarca }
 export type CodigoRegla = 'VENCIMIENTO_NO_ENCONTRADO' | 'VENCIMIENTO_SIN_FECHA' | 'VENCIMIENTO_SIN_IMPORTE' | 'YA_PAGADO'
-  | 'FORMA_SIN_CIF' | 'NO_DOMICILIADO_PREVISTO' | 'NO_PASA_POR_BANCO' | 'ABONO_APLICADO';
+  | 'FORMA_SIN_CIF' | 'NO_DOMICILIADO_PREVISTO' | 'NO_PASA_POR_BANCO' | 'ABONO_APLICADO' | 'PAGADO_BANCO';
 const CODIGO_NO_MARCABLE: Readonly<Record<MotivoNoMarcable, CodigoRegla>> = {
   SIN_ORDEN: 'VENCIMIENTO_NO_ENCONTRADO', SIN_FECHA: 'VENCIMIENTO_SIN_FECHA', SIN_IMPORTE: 'VENCIMIENTO_SIN_IMPORTE',
-  FUERA_DEL_BANCO: 'NO_PASA_POR_BANCO', ABONO_APLICADO: 'ABONO_APLICADO',
+  FUERA_DEL_BANCO: 'NO_PASA_POR_BANCO', ABONO_APLICADO: 'ABONO_APLICADO', PAGADO_BANCO: 'PAGADO_BANCO',
 };
 type Preparado = { ok: true; items: ItemMarca[] } | { ok: false; codigo: CodigoRegla };
 

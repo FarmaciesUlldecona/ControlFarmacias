@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CONSULTAS, CONSULTAS_POR_BLOQUE, FUNCIONES_BD_PERMITIDAS, OBJETOS_PERMITIDOS, aAbonoMotor, aAvisoAbono, avisoAbonoVisible,
+  CONSULTAS, CONSULTAS_BANCO_F2, CONSULTAS_POR_BLOQUE, FUNCIONES_BD_PERMITIDAS, OBJETOS_PERMITIDOS, aAbonoMotor, aAvisoAbono, avisoAbonoVisible,
   construir, idFilaAbono, type Fila, type Filas, type InicioDTO, type VencimientosDTO,
 } from '../contrato.ts';
 import { DIR_DTO } from '../adaptador_fixtures.ts';
@@ -51,7 +51,8 @@ describe('M56B: consultas y lista cerrada', () => {
   });
 
   test('bloques: Vencimientos lee la vista con abonos; Facturas, Conciliación y el detalle siguen con facturas_vencimientos', () => {
-    assert.deepEqual(CONSULTAS_POR_BLOQUE.vencimientos, ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos']);
+    // M55-web: más las cuatro del banco F2.
+    assert.deepEqual(CONSULTAS_POR_BLOQUE.vencimientos, ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos', ...CONSULTAS_BANCO_F2]);
     assert.ok(CONSULTAS_POR_BLOQUE.inicio.includes('abonos_avisos') && CONSULTAS_POR_BLOQUE.inicio.includes('vencimientos'));
     for (const b of ['facturas', 'conciliacionBandeja'] as const) assert.ok(!CONSULTAS_POR_BLOQUE[b].includes('vencimientos_con_abonos'), b);
   });
@@ -87,8 +88,9 @@ describe('M56B: contrato (construir.vencimientos)', () => {
     assert.deepEqual(nr.map((x) => [x.estado, x.importe_abono, x.fecha_aplicacion]), [['REVISION', -40, '2026-12-20'], ['SIN_FACTURA_PENDIENTE', -25, null]]);
   });
 
-  // Falla cerrado.
+  // Falla cerrado. M55-web: sin las vistas del banco F2 (no desplegado), como el juego base.
   const g = generarFilas();
+  const cv = (f: Filas) => construir.vencimientos(f, '2026-11-02T08:00:00+00:00', CONSULTAS_BANCO_F2);
   test('falla cerrado: estado u origen desconocido, abono sin fila en el motor, incoherencias, sin cargo', () => {
     const casos: [string, Filas][] = [
       ['origen', { ...g, vencimientos_con_abonos: g.vencimientos_con_abonos.map((r) => (r.origen === 'APLICACION_ABONO' ? { ...r, origen: 'OTRO' } : r)) }],
@@ -103,16 +105,16 @@ describe('M56B: contrato (construir.vencimientos)', () => {
       ['destino no válido', { ...g, vencimientos_con_abonos: g.vencimientos_con_abonos.map((r) => (r.factura_id === A1 ? { ...r, facturas_destino: [{ numero: 'x' }] } : r)) }],
       ['neto en REVISION', { ...g, abonos_aplicacion: g.abonos_aplicacion.map((r) => (r.estado === 'REVISION' ? { ...r, neto_cargo: 1 } : r)) }],
     ];
-    for (const [n, f] of casos) assert.throws(() => construir.vencimientos(f, '2026-11-02T08:00:00+00:00'), Error, n);
+    for (const [n, f] of casos) assert.throws(() => cv(f), Error, n);
     // Sin cambios: construye.
-    assert.doesNotThrow(() => construir.vencimientos(g, '2026-11-02T08:00:00+00:00'));
+    assert.doesNotThrow(() => cv(g));
   });
 
   test('facturas_destino como texto jsonb (pg) o lista; FIJADA aceptada (reservada para la 55)', () => {
     const t = { ...g, vencimientos_con_abonos: g.vencimientos_con_abonos.map((r) => (r.facturas_destino ? { ...r, facturas_destino: JSON.stringify(r.facturas_destino) } : r)) };
-    assert.deepEqual(construir.vencimientos(t, '2026-11-02T08:00:00+00:00').vencimientos, construir.vencimientos(g, '2026-11-02T08:00:00+00:00').vencimientos);
+    assert.deepEqual(cv(t).vencimientos, cv(g).vencimientos);
     const fij = (r: Fila) => (r.factura_id === A1 || r.abono_factura_id === A1 ? { ...r, ...(r.origen ? { estado_aplicacion: 'FIJADA' } : { estado: 'FIJADA' }) } : r);
-    const d = construir.vencimientos({ ...g, vencimientos_con_abonos: g.vencimientos_con_abonos.map(fij), abonos_aplicacion: g.abonos_aplicacion.map(fij) }, '2026-11-02T08:00:00+00:00');
+    const d = cv({ ...g, vencimientos_con_abonos: g.vencimientos_con_abonos.map(fij), abonos_aplicacion: g.abonos_aplicacion.map(fij) });
     assert.equal(d.vencimientos.find((v) => v.factura_id === DF1)?.cargo_con_abonos?.estado, 'FIJADA');
   });
 });

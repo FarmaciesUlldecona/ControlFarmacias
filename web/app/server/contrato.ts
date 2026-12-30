@@ -279,13 +279,18 @@ export interface Vencimiento {
    * fuera del saldo de Cashflow y de los totales de Vencimientos hasta revisarlo (aviso naranja). Ausente = false.
    */
   abono_neto_negativo?: boolean;
+  /**
+   * M55-web: estado del banco F2 del vencimiento (cf_banco_pagos_vencimiento, filas VENCIMIENTO). Ausente = sin banco F2
+   * (no desplegado, DTO anteriores o fila APLICACION_ABONO, que hereda el de su cargo).
+   */
+  banco?: BancoVencimiento;
 }
 
 // ---------------------------------------------------------------------------
 // M56B: abonos de Dermofarm (migraciones 56B y 57, en producción desde el 28/12/2026; contrato de VERDE)
 // ---------------------------------------------------------------------------
 
-/** Estados que restan (vista cf_vencimientos_con_abonos). FIJADA: reservado para la 55 (hoy no sale nunca). */
+/** Estados que restan (vista cf_vencimientos_con_abonos). FIJADA: sale desde la 55 (también en cf_abonos_aplicacion()). */
 export const ESTADOS_ABONO_APLICADO = ['CALCULADA', 'NETO_NEGATIVO', 'FIJADA'] as const;
 export type EstadoAbonoAplicado = (typeof ESTADOS_ABONO_APLICADO)[number];
 /** Estados que no restan (vista cf_abonos_aplicacion_pendiente): nunca pagos ni restas. */
@@ -352,8 +357,178 @@ export interface AbonosDermofarm {
 export function avisoAbonoVisible(a: Pick<AvisoAbono, 'visible_hasta'>, hoy: string): boolean {
   return a.visible_hasta === null || a.visible_hasta.slice(0, 10) >= hoy;
 }
+/**
+ * M55-web (decisión de Pío, 30/12/2026): el paso de CALCULADA a FIJADA en el mismo cargo (misma fecha y facturas) no
+ * sale como aviso; la base lo deja en cf_abonos_avisos (contrato de la 55, §6). La vuelta (anulación) sí sale.
+ */
+export function esSoloFijacion(a: Pick<AvisoAbono, 'anterior' | 'nuevo'>): boolean {
+  const ids = (s: SituacionAbono) => s.facturas_destino.map((d) => d.factura_id).join(',');
+  return a.anterior.estado === 'CALCULADA' && a.nuevo.estado === 'FIJADA'
+    && a.anterior.fecha_aplicacion === a.nuevo.fecha_aplicacion && ids(a.anterior) === ids(a.nuevo);
+}
 /** Id de la fila APLICACION_ABONO (la vista no le da vencimiento_id): uno por abono. */
 export const idFilaAbono = (abonoFacturaId: string) => `abono-${abonoFacturaId}`;
+
+// ---------------------------------------------------------------------------
+// M55-web: banco F2 (migración 55; contrato definitivo de VERDE docs/web/CONTRATO_BANCO_55.md, commit 284ad08, y
+// decisiones de Pío del 29 y 30/12/2026; ventana el viernes 08/01/2027 a las 17:00). Solo las 5 vistas con cf_lectura
+// (security_invoker); ninguna función nueva. Listas cerradas: un estado, motivo, paso o tipo desconocido falla cerrado.
+// ---------------------------------------------------------------------------
+
+/** Las 5 vistas del banco F2 para la web (contrato §1-§5). */
+export const VISTAS_BANCO_F2 = ['cf_banco_pagos_vencimiento', 'cf_banco_recibos', 'cf_banco_movimientos_sin_casar',
+  'cf_banco_ultimo_extracto', 'cf_banco_excepciones'] as const;
+/** estado_banco de cf_banco_pagos_vencimiento (contrato §1). */
+export const ESTADOS_BANCO = ['PAGADO_BANCO', 'PAGADO_BANCO_A_REVISAR', 'PENDIENTE', 'VENCIDO_SIN_CARGO', 'AMBIGUO',
+  'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO', 'NETO_NEGATIVO', 'FUERA_DEL_EXTRACTO'] as const;
+export type EstadoBancoF2 = (typeof ESTADOS_BANCO)[number];
+/** motivo de cf_banco_pagos_vencimiento (contrato §1), con null. */
+export const MOTIVOS_BANCO = ['ABONO_NO_DESCONTADO', 'FECHA_O_IMPORTE_CAMBIADO', 'VENCIMIENTO_YA_NO_EXISTE', 'VARIAS_SOLUCIONES',
+  'POSIBLE_TRANSFERENCIA', 'S4_CAPITAL_SOCIAL', 'NETO_NEGATIVO_REVISAR'] as const;
+export type MotivoBanco = (typeof MOTIVOS_BANCO)[number];
+/** Pares estado_banco / motivo del contrato (§1, tabla de estados). Otro par: falla cerrado. */
+export const MOTIVOS_DE_ESTADO_BANCO: Readonly<Record<EstadoBancoF2, readonly (MotivoBanco | null)[]>> = {
+  PAGADO_BANCO: [null, 'ABONO_NO_DESCONTADO'],
+  PAGADO_BANCO_A_REVISAR: ['FECHA_O_IMPORTE_CAMBIADO', 'VENCIMIENTO_YA_NO_EXISTE'],
+  PENDIENTE: [null],
+  VENCIDO_SIN_CARGO: [null],
+  AMBIGUO: ['VARIAS_SOLUCIONES'],
+  REVISAR_TRANSFERENCIA: ['POSIBLE_TRANSFERENCIA'],
+  FUERA_DEL_BANCO: ['S4_CAPITAL_SOCIAL'],
+  NETO_NEGATIVO: ['NETO_NEGATIVO_REVISAR'],
+  FUERA_DEL_EXTRACTO: [null],
+};
+/** paso de una casación (cómo casó; contrato §1 y §2). */
+export const PASOS_BANCO = ['1', '2', 'NETO', 'BRUTO_SIN_ABONO'] as const;
+export type PasoBanco = (typeof PASOS_BANCO)[number];
+/** tipo de una línea de cf_banco_recibos.lineas. */
+export const TIPOS_LINEA_RECIBO = ['VENCIMIENTO', 'ABONO'] as const;
+/** tipo de cf_banco_excepciones (contrato §5). */
+export const TIPOS_EXCEPCION_BANCO = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'AMBIGUO', 'VENCIDO_SIN_CARGO',
+  'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO', 'NETO_NEGATIVO', 'PAGADO_BANCO_A_REVISAR', 'ABONO_NO_DESCONTADO'] as const;
+export type TipoExcepcionBanco = (typeof TIPOS_EXCEPCION_BANCO)[number];
+/** estado de cf_banco_movimientos_sin_casar (contrato §3). */
+export const ESTADOS_SIN_CASAR = ['SIN_CASAR', 'AMBIGUO'] as const;
+export type EstadoSinCasar = (typeof ESTADOS_SIN_CASAR)[number];
+/** motivo de cf_banco_movimientos_sin_casar (contrato §3). AMBIGUO solo con VARIAS_SOLUCIONES; SIN_CASAR con los demás. */
+export const MOTIVOS_SIN_CASAR = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'PRESTAMO_ALLIANCE',
+  'POR_CUENTA_DE_RITA', 'ANTERIOR_AL_CORTE', 'PROVEEDOR_SIN_VENCIMIENTOS', 'INGRESO_DE_PROVEEDOR'] as const;
+export type MotivoSinCasar = (typeof MOTIVOS_SIN_CASAR)[number];
+/**
+ * Los motivos sin casar que van a la bandeja (contrato §3, columna «bandeja»): salen en ella a través de
+ * cf_banco_excepciones. Los demás no piden mirada: la web los lista aparte, en gris.
+ */
+export const MOTIVOS_SIN_CASAR_EN_BANDEJA: readonly MotivoSinCasar[] = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA'];
+/** marca de cf_banco_movimientos_sin_casar (con null). */
+export const MARCAS_SIN_CASAR = ['PRESTAMO_ALLIANCE', 'POR_CUENTA_DE_RITA'] as const;
+/** Motivo esperado por tipo de excepción («el de la vista de origen»; contrato §5). Otro: falla cerrado. */
+export const MOTIVOS_DE_EXCEPCION: Readonly<Record<TipoExcepcionBanco, readonly (string | null)[]>> = {
+  CARGO_SIN_VENCIMIENTO: ['SIN_VENCIMIENTO'],
+  IMPORTE_NO_CUADRA: ['IMPORTE_NO_CUADRA'],
+  AMBIGUO: ['VARIAS_SOLUCIONES'],
+  VENCIDO_SIN_CARGO: [null],
+  REVISAR_TRANSFERENCIA: ['POSIBLE_TRANSFERENCIA'],
+  FUERA_DEL_BANCO: ['S4_CAPITAL_SOCIAL'],
+  NETO_NEGATIVO: ['NETO_NEGATIVO_REVISAR'],
+  PAGADO_BANCO_A_REVISAR: ['FECHA_O_IMPORTE_CAMBIADO', 'VENCIMIENTO_YA_NO_EXISTE'],
+  ABONO_NO_DESCONTADO: ['ABONO_NO_DESCONTADO'],
+};
+/** Única cuenta que puede salir en las vistas del banco: la RLS oculta RITA a cf_lectura hasta que se habilite (D55-3). */
+export const CUENTA_BANCO = 'PIO';
+/** Contrato: vistas aún no creadas (42P01, antes del 04/01) o creadas y vacías (hasta la ventana). */
+export const TEXTO_BANCO_NO_DESPLEGADO = 'sin datos del banco todavía';
+/**
+ * clase de un movimiento (el proveedor) y su CIF: la lista cerrada de 35 del contrato §3 (commit f07b7fd; el CHECK de
+ * cf_banco_movimientos). null = clase sin CIF. Un código fuera de la lista, o un proveedor_cif que no sea el suyo:
+ * falla cerrado. Nunca texto libre del banco.
+ */
+export const CLASES_BANCO: Readonly<Record<string, string | null>> = Object.freeze({
+  ALLIANCE: 'A50004324', COFARES: 'A80904576', FEDEFARMA: 'F08173395', HEFAME: 'F30004444', INCOFAR: null,
+  LOGISTA: 'A61674347', SUAVINEX: 'B03074093', DERMOFARM: 'A08283624', HYGIE31: 'B17733601', PIERRE_FABRE: 'A08008724',
+  PEROXFARMA: 'A08477663', ESTEVE: 'A08037236', AREAFAR: 'B63412134', VILARDELL: 'A08652505', ALTER: 'A80932338',
+  ARKOPHARMA: 'A78446325', SALVAT: 'A08095762', LOREAL: 'A28050359', ENDESA: 'A81948077', JNTL: null, HALEON: null,
+  LACER: null, STADA: null, CINFA: null, URGO: null, NEOVITAL: null, REIG_JOFRE: null, NUTERGIA: null, CARBO_VITAL: null,
+  ERN: null, URIACH: null, BOIRON: null, BAYER: null, FENIE: null, FARMACONSULTORES: null,
+});
+
+/** Resumen del recibo (cf_banco_recibos) de un vencimiento pagado: lo que cobró el banco y lo que paga. Sin sumar nada. */
+export interface ReciboBanco {
+  paso: PasoBanco;
+  /** ABONO_NO_DESCONTADO con BRUTO_SIN_ABONO; si no, null. */
+  motivo: 'ABONO_NO_DESCONTADO' | null;
+  /** Neto cobrado (positivo) = total_vencimientos + total_abonos (lo comprueba la RPC). */
+  importe_cargado: Importe;
+  total_vencimientos: Importe;
+  /** Negativo, o 0. */
+  total_abonos: Importe;
+  n_vencimientos: number;
+  n_abonos: number;
+}
+/** Estado del banco de un vencimiento (fila de cf_banco_pagos_vencimiento por (factura_id, vencimiento_orden)). */
+export interface BancoVencimiento {
+  estado: EstadoBancoF2;
+  motivo: MotivoBanco | null;
+  /** Fecha e importe del vencimiento hoy según el banco (null solo con VENCIMIENTO_YA_NO_EXISTE). */
+  fecha_vencimiento: string | null;
+  importe: Importe;
+  /** Solo en los dos PAGADO_*: fecha del cargo, neto del recibo (positivo; si paga varios, el total), fecha valor. */
+  fecha_cargo: string | null;
+  importe_cargado: Importe;
+  movimiento_fecha_valor: string | null;
+  paso: PasoBanco | null;
+  /** Fecha e importe del vencimiento cuando casó (PAGADO_BANCO_A_REVISAR: hoy no son estos). */
+  fecha_copiada: string | null;
+  importe_copiado: Importe;
+  /** AMBIGUO: cuántos cargos posibles (2 o más); si no, 0. */
+  candidatos: number;
+  /** REVISAR_TRANSFERENCIA: fecha del movimiento posible; si no, null. */
+  fecha_movimiento: string | null;
+  /** Los dos PAGADO_*: su recibo. */
+  recibo: ReciboBanco | null;
+}
+/** Fila de cf_banco_excepciones (sin texto del banco). */
+export interface ExcepcionBanco {
+  tipo: TipoExcepcionBanco;
+  fecha: string | null;
+  importe: Importe;
+  /** La factura del vencimiento o, en ABONO_NO_DESCONTADO, el abono; null en los de movimiento. */
+  factura_id: string | null;
+  vencimiento_orden: number | null;
+  /** En los de movimiento: el proveedor (clase). */
+  clase: string | null;
+  motivo: string | null;
+  /** Solo en IMPORTE_NO_CUADRA. */
+  diferencia: Importe;
+  /** Nº de factura (de la lista de Vencimientos); null si no hay o no está. */
+  numero_factura: string | null;
+}
+/** Fila de cf_banco_movimientos_sin_casar. */
+export interface MovimientoSinCasar {
+  estado: EstadoSinCasar;
+  motivo: MotivoSinCasar;
+  fecha: string | null;
+  fecha_valor: string | null;
+  /** Negativo si es cargo, positivo si es ingreso. */
+  importe: Importe;
+  clase: string | null;
+  marca: (typeof MARCAS_SIN_CASAR)[number] | null;
+  /** Solo con IMPORTE_NO_CUADRA. */
+  diferencia: Importe;
+  /** AMBIGUO: cuántos grupos posibles; si no, 0. */
+  candidatos: number;
+}
+/** Extracto más reciente de PIO (cf_banco_ultimo_extracto). */
+export interface ExtractoBanco { desde: string; hasta: string }
+/** Banco F2 de la pantalla Vencimientos. Ausente = DTO anteriores. */
+export type BancoF2 =
+  | { desplegado: false }
+  | {
+    desplegado: true;
+    /** Extracto de PIO; null si aún no hay ninguno (vistas vacías: «sin datos del banco todavía»). */
+    extracto: ExtractoBanco | null;
+    excepciones: ExcepcionBanco[];
+    sin_casar: MovimientoSinCasar[];
+  };
 
 export type TipoAlerta = 'ALBARAN_FACTURADO_NO_EN_FARMATIC' | 'POSIBLE_DUPLICADO_FARMATIC' | 'CORRECCION_APROBADA';
 
@@ -916,6 +1091,8 @@ export interface VencimientosDTO extends Cabecera {
   };
   /** M56B: abonos de Dermofarm que no restan y avisos de reasignación. Ausente = ninguno (DTO anteriores). */
   abonos_dermofarm?: AbonosDermofarm;
+  /** M55-web: banco F2 (desplegado o no). Ausente = DTO anteriores. */
+  banco_f2?: BancoF2;
   pago: EstadoPago;
 }
 
@@ -1047,6 +1224,10 @@ export const OBJETOS_PERMITIDOS = [
   // cf_lectura). cf_abonos_aplicacion(): función de BD de la lista cerrada FUNCIONES_BD_PERMITIDAS (excepción de Pío,
   // 28/12/2026: de solo lectura, security invoker, EXECUTE para cf_lectura), para el neto del cargo sin recalcularlo.
   'cf_vencimientos_con_abonos', 'cf_abonos_aplicacion_pendiente', 'cf_abonos_avisos', 'cf_abonos_aplicacion',
+  // M55-web (migración 55, banco F2; contrato docs/web/CONTRATO_BANCO_55.md): las 5 vistas, security_invoker, SELECT
+  // solo para cf_lectura (RLS por farmacias habilitadas). Las 8 tablas de debajo no se leen.
+  'cf_banco_pagos_vencimiento', 'cf_banco_recibos', 'cf_banco_movimientos_sin_casar', 'cf_banco_ultimo_extracto',
+  'cf_banco_excepciones',
 ] as const;
 /**
  * H10-4a (decisión de Pío, diseño B del 23/12): lista cerrada de funciones de BD que puede llamar una consulta; cualquier
@@ -1063,6 +1244,12 @@ export interface Consulta {
   /** true si usa $2 (id de factura). */
   porFactura: boolean;
   sql: string;
+  /**
+   * M55-web: vista del banco F2. Hasta la ventana (contrato), su único error tolerado es el SQLSTATE 42P01, por su
+   * código (esBancoNoDesplegado): «sin datos del banco todavía», sin afectar al resto. 42501 y cualquier otro: falla cerrado.
+   * La tolerancia se retira con el primer commit de la web después de la ventana.
+   */
+  bancoF2?: true;
 }
 
 /** PIO habilitada en cf_configuracion; si no, cross join vacío: ninguna fila. */
@@ -1400,6 +1587,44 @@ cross join hab
 where f.farmacia = $1
 order by a.historial_id`;
 
+/**
+ * M55-web: las 5 vistas del banco F2 (contrato docs/web/CONTRATO_BANCO_55.md; security_invoker; la RLS de farmacias
+ * habilitadas oculta RITA a cf_lectura). Solo la cuenta PIO ($1) y con PIO habilitada (hab). Sin texto del banco; de
+ * los ids, solo casacion_id (une el vencimiento con su recibo). Ningún cálculo: columnas tal cual.
+ */
+const SQL_BANCO_PAGOS_VENCIMIENTO = `with ${HAB}
+select b.factura_id, b.vencimiento_orden, b.cuenta, b.fecha_vencimiento, b.importe, b.estado_banco, b.motivo,
+       b.fecha_cargo, b.importe_cargado, b.movimiento_fecha_valor, b.casacion_id, b.paso, b.fecha_copiada,
+       b.importe_copiado, b.candidatos, b.fecha_movimiento
+from public.cf_banco_pagos_vencimiento b
+cross join hab
+where b.cuenta = $1
+order by b.factura_id, b.vencimiento_orden`;
+const SQL_BANCO_RECIBOS = `with ${HAB}
+select r.casacion_id, r.cuenta, r.fecha_cargo, r.importe_cargado, r.paso, r.motivo, r.total_vencimientos,
+       r.total_abonos, r.n_vencimientos, r.n_abonos, r.lineas, r.abonos_no_descontados
+from public.cf_banco_recibos r
+cross join hab
+where r.cuenta = $1
+order by r.casacion_id`;
+const SQL_BANCO_ULTIMO_EXTRACTO = `with ${HAB}
+select e.cuenta, e.desde, e.hasta
+from public.cf_banco_ultimo_extracto e
+cross join hab
+where e.cuenta = $1`;
+const SQL_BANCO_EXCEPCIONES = `with ${HAB}
+select x.tipo, x.cuenta, x.fecha, x.importe, x.factura_id, x.vencimiento_orden, x.clase, x.motivo, x.diferencia
+from public.cf_banco_excepciones x
+cross join hab
+where x.cuenta = $1
+order by x.fecha nulls last, x.tipo, x.factura_id, x.vencimiento_orden`;
+const SQL_BANCO_SIN_CASAR = `with ${HAB}
+select m.cuenta, m.fecha, m.fecha_valor, m.importe, m.clase, m.proveedor_cif, m.marca, m.estado, m.motivo, m.diferencia, m.candidatos
+from public.cf_banco_movimientos_sin_casar m
+cross join hab
+where m.cuenta = $1
+order by m.fecha nulls last, m.estado, m.motivo`;
+
 function sqlIncidencias(porFactura: boolean): string {
   return `with ${HAB}
 select
@@ -1625,6 +1850,13 @@ order by h.created_at, h.id`,
   abonos_pendientes: { objetos: ['cf_abonos_aplicacion_pendiente', 'facturas', 'cf_configuracion'], porFactura: false, sql: SQL_ABONOS_PENDIENTES },
   abonos_avisos: { objetos: ['cf_abonos_avisos', 'facturas', 'cf_configuracion'], porFactura: false, sql: SQL_ABONOS_AVISOS },
 
+  // M55-web: banco F2 (Vencimientos y, a través de ella, Cashflow).
+  banco_pagos_vencimiento: { objetos: ['cf_banco_pagos_vencimiento', 'cf_configuracion'], porFactura: false, sql: SQL_BANCO_PAGOS_VENCIMIENTO, bancoF2: true },
+  banco_recibos: { objetos: ['cf_banco_recibos', 'cf_configuracion'], porFactura: false, sql: SQL_BANCO_RECIBOS, bancoF2: true },
+  banco_ultimo_extracto: { objetos: ['cf_banco_ultimo_extracto', 'cf_configuracion'], porFactura: false, sql: SQL_BANCO_ULTIMO_EXTRACTO, bancoF2: true },
+  banco_excepciones: { objetos: ['cf_banco_excepciones', 'cf_configuracion'], porFactura: false, sql: SQL_BANCO_EXCEPCIONES, bancoF2: true },
+  banco_sin_casar: { objetos: ['cf_banco_movimientos_sin_casar', 'cf_configuracion'], porFactura: false, sql: SQL_BANCO_SIN_CASAR, bancoF2: true },
+
   proveedores: {
     objetos: ['proveedores', 'proveedores_alias', 'cf_configuracion'],
     porFactura: false,
@@ -1797,6 +2029,30 @@ limit 100`,
 
 export type NombreConsulta = keyof typeof CONSULTAS;
 export type Filas = Partial<Record<NombreConsulta, Fila[]>>;
+
+/** M55-web: consultas de las vistas del banco F2 (las de bancoF2: true), en el orden del contrato. */
+export const CONSULTAS_BANCO_F2 = (Object.keys(CONSULTAS) as NombreConsulta[]).filter((n) => (CONSULTAS[n] as Consulta).bancoF2 === true);
+export function esConsultaBancoF2(n: NombreConsulta): boolean {
+  return (CONSULTAS[n] as Consulta).bancoF2 === true;
+}
+/**
+ * M55-web (contrato, hasta la ventana): el único error que se tolera en una consulta del banco F2 es el 42P01 (la
+ * relación no existe). Se reconoce solo por su SQLSTATE, nunca por el texto del mensaje (corrección de Pío del
+ * 30/12/2026: el idioma no está garantizado). La vista afectada es la de la consulta que se acaba de lanzar (cada
+ * consulta del banco lee una sola de las 5 vistas, más cf_configuracion, que existe siempre). 42501 (sin permiso) y
+ * cualquier otro error: no. Se retira con el primer commit de la web tras la ventana.
+ */
+export function esBancoNoDesplegado(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === '42P01';
+}
+/** M55-web: la consulta del banco F2 no se pudo leer porque sus vistas aún no existen (esBancoNoDesplegado). */
+export class ErrorBancoNoDesplegado extends Error {
+  readonly consulta: NombreConsulta;
+  constructor(consulta: NombreConsulta) {
+    super(`BANCO_F2_NO_DESPLEGADO: ${consulta}`);
+    this.consulta = consulta;
+  }
+}
 
 /**
  * H7-VENC-1: etiquetas fijas de tipo para el SQL del diagnóstico de vencimientos. Copia de CATEGORIAS_TIPO_DOCUMENTAL
@@ -2195,7 +2451,9 @@ export const CONSULTAS_POR_BLOQUE: Record<Bloque, NombreConsulta[]> = {
   conciliacionBandeja: ['facturas', 'lineas', ...ALERTAS, 'documentos', 'noche_revisar', 'vencimientos', 'albaranes_sin_factura'],
   // M56B: cf_vencimientos_con_abonos (con las filas de los abonos de Dermofarm), su neto del motor, los que no restan y
   // los avisos de reasignación.
-  vencimientos: ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos'],
+  vencimientos: ['vencimientos_con_abonos', 'abonos_aplicacion', 'abonos_pendientes', 'abonos_avisos',
+    // M55-web: banco F2.
+    'banco_pagos_vencimiento', 'banco_recibos', 'banco_ultimo_extracto', 'banco_excepciones', 'banco_sin_casar'],
   // H4b: agrupación por CIF; el catálogo `proveedores` no interviene (vacío en producción).
   proveedores: ['facturas', 'documentos'],
   configuracion: ['configuracion'],
@@ -2746,6 +3004,298 @@ export function vencimientosConAbonos(rv: readonly Fila[], motor: readonly Abono
     for (const a of g.abonos) marca.set(a, { ...neg });
   }
   return vs.map((v) => { const x = marca.get(v); return x ? { ...v, ...x } : v; });
+}
+
+// ---------------------------------------------------------------------------
+// M55-web: banco F2 (lectura de las vistas cf_banco_*; listas cerradas: un valor desconocido falla cerrado)
+// ---------------------------------------------------------------------------
+
+function enListaBanco<T extends string>(v: unknown, lista: readonly T[], campo: string): T {
+  const t = texto(v);
+  if (t === null || !(lista as readonly string[]).includes(t)) throw new Error(`BANCO_VALOR_DESCONOCIDO: ${campo} ${t ?? 'null'}`);
+  return t as T;
+}
+/** Solo PIO: si una vista del banco devuelve otra cuenta (RITA), falla cerrado. */
+function cuentaBancoPio(v: unknown, campo: string): void {
+  if (texto(v) !== CUENTA_BANCO) throw new Error(`BANCO_CUENTA_NO_PERMITIDA: ${campo}`);
+}
+/** clase (el proveedor del movimiento): uno de los 35 de CLASES_BANCO, nunca texto libre del banco. null = sin clase. */
+function claseBanco(v: unknown, campo: string): string | null {
+  const t = texto(v);
+  if (t === null) return null;
+  if (!Object.hasOwn(CLASES_BANCO, t)) throw new Error(`BANCO_CODIGO_NO_VALIDO: ${campo}`);
+  return t;
+}
+/** Valor (o null) de una lista cerrada que admite null. */
+function motivoEn<T extends string>(v: unknown, permitidos: readonly (T | null)[], campo: string): T | null {
+  const t = texto(v);
+  if (!(permitidos as readonly (string | null)[]).includes(t)) throw new Error(`BANCO_VALOR_DESCONOCIDO: ${campo} ${t ?? 'null'}`);
+  return t as T | null;
+}
+/** Id bigint (pg lo da como texto). */
+function idBanco(v: unknown, campo: string): string {
+  const t = typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : texto(v);
+  if (t === null || !/^[1-9][0-9]{0,18}$/.test(t)) throw new Error(`BANCO_ID_NO_VALIDO: ${campo}`);
+  return t;
+}
+function enteroBanco(v: unknown, campo: string, min: number): number {
+  const n = entero(v);
+  if (n === null || n < min) throw new Error(`BANCO_ENTERO_NO_VALIDO: ${campo}`);
+  return n;
+}
+/** Array de la vista: bigint[] (pg: lista, o literal '{1,2}') o jsonb (lista, o su texto). */
+function listaBanco(v: unknown, campo: string): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string') {
+    const s = v.trim();
+    if (s.startsWith('{') && s.endsWith('}')) return s.slice(1, -1).trim() === '' ? [] : s.slice(1, -1).split(',');
+    const x: unknown = JSON.parse(s);
+    if (Array.isArray(x)) return x;
+  }
+  throw new Error(`BANCO_LISTA_NO_VALIDA: ${campo}`);
+}
+const PAGADOS_BANCO: readonly EstadoBancoF2[] = ['PAGADO_BANCO', 'PAGADO_BANCO_A_REVISAR'];
+/** Tipos de excepción de un vencimiento (factura_id y orden) y de un movimiento (clase); AMBIGUO, de uno u otro. */
+const EXCEPCIONES_DE_VENCIMIENTO: readonly TipoExcepcionBanco[] = ['VENCIDO_SIN_CARGO', 'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO',
+  'NETO_NEGATIVO', 'PAGADO_BANCO_A_REVISAR'];
+const EXCEPCIONES_DE_MOVIMIENTO: readonly TipoExcepcionBanco[] = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA'];
+function ordenBanco(v: unknown, campo: string): number {
+  const n = entero(v);
+  if (n === null || !(n > 0)) throw new Error(`BANCO_ORDEN_NO_VALIDO: ${campo}`);
+  return n;
+}
+function uuidBanco(v: unknown, campo: string): string {
+  const t = texto(v);
+  if (t === null || !UUID_RE.test(t)) throw new Error(`BANCO_ID_NO_VALIDO: ${campo}`);
+  return t;
+}
+/** Clave (factura_id, orden) del vencimiento, la misma que facturas_vencimientos y que las marcas de pago. */
+export const claveBanco = (facturaId: string, orden: number) => `${facturaId}#${orden}`;
+
+/**
+ * Fila de cf_banco_pagos_vencimiento (contrato §1). Falla cerrado si: estado o motivo fuera de su par; un PAGADO_* sin
+ * cargo, neto positivo, casación o paso (o un no pagado con ellos); paso y motivo de ABONO_NO_DESCONTADO no van juntos;
+ * fecha o importe del vencimiento ausentes salvo VENCIMIENTO_YA_NO_EXISTE; candidatos fuera de AMBIGUO (o menos de 2);
+ * fecha del movimiento fuera de REVISAR_TRANSFERENCIA.
+ */
+export function aBancoPagoVencimiento(r: Fila): { clave: string; casacion_id: string | null; banco: BancoVencimiento } {
+  const c = (x: string) => `cf_banco_pagos_vencimiento.${x}`;
+  cuentaBancoPio(r.cuenta, c('cuenta'));
+  const facturaId = uuidBanco(r.factura_id, c('factura_id'));
+  const orden = ordenBanco(r.vencimiento_orden, c('vencimiento_orden'));
+  const estado = enListaBanco(r.estado_banco, ESTADOS_BANCO, c('estado_banco'));
+  const motivo = motivoEn(r.motivo, MOTIVOS_DE_ESTADO_BANCO[estado], c('motivo'));
+  const pagado = PAGADOS_BANCO.includes(estado);
+  const casacion = r.casacion_id === null || r.casacion_id === undefined ? null : idBanco(r.casacion_id, c('casacion_id'));
+  const paso = motivoEn(r.paso, [null, ...PASOS_BANCO], c('paso'));
+  const b: BancoVencimiento = {
+    estado, motivo,
+    fecha_vencimiento: fechaDia(r.fecha_vencimiento),
+    importe: importe(r.importe),
+    fecha_cargo: fechaDia(r.fecha_cargo),
+    importe_cargado: importe(r.importe_cargado),
+    movimiento_fecha_valor: fechaDia(r.movimiento_fecha_valor),
+    paso,
+    fecha_copiada: fechaDia(r.fecha_copiada),
+    importe_copiado: importe(r.importe_copiado),
+    candidatos: listaBanco(r.candidatos ?? [], c('candidatos')).length,
+    fecha_movimiento: fechaDia(r.fecha_movimiento),
+    recibo: null,
+  };
+  if (pagado) {
+    if (b.fecha_cargo === null || b.importe_cargado === null || !(b.importe_cargado > 0) || casacion === null || paso === null) {
+      throw new Error(`BANCO_PAGO_INCOMPLETO: ${facturaId}`);
+    }
+  } else if (b.fecha_cargo !== null || b.importe_cargado !== null || casacion !== null || paso !== null) {
+    throw new Error(`BANCO_PAGO_FUERA_DE_ESTADO: ${facturaId} ${estado}`);
+  }
+  if (estado === 'PAGADO_BANCO' && (motivo === 'ABONO_NO_DESCONTADO') !== (paso === 'BRUTO_SIN_ABONO')) {
+    throw new Error(`BANCO_ABONO_NO_DESCONTADO_INCOHERENTE: ${facturaId}`);
+  }
+  const yaNoExiste = motivo === 'VENCIMIENTO_YA_NO_EXISTE';
+  if (yaNoExiste !== (b.fecha_vencimiento === null) || yaNoExiste !== (b.importe === null)) {
+    throw new Error(`BANCO_VENCIMIENTO_SIN_FECHA_O_IMPORTE: ${facturaId}`);
+  }
+  if (estado === 'AMBIGUO' ? b.candidatos < 2 : b.candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${facturaId}`);
+  if ((estado === 'REVISAR_TRANSFERENCIA') !== (b.fecha_movimiento !== null)) throw new Error(`BANCO_FECHA_MOVIMIENTO_NO_VALIDA: ${facturaId}`);
+  return { clave: claveBanco(facturaId, orden), casacion_id: casacion, banco: b };
+}
+/**
+ * Fila de cf_banco_recibos (contrato §2): el resumen (sin sumar nada en la web), las claves de sus vencimientos y sus
+ * abonos (líneas ABONO). Falla cerrado con un paso, motivo o tipo de línea desconocidos, o si no coinciden el paso, el
+ * motivo, los recuentos y las líneas.
+ */
+export function aReciboBanco(r: Fila): { casacion_id: string; recibo: ReciboBanco; vencimientos: string[]; abonos: string[] } {
+  const c = (x: string) => `cf_banco_recibos.${x}`;
+  cuentaBancoPio(r.cuenta, c('cuenta'));
+  const id = idBanco(r.casacion_id, c('casacion_id'));
+  const paso = enListaBanco(r.paso, PASOS_BANCO, c('paso'));
+  const motivo = motivoEn(r.motivo, paso === 'BRUTO_SIN_ABONO' ? ['ABONO_NO_DESCONTADO'] as const : [null], c('motivo'));
+  const recibo: ReciboBanco = {
+    paso, motivo,
+    importe_cargado: importe(r.importe_cargado),
+    total_vencimientos: importe(r.total_vencimientos),
+    total_abonos: importe(r.total_abonos),
+    n_vencimientos: enteroBanco(r.n_vencimientos, c('n_vencimientos'), 1),
+    n_abonos: enteroBanco(r.n_abonos, c('n_abonos'), 0),
+  };
+  if (recibo.importe_cargado === null || !(recibo.importe_cargado > 0) || recibo.total_vencimientos === null
+    || !(recibo.total_vencimientos > 0) || recibo.total_abonos === null || recibo.total_abonos > 0) {
+    throw new Error(`BANCO_RECIBO_IMPORTES_NO_VALIDOS: ${id}`);
+  }
+  if (recibo.n_abonos > 0 && paso !== 'NETO') throw new Error(`BANCO_RECIBO_INCOHERENTE: ${id} abonos sin NETO`);
+  const vencimientos: string[] = [];
+  const abonos: string[] = [];
+  for (const l of listaBanco(r.lineas, c('lineas'))) {
+    if (l === null || typeof l !== 'object' || Array.isArray(l)) throw new Error(`BANCO_LISTA_NO_VALIDA: ${c('lineas')}`);
+    const o = l as Record<string, unknown>;
+    const tipo = enListaBanco(o.tipo, TIPOS_LINEA_RECIBO, c('lineas.tipo'));
+    const fid = uuidBanco(o.factura_id, c('lineas.factura_id'));
+    if (tipo === 'VENCIMIENTO') vencimientos.push(claveBanco(fid, ordenBanco(o.vencimiento_orden, c('lineas.vencimiento_orden'))));
+    else if (o.vencimiento_orden !== null && o.vencimiento_orden !== undefined) throw new Error(`BANCO_RECIBO_INCOHERENTE: ${id} abono con orden`);
+    else abonos.push(fid);
+  }
+  if (vencimientos.length !== recibo.n_vencimientos || abonos.length !== recibo.n_abonos
+    || new Set(vencimientos).size !== vencimientos.length || new Set(abonos).size !== abonos.length) {
+    throw new Error(`BANCO_RECIBO_INCOHERENTE: ${id} líneas`);
+  }
+  const noDescontados = listaBanco(r.abonos_no_descontados ?? [], c('abonos_no_descontados')).map((x) => uuidBanco(x, c('abonos_no_descontados')));
+  if ((paso === 'BRUTO_SIN_ABONO') !== (noDescontados.length > 0)) throw new Error(`BANCO_RECIBO_INCOHERENTE: ${id} abonos no descontados`);
+  return { casacion_id: id, recibo, vencimientos, abonos };
+}
+/**
+ * Fila de cf_banco_excepciones (contrato §5): tipo y motivo de su par; forma según el tipo (de vencimiento: factura y
+ * orden; de movimiento: clase; AMBIGUO: una de las dos; ABONO_NO_DESCONTADO: el abono, sin orden); diferencia solo en
+ * IMPORTE_NO_CUADRA. Otra cosa: falla cerrado. Sin texto del banco.
+ */
+export function aExcepcionBanco(r: Fila, numeroDe: (facturaId: string) => string | null): ExcepcionBanco {
+  const c = (x: string) => `cf_banco_excepciones.${x}`;
+  cuentaBancoPio(r.cuenta, c('cuenta'));
+  const tipo = enListaBanco(r.tipo, TIPOS_EXCEPCION_BANCO, c('tipo'));
+  const motivo = motivoEn(r.motivo, MOTIVOS_DE_EXCEPCION[tipo], c('motivo'));
+  const facturaId = texto(r.factura_id) === null ? null : uuidBanco(r.factura_id, c('factura_id'));
+  const orden = r.vencimiento_orden === null || r.vencimiento_orden === undefined ? null : ordenBanco(r.vencimiento_orden, c('vencimiento_orden'));
+  const clase = claseBanco(r.clase, c('clase'));
+  const deVencimiento = facturaId !== null && orden !== null && clase === null;
+  const deMovimiento = facturaId === null && orden === null && clase !== null;
+  const forma = EXCEPCIONES_DE_VENCIMIENTO.includes(tipo) ? deVencimiento
+    : EXCEPCIONES_DE_MOVIMIENTO.includes(tipo) ? deMovimiento
+      : tipo === 'AMBIGUO' ? deVencimiento || deMovimiento
+        : facturaId !== null && orden === null && clase === null; // ABONO_NO_DESCONTADO
+  if (!forma) throw new Error(`BANCO_EXCEPCION_FORMA_NO_VALIDA: ${tipo}`);
+  const diferencia = importe(r.diferencia);
+  if ((tipo === 'IMPORTE_NO_CUADRA') !== (diferencia !== null)) throw new Error(`BANCO_DIFERENCIA_NO_VALIDA: ${tipo}`);
+  return {
+    tipo, fecha: fechaDia(r.fecha), importe: importe(r.importe), factura_id: facturaId, vencimiento_orden: orden, clase, motivo,
+    diferencia, numero_factura: facturaId === null ? null : numeroDe(facturaId),
+  };
+}
+/**
+ * Fila de cf_banco_movimientos_sin_casar (contrato §3): AMBIGUO solo con VARIAS_SOLUCIONES (y 2 o más candidatos);
+ * SIN_CASAR con los demás motivos (sin candidatos); clase obligatoria; marca de su lista; diferencia solo con
+ * IMPORTE_NO_CUADRA. Otra cosa: falla cerrado.
+ */
+export function aMovimientoSinCasar(r: Fila): MovimientoSinCasar {
+  const c = (x: string) => `cf_banco_movimientos_sin_casar.${x}`;
+  cuentaBancoPio(r.cuenta, c('cuenta'));
+  const estado = enListaBanco(r.estado, ESTADOS_SIN_CASAR, c('estado'));
+  const motivo = enListaBanco(r.motivo, MOTIVOS_SIN_CASAR, c('motivo'));
+  if ((estado === 'AMBIGUO') !== (motivo === 'VARIAS_SOLUCIONES')) throw new Error(`BANCO_VALOR_DESCONOCIDO: ${c('motivo')} ${estado}/${motivo}`);
+  const clase = claseBanco(r.clase, c('clase'));
+  if (clase === null) throw new Error(`BANCO_CODIGO_NO_VALIDO: ${c('clase')}`);
+  // proveedor_cif siempre el de su clase (null en las clases sin CIF); otro: falla cerrado.
+  if (texto(r.proveedor_cif) !== CLASES_BANCO[clase]) throw new Error(`BANCO_CIF_NO_COINCIDE: ${c('proveedor_cif')}`);
+  const candidatos = listaBanco(r.candidatos ?? [], c('candidatos')).length;
+  if (estado === 'AMBIGUO' ? candidatos < 2 : candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${c('candidatos')}`);
+  const diferencia = importe(r.diferencia);
+  if ((motivo === 'IMPORTE_NO_CUADRA') !== (diferencia !== null)) throw new Error(`BANCO_DIFERENCIA_NO_VALIDA: ${c('diferencia')}`);
+  return {
+    estado, motivo, fecha: fechaDia(r.fecha), fecha_valor: fechaDia(r.fecha_valor), importe: importe(r.importe), clase,
+    marca: motivoEn(r.marca, [null, ...MARCAS_SIN_CASAR], c('marca')), diferencia, candidatos,
+  };
+}
+
+/**
+ * M55-web: combina los vencimientos con el banco F2 (contrato docs/web/CONTRATO_BANCO_55.md).
+ *  - No desplegado (42P01 en las 5 vistas): los vencimientos, sin tocar, y { desplegado: false }. Solo en algunas: falla
+ *    cerrado (despliegue a medias). Vistas vacías: no es un error (extracto null: «sin datos del banco todavía»).
+ *  - Cada fila VENCIMIENTO con orden lleva el estado del banco de su (factura_id, orden) si lo hay. Sin fila: el banco aún
+ *    no lo ha visto; se trata como hasta ahora (contrato §1). Una fila repetida, o sin vencimiento en la lista salvo
+ *    VENCIMIENTO_YA_NO_EXISTE: falla cerrado. Las APLICACION_ABONO no llevan fila: heredan el estado de su cargo (pagos.ts).
+ *  - Cada PAGADO_* tiene su recibo (casacion_id) y está entre sus líneas VENCIMIENTO; cada línea VENCIMIENTO de un recibo
+ *    apunta a él; los abonos FIJADA son exactamente los de las líneas ABONO. Si no: falla cerrado.
+ *  - FUERA_DEL_BANCO del banco = fuera_del_banco (no suma ni resta); NETO_NEGATIVO = abono_neto_negativo (fuera de los
+ *    totales y del saldo hasta revisarlo, como M56B).
+ */
+export function vencimientosConBanco(f: Filas, noDesplegadas: readonly NombreConsulta[], vs: readonly VencimientoListado[]):
+  { vencimientos: VencimientoListado[]; banco: BancoF2 } {
+  if (noDesplegadas.length > 0) {
+    const todas = CONSULTAS_BANCO_F2.every((n) => noDesplegadas.includes(n)) && noDesplegadas.every((n) => esConsultaBancoF2(n));
+    if (!todas) throw new Error(`BANCO_F2_DESPLEGADO_A_MEDIAS: ${[...noDesplegadas].sort().join(', ')}`);
+    return { vencimientos: [...vs], banco: { desplegado: false } };
+  }
+  const recibos = new Map<string, ReturnType<typeof aReciboBanco>>();
+  for (const r of filas(f, 'banco_recibos')) {
+    const x = aReciboBanco(r);
+    if (recibos.has(x.casacion_id)) throw new Error(`BANCO_RECIBO_DUPLICADO: ${x.casacion_id}`);
+    recibos.set(x.casacion_id, x);
+  }
+  const porClave = new Map<string, ReturnType<typeof aBancoPagoVencimiento>>();
+  for (const r of filas(f, 'banco_pagos_vencimiento')) {
+    const x = aBancoPagoVencimiento(r);
+    if (porClave.has(x.clave)) throw new Error('BANCO_VENCIMIENTO_DUPLICADO');
+    if (x.casacion_id !== null) {
+      const rec = recibos.get(x.casacion_id);
+      if (!rec || !rec.vencimientos.includes(x.clave)) throw new Error(`BANCO_RECIBO_INCOHERENTE: ${x.casacion_id} sin su vencimiento`);
+      x.banco.recibo = rec.recibo;
+    }
+    porClave.set(x.clave, x);
+  }
+  for (const rec of recibos.values()) {
+    if (rec.vencimientos.some((k) => porClave.get(k)?.casacion_id !== rec.casacion_id)) {
+      throw new Error(`BANCO_RECIBO_INCOHERENTE: ${rec.casacion_id} línea sin su pago`);
+    }
+  }
+  // FIJADA (contrato §6): un abono está FIJADA si y solo si está en una línea ABONO de un recibo.
+  const abonosRecibo = new Set([...recibos.values()].flatMap((x) => x.abonos));
+  const fijadas = new Set(vs.filter((v) => v.origen === 'APLICACION_ABONO' && v.abono_aplicado?.estado === 'FIJADA').map((v) => v.factura_id));
+  if (abonosRecibo.size !== fijadas.size || [...fijadas].some((id) => !abonosRecibo.has(id))) throw new Error('ABONOS_INCOHERENTES: FIJADA y recibos del banco');
+  const usadas = new Set<string>();
+  const vencimientos = vs.map((v): VencimientoListado => {
+    if (v.origen === 'APLICACION_ABONO' || v.orden === null) return v;
+    const clave = claveBanco(v.factura_id, v.orden);
+    const banco = porClave.get(clave)?.banco;
+    if (!banco) return v;
+    usadas.add(clave);
+    return {
+      ...v, banco,
+      ...(banco.estado === 'FUERA_DEL_BANCO' ? { fuera_del_banco: true } : {}),
+      ...(banco.estado === 'NETO_NEGATIVO' ? { abono_neto_negativo: true } : {}),
+    };
+  });
+  for (const [k, x] of porClave) {
+    if (!usadas.has(k) && x.banco.motivo !== 'VENCIMIENTO_YA_NO_EXISTE') throw new Error('BANCO_VENCIMIENTO_NO_ENCONTRADO');
+  }
+  const extractos = filas(f, 'banco_ultimo_extracto');
+  if (extractos.length > 1) throw new Error(`BANCO_EXTRACTO_NO_UNICO: ${extractos.length}`);
+  let extracto: ExtractoBanco | null = null;
+  if (extractos.length === 1) {
+    cuentaBancoPio(extractos[0].cuenta, 'cf_banco_ultimo_extracto.cuenta');
+    const desde = fechaDia(extractos[0].desde);
+    const hasta = fechaDia(extractos[0].hasta);
+    if (desde === null || hasta === null || desde > hasta) throw new Error('BANCO_EXTRACTO_SIN_FECHA');
+    extracto = { desde, hasta };
+  }
+  const numero = new Map(vs.map((v) => [v.factura_id, v.numero_factura]));
+  return {
+    vencimientos,
+    banco: {
+      desplegado: true,
+      extracto,
+      excepciones: filas(f, 'banco_excepciones').map((r) => aExcepcionBanco(r, (id) => numero.get(id) ?? null)),
+      sin_casar: filas(f, 'banco_sin_casar').map(aMovimientoSinCasar),
+    },
+  };
 }
 
 /** Filas genéricas (impuestos, albaranes extraídos, movimientos, ajustes): importes como Importe. */
@@ -3579,7 +4129,7 @@ export const construir = {
     // Posible duplicado: con todas las incidencias abiertas (también las que no salen en Inicio).
     const dup = facturasPosibleDuplicado(filas(f, 'incidencias_abiertas').map(aIncidencia), alertas);
     // M56B: avisos de reasignación de abonos de Dermofarm, visibles hasta que vence el cargo afectado (sin «visto»).
-    const avisosAbonos = filas(f, 'abonos_avisos').map(aAvisoAbono).filter((a) => avisoAbonoVisible(a, hoy));
+    const avisosAbonos = filas(f, 'abonos_avisos').map(aAvisoAbono).filter((a) => avisoAbonoVisible(a, hoy) && !esSoloFijacion(a));
     return {
       ...(avisosAbonos.length ? { avisos_abonos: avisosAbonos } : {}),
       farmacia: FARMACIA,
@@ -3761,7 +4311,11 @@ export const construir = {
       revisar_noche: construirRevisarNoche(filas(f, 'noche_revisar'), todas, filas(f, 'documentos').map(aDocumento)) };
   },
 
-  vencimientos(f: Filas, generado_at: string = ahora()): VencimientosDTO {
+  /**
+   * M55-web: `noDesplegadas` = consultas del banco F2 que no se pudieron leer por relación inexistente (solo REAL; el
+   * generador de fixtures las pasa para la variante «no desplegado»). Todas: «sin datos del banco todavía».
+   */
+  vencimientos(f: Filas, generado_at: string = ahora(), noDesplegadas: readonly NombreConsulta[] = []): VencimientosDTO {
     // H6: nombre comercial y CIF de la factura (columnas proveedor_cif, nif documental y literal de la consulta).
     // M56B: fuente cf_vencimientos_con_abonos (vencimientos + abonos de Dermofarm aplicados a su cargo del día).
     const aListado = (r: Fila, base: Vencimiento): VencimientoListado => {
@@ -3772,8 +4326,11 @@ export const construir = {
         fecha_factura: texto(r.fecha_factura) };
     };
     const noRestan = filas(f, 'abonos_pendientes').map(aAbonoNoResta);
-    const v = vencimientosConAbonos(filas(f, 'vencimientos_con_abonos'), filas(f, 'abonos_aplicacion').map(aAbonoMotor), noRestan, aListado);
-    const avisos = filas(f, 'abonos_avisos').map(aAvisoAbono);
+    const conBanco = vencimientosConBanco(f, noDesplegadas,
+      vencimientosConAbonos(filas(f, 'vencimientos_con_abonos'), filas(f, 'abonos_aplicacion').map(aAbonoMotor), noRestan, aListado));
+    const v = conBanco.vencimientos;
+    // M55-web: sin el paso CALCULADA → FIJADA (decisión de Pío, 30/12/2026).
+    const avisos = filas(f, 'abonos_avisos').map(aAvisoAbono).filter((a) => !esSoloFijacion(a));
     const abonosDermofarm: AbonosDermofarm | null = noRestan.length || avisos.length ? { no_restan: noRestan, avisos } : null;
     const cargos = sumaConocida(v.filter((x) => x.sentido === 'CARGO' && x.importe !== null).map((x) => x.importe));
     const abonos = sumaConocida(v.filter((x) => x.sentido === 'ABONO' && x.importe !== null).map((x) => x.importe));
@@ -3791,6 +4348,7 @@ export const construir = {
       },
       pago: PAGO_SIN_DATOS,
       ...(abonosDermofarm ? { abonos_dermofarm: abonosDermofarm } : {}),
+      banco_f2: conBanco.banco,
     };
   },
 
@@ -3876,18 +4434,33 @@ export type EjecutorBloque = <T>(trabajo: (consultar: (n: NombreConsulta, idFact
 
 /** Implementación del contrato sobre un ejecutor de consultas. */
 export function contratoDesdeConsultas(enTransaccion: EjecutorBloque): Contrato {
-  const cargar = (bloque: Bloque, idFactura?: string): Promise<Filas> =>
+  // M55-web: una consulta del banco F2 con relación inexistente (el adaptador la deja en ErrorBancoNoDesplegado, tras
+  // volver a su SAVEPOINT) se anota en noDesplegadas; cualquier otro error sigue fallando cerrado.
+  const cargarConBanco = (bloque: Bloque, idFactura?: string): Promise<{ f: Filas; noDesplegadas: NombreConsulta[] }> =>
     enTransaccion(async (consultar) => {
       const out: Filas = {};
-      for (const n of CONSULTAS_POR_BLOQUE[bloque]) out[n] = await consultar(n, idFactura);
-      return out;
+      const noDesplegadas: NombreConsulta[] = [];
+      for (const n of CONSULTAS_POR_BLOQUE[bloque]) {
+        try {
+          out[n] = await consultar(n, idFactura);
+        } catch (e) {
+          if (e instanceof ErrorBancoNoDesplegado && e.consulta === n && esConsultaBancoF2(n)) noDesplegadas.push(n);
+          else throw e;
+        }
+      }
+      return { f: out, noDesplegadas };
     });
+  const cargar = async (bloque: Bloque, idFactura?: string): Promise<Filas> => {
+    const { f, noDesplegadas } = await cargarConBanco(bloque, idFactura);
+    if (noDesplegadas.length) throw new Error(`BANCO_F2_FUERA_DE_VENCIMIENTOS: ${noDesplegadas.join(', ')}`);
+    return f;
+  };
   return {
     inicio: async () => construir.inicio(await cargar('inicio')),
     facturas: async () => construir.facturas(await cargar('facturas')),
     facturaDetalle: async (id) => construir.facturaDetalle(await cargar('facturaDetalle', id)),
     conciliacionBandeja: async () => construir.conciliacionBandeja(await cargar('conciliacionBandeja')),
-    vencimientos: async () => construir.vencimientos(await cargar('vencimientos')),
+    vencimientos: async () => { const { f, noDesplegadas } = await cargarConBanco('vencimientos'); return construir.vencimientos(f, undefined, noDesplegadas); },
     proveedores: async () => construir.proveedores(await cargar('proveedores')),
     configuracion: async () => construir.configuracion(await cargar('configuracion')),
   };

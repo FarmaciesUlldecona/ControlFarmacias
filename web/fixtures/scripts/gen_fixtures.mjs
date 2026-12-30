@@ -8,7 +8,7 @@
 // Uso: node web/fixtures/scripts/gen_fixtures.mjs   (o `npm run fixtures:gen` en web/app)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TIPOS_ABONO_EN_BLOQUE, cifFactura, clasificarAbonoEnBloque, construir, idProveedorR9 } from '../../app/server/contrato.ts';
+import { CONSULTAS_BANCO_F2, TIPOS_ABONO_EN_BLOQUE, cifFactura, clasificarAbonoEnBloque, construir, idProveedorR9 } from '../../app/server/contrato.ts';
 
 const RAIZ = join(import.meta.dirname, '..');
 const DTO = join(RAIZ, 'dto');
@@ -406,7 +406,7 @@ export function generarH7Real13() {
   const c = { ...comunes, facturas: [...comunes.facturas, ...FACTURAS_H7R13.map(filaFactura)], vencimientos: [...comunes.vencimientos, ...VENCIMIENTOS_H7R13] };
   return {
     facturas: construir.facturas(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT, NO_DESPLEGADO),
     detalles: Object.fromEntries(FACTURAS_H7R13.map((r) => [r.factura_id, construir.facturaDetalle(filasDetalle(r, VENCIMIENTOS_H7R13), GENERADO_AT)])),
   };
 }
@@ -447,7 +447,7 @@ export function generarH7Lab2() {
     inicio: construir.inicio(conAbonos(c), GENERADO_AT),
     facturas: construir.facturas(c, GENERADO_AT),
     conciliacion: construir.conciliacionBandeja(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT, NO_DESPLEGADO),
     detalles: { [F12_SIN_REGLA]: construir.facturaDetalle(filasDetalle(FACTURA_H7_LAB2, [VENCIMIENTO_H7_LAB2]), GENERADO_AT) },
   };
 }
@@ -494,7 +494,7 @@ export function generarH7S4() {
   const c = { ...comunes, facturas: [...comunes.facturas, ...H7S4.map((x) => filaFactura(facturaH7S4(x)))], vencimientos: [...comunes.vencimientos, ...H7S4.map(vencimientoH7S4)] };
   return {
     facturas: construir.facturas(c, GENERADO_AT),
-    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c), GENERADO_AT, NO_DESPLEGADO),
   };
 }
 
@@ -578,7 +578,194 @@ export function generarM56() {
   const a = { aplicados: APLICADOS_M56, motor: MOTOR_M56, pendientes: PENDIENTES_M56, avisos: AVISOS_M56 };
   return {
     inicio: construir.inicio(conAbonos(c, a), GENERADO_AT),
-    vencimientos: construir.vencimientos(conAbonos(c, a), GENERADO_AT),
+    vencimientos: construir.vencimientos(conAbonos(c, a), GENERADO_AT, NO_DESPLEGADO),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M55-web: banco F2 (migración 55; contrato de VERDE docs/web/CONTRATO_BANCO_55.md, commit 284ad08). En el juego base y
+// en las demás variantes, las vistas cf_banco_* aún no existen («sin datos del banco todavía»), como en producción hasta
+// el despliegue del 04/01. Variante aparte (dto/m55_banco.json), todo ficticio: cada estado_banco con su motivo, los tres
+// avisos de marca manual (y marcas sin aviso: FUERA_DEL_BANCO, NETO_NEGATIVO, sin fila), recibos de paso 1, 2, NETO y
+// BRUTO_SIN_ABONO, un abono FIJADA con su cargo pagado según banco (y su aviso CALCULADA → FIJADA, que no sale), un abono
+// no descontado que pasa al cargo siguiente, un vencimiento que ya no existe, la bandeja con cada tipo (también uno de
+// abril: no se oculta por antigüedad), cada motivo sin casar, y las variantes «no desplegado» y «vistas vacías».
+// ---------------------------------------------------------------------------
+export const NO_DESPLEGADO = CONSULTAS_BANCO_F2;
+const V55 = (n) => `90000000-0000-4000-8000-0000000000${n}`;
+export const M55 = {
+  cif: 'B00000055', proveedor: 'BANCO DEMO (FICTICIO)', hoy: '2026-11-16', extracto: ['2025-12-30', '2026-11-13'],
+  // estado_banco por vencimiento (cargo; orden 1). cargo [fecha, neto del recibo] y cas (casación) solo en los PAGADO_*.
+  // sinFila: el banco aún no lo ha visto (sin fila en cf_banco_pagos_vencimiento).
+  cargos: [
+    { k: 'V1', factura_id: FM(22), numero_factura: 'BD-FIC-0001', importe: 110, fecha: '2026-11-02', estado: 'PAGADO_BANCO', cargo: ['2026-11-02', 200], cas: 5501, paso: '2' },
+    { k: 'V2', factura_id: FM(23), numero_factura: 'BD-FIC-0002', importe: 120, fecha: '2026-11-03', estado: 'PAGADO_BANCO', cargo: ['2026-11-04', 120], cas: 5502, paso: '1', marca: '2026-11-03' },
+    { k: 'V3', factura_id: FM(24), numero_factura: 'BD-FIC-0003', importe: 135, fecha: '2026-11-06', estado: 'PAGADO_BANCO_A_REVISAR', motivo: 'FECHA_O_IMPORTE_CAMBIADO', cargo: ['2026-11-09', 130], copiado: ['2026-11-06', 130], cas: 5503, paso: '1', marca: '2026-11-09' },
+    { k: 'V4', factura_id: FM(25), numero_factura: 'BD-FIC-0004', importe: 140, fecha: '2026-12-05', estado: 'PENDIENTE' },
+    { k: 'V5', factura_id: FM(26), numero_factura: 'BD-FIC-0005', importe: 150, fecha: '2026-11-07', estado: 'VENCIDO_SIN_CARGO', marca: '2026-11-07' },
+    { k: 'V6', factura_id: FM(27), numero_factura: 'BD-FIC-0006', importe: 160, fecha: '2026-11-08', estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: ['9101', '9102'], marca: '2026-11-08' },
+    { k: 'V7', factura_id: FM(28), numero_factura: 'BD-FIC-0007', importe: 170, fecha: '2026-11-09', estado: 'REVISAR_TRANSFERENCIA', motivo: 'POSIBLE_TRANSFERENCIA', fecha_movimiento: '2026-11-10' },
+    { k: 'V8', factura_id: FM(29), numero_factura: 'BD-FIC-0008', importe: 180, fecha: '2026-11-10', estado: 'FUERA_DEL_BANCO', motivo: 'S4_CAPITAL_SOCIAL', marca: '2026-11-10' },
+    { k: 'V9', factura_id: FM(30), numero_factura: 'BD-FIC-0009', importe: 190, fecha: '2026-12-28', estado: 'FUERA_DEL_EXTRACTO' },
+    // Cargo con abono FIJADA (paso NETO: 400 − 100 = 300, pagado según banco); cargo con abono NETO_NEGATIVO (neto −30).
+    { k: 'C10', factura_id: FM(31), numero_factura: 'BD-FIC-0010', importe: 400, fecha: '2026-11-11', estado: 'PAGADO_BANCO', cargo: ['2026-11-11', 300], cas: 5510, paso: 'NETO' },
+    { k: 'C11', factura_id: FM(32), numero_factura: 'BD-FIC-0011', importe: 50, fecha: '2026-11-12', estado: 'NETO_NEGATIVO', motivo: 'NETO_NEGATIVO_REVISAR', marca: '2026-11-12' },
+    // El banco cobró la factura entera; el abono AB12 no se descontó: sigue CALCULADA y pasa al cargo siguiente (V4).
+    { k: 'V12', factura_id: FM(35), numero_factura: 'BD-FIC-0012', importe: 200, fecha: '2026-11-13', estado: 'PAGADO_BANCO', motivo: 'ABONO_NO_DESCONTADO', cargo: ['2026-11-13', 200], cas: 5512, paso: 'BRUTO_SIN_ABONO' },
+    { k: 'V13', factura_id: FM(37), numero_factura: 'BD-FIC-0013', importe: 75, fecha: '2026-11-05', sinFila: true, marca: '2026-11-05' },
+    // Mismo recibo que V1 (paso 2: suma del mismo proveedor y día, 110 + 90 = 200).
+    { k: 'V14', factura_id: FM(39), numero_factura: 'BD-FIC-0014', importe: 90, fecha: '2026-11-02', estado: 'PAGADO_BANCO', cargo: ['2026-11-02', 200], cas: 5501, paso: '2' },
+  ],
+  abonos: [
+    { factura_id: FM(33), numero_factura: 'BD-FIC-AB10', importe: -100, fecha_factura: '2026-11-01', estado: 'FIJADA', cargo: 'C10', neto: 300 },
+    { factura_id: FM(34), numero_factura: 'BD-FIC-AB11', importe: -80, fecha_factura: '2026-11-05', estado: 'NETO_NEGATIVO', cargo: 'C11', neto: -30 },
+    { factura_id: FM(36), numero_factura: 'BD-FIC-AB12', importe: -45, fecha_factura: '2026-11-01', estado: 'CALCULADA', cargo: 'V4', neto: 95 },
+  ],
+  // Casado en firme, pero el vencimiento ya no está en facturas_vencimientos (sin fila en la lista).
+  yaNoExiste: { factura_id: FM(38), cargo: ['2026-11-03', 60], copiado: ['2026-11-02', 60], cas: 5520 },
+};
+const cargoM55 = (k) => M55.cargos.find((x) => x.k === k);
+const facturaM55 = (x, tipo, i) => ({
+  ...facturaM56({ ...x, fecha_factura: x.fecha_factura ?? '2026-10-01', documento_id: D(28 + i) }, tipo),
+  archivo_nombre: `M55_${x.numero_factura}.pdf`, archivo_ruta: `PIO/2026-11/M55_${x.numero_factura}.pdf`,
+  proveedor: M55.proveedor, proveedor_literal: M55.proveedor, proveedor_cif: M55.cif, proveedor_nif_documental: M55.cif,
+  factura_provenance: { ficticio: true, fuente: 'FIXTURE_M55' },
+});
+const filaVencM55 = (x, tipo, cambios) => ({
+  ...filaVencM56({ ...x, fecha_factura: x.fecha_factura ?? '2026-10-01' }, tipo, cambios),
+  proveedor: M55.proveedor, proveedor_cif: M55.cif, proveedor_nif_documental: M55.cif, proveedor_literal: M55.proveedor,
+});
+const VENC_M55 = M55.cargos.map((x, i) => filaVencM55(x, 'FACTURA', { vencimiento_id: V55(23 + i), orden: 1,
+  fecha_vencimiento: x.fecha, importe: x.importe, literal: `Vto: ${x.fecha}  ${x.importe}`, vencimientos_factura: 1 }));
+const destinoM55 = (k) => [{ factura_id: cargoM55(k).factura_id, numero: cargoM55(k).numero_factura }];
+const APLICADOS_M55 = M55.abonos.map((a) => filaVencM55(a, 'ABONO', { vencimiento_id: null, orden: 1,
+  fecha_vencimiento: cargoM55(a.cargo).fecha, importe: a.importe, literal: null, vencimientos_factura: 0,
+  origen: 'APLICACION_ABONO', estado_aplicacion: a.estado, facturas_destino: destinoM55(a.cargo) }));
+const MOTOR_M55 = M55.abonos.map((a) => ({ abono_factura_id: a.factura_id, numero_abono: a.numero_factura, fecha_abono: a.fecha_factura,
+  importe_abono: a.importe, fecha_aplicacion: cargoM55(a.cargo).fecha, facturas_destino: destinoM55(a.cargo), neto_cargo: a.neto, estado: a.estado }));
+/** Fila de cf_banco_pagos_vencimiento (contrato §1; las columnas que lee la web, más las demás del contrato). */
+const filaBanco = (x) => ({
+  factura_id: x.factura_id, vencimiento_orden: 1, cuenta: 'PIO',
+  fecha_vencimiento: x.fecha ?? null, importe: x.importe ?? null, estado_banco: x.estado, motivo: x.motivo ?? null,
+  fecha_cargo: x.cargo?.[0] ?? null, importe_cargado: x.cargo?.[1] ?? null, movimiento_id: x.cas ? String(x.cas + 1000) : null,
+  movimiento_fecha: x.cargo?.[0] ?? null, movimiento_fecha_valor: x.cargo?.[0] ?? null, movimiento_importe: x.cargo ? -x.cargo[1] : null,
+  casacion_id: x.cas ? String(x.cas) : null, paso: x.paso ?? null,
+  fecha_copiada: x.copiado?.[0] ?? x.fecha ?? null, importe_copiado: x.copiado?.[1] ?? x.importe ?? null,
+  candidatos: x.candidatos ?? [], fecha_movimiento: x.fecha_movimiento ?? null, ejecucion_id: '7',
+});
+const lineaV = (x) => ({ tipo: 'VENCIMIENTO', factura_id: x.factura_id, numero_factura: x.numero_factura ?? null, vencimiento_orden: 1,
+  fecha_copiada: x.copiado?.[0] ?? x.fecha, importe_copiado: x.copiado?.[1] ?? x.importe });
+const lineaA = (a) => ({ tipo: 'ABONO', factura_id: a.factura_id, numero_factura: a.numero_factura, vencimiento_orden: null,
+  fecha_copiada: a.fecha_factura, importe_copiado: a.importe });
+/** Fila de cf_banco_recibos (contrato §2): totales y recuentos tal cual (la web no los recalcula). */
+const recibo = (cas, paso, venc, abonos = [], noDescontados = []) => {
+  const x = venc[0];
+  return {
+    casacion_id: String(cas), cuenta: 'PIO', movimiento_id: String(cas + 1000), fecha_cargo: x.cargo[0], fecha_valor: x.cargo[0],
+    movimiento_importe: -x.cargo[1], importe_cargado: x.cargo[1], paso, motivo: paso === 'BRUTO_SIN_ABONO' ? 'ABONO_NO_DESCONTADO' : null,
+    total_vencimientos: venc.reduce((s, v) => s + (v.copiado?.[1] ?? v.importe), 0), total_abonos: abonos.reduce((s, a) => s + a.importe, 0),
+    n_vencimientos: venc.length, n_abonos: abonos.length, lineas: [...venc.map(lineaV), ...abonos.map(lineaA)],
+    abonos_no_descontados: noDescontados, ejecucion_id: '7', registrada_at: `${x.cargo[0]}T07:00:00+00:00`,
+  };
+};
+/** Marcas manuales vigentes de la variante (semilla de pagos propia de m55_banco.json). */
+const marcaM55 = (x, i) => ({
+  marca_id: `70000000-0000-4000-8000-0000000000${55 + i}`, farmacia: 'PIO', factura_id: x.factura_id, vencimiento_orden: 1,
+  fecha_vencimiento: x.fecha, importe: x.importe, fecha_pago: x.marca, forma: 'TRANSFERENCIA', origen: 'MANUAL', anulada: false,
+  creada_at: `${x.marca}T10:00:00+00:00`, creada_por: 'Marc', anulada_at: null, anulada_por: null,
+});
+/** Fila de cf_banco_excepciones (contrato §5). v: vencimiento de la variante; f: factura (abono o vencimiento que ya no existe). */
+const excepcion = (tipo, o) => {
+  const fid = o.v ? cargoM55(o.v).factura_id : o.f ?? null;
+  return { tipo, cuenta: 'PIO', fecha: o.fecha, importe: o.importe ?? null, factura_id: fid, vencimiento_orden: o.v || o.orden ? 1 : null,
+    movimiento_id: o.mov ?? null, clase: o.clase ?? null, motivo: o.motivo ?? null, diferencia: o.diferencia ?? null, ejecucion_id: '7' };
+};
+export const EXCEPCIONES_M55 = [
+  // De abril: sigue a la vista (no se oculta ningún tipo por antigüedad).
+  excepcion('CARGO_SIN_VENCIMIENTO', { fecha: '2026-04-02', importe: -64.2, clase: 'COFARES', motivo: 'SIN_VENCIMIENTO', mov: '8001' }),
+  excepcion('CARGO_SIN_VENCIMIENTO', { fecha: '2026-11-05', importe: -75.5, clase: 'COFARES', motivo: 'SIN_VENCIMIENTO', mov: '8002' }),
+  excepcion('IMPORTE_NO_CUADRA', { fecha: '2026-11-13', importe: -212.5, clase: 'ALLIANCE', motivo: 'IMPORTE_NO_CUADRA', diferencia: 2.5, mov: '8003' }),
+  excepcion('AMBIGUO', { fecha: '2026-11-13', importe: -88, clase: 'HEFAME', motivo: 'VARIAS_SOLUCIONES', mov: '8004' }),
+  excepcion('AMBIGUO', { fecha: '2026-11-08', importe: 160, v: 'V6', motivo: 'VARIAS_SOLUCIONES' }),
+  excepcion('VENCIDO_SIN_CARGO', { fecha: '2026-11-07', importe: 150, v: 'V5' }),
+  excepcion('REVISAR_TRANSFERENCIA', { fecha: '2026-11-09', importe: 170, v: 'V7', motivo: 'POSIBLE_TRANSFERENCIA' }),
+  excepcion('FUERA_DEL_BANCO', { fecha: '2026-11-10', importe: 180, v: 'V8', motivo: 'S4_CAPITAL_SOCIAL' }),
+  excepcion('NETO_NEGATIVO', { fecha: '2026-11-12', importe: 50, v: 'C11', motivo: 'NETO_NEGATIVO_REVISAR' }),
+  excepcion('PAGADO_BANCO_A_REVISAR', { fecha: '2026-11-06', importe: 135, v: 'V3', motivo: 'FECHA_O_IMPORTE_CAMBIADO', mov: '6503' }),
+  excepcion('PAGADO_BANCO_A_REVISAR', { fecha: '2026-11-02', importe: 60, f: M55.yaNoExiste.factura_id, orden: 1, motivo: 'VENCIMIENTO_YA_NO_EXISTE', mov: '6520' }),
+  excepcion('ABONO_NO_DESCONTADO', { fecha: '2026-11-13', importe: -45, f: FM(36), motivo: 'ABONO_NO_DESCONTADO', mov: '6512' }),
+];
+/** CIF de las clases usadas aquí, copiado a mano del contrato §3 (f07b7fd); CINFA no tiene CIF. */
+const CIF_CLASE_M55 = { ALLIANCE: 'A50004324', COFARES: 'A80904576', FEDEFARMA: 'F08173395', HEFAME: 'F30004444', CINFA: null };
+/** Fila de cf_banco_movimientos_sin_casar (contrato §3). */
+const sinCasar = (estado, motivo, fecha, importe, clase, o = {}) => ({
+  movimiento_id: o.mov ?? null, cuenta: 'PIO', fecha, fecha_valor: fecha, importe, clase, proveedor_cif: CIF_CLASE_M55[clase], marca: o.marca ?? null,
+  estado, motivo, diferencia: o.diferencia ?? null, candidatos: o.candidatos ?? [], ejecucion_id: '7',
+});
+export const SIN_CASAR_M55 = [
+  sinCasar('AMBIGUO', 'VARIAS_SOLUCIONES', '2026-11-13', -88, 'HEFAME', { mov: '8004',
+    candidatos: [{ factura_id: FM(27), vencimiento_orden: 1 }, { factura_id: FM(28), vencimiento_orden: 1 }] }),
+  sinCasar('SIN_CASAR', 'SIN_VENCIMIENTO', '2026-04-02', -64.2, 'COFARES', { mov: '8001' }),
+  sinCasar('SIN_CASAR', 'SIN_VENCIMIENTO', '2026-11-05', -75.5, 'COFARES', { mov: '8002' }),
+  sinCasar('SIN_CASAR', 'IMPORTE_NO_CUADRA', '2026-11-13', -212.5, 'ALLIANCE', { mov: '8003', diferencia: 2.5 }),
+  // No piden mirada (contrato §3): se listan aparte, en gris.
+  sinCasar('SIN_CASAR', 'PRESTAMO_ALLIANCE', '2026-11-10', -500, 'ALLIANCE', { mov: '8005', marca: 'PRESTAMO_ALLIANCE' }),
+  sinCasar('SIN_CASAR', 'POR_CUENTA_DE_RITA', '2026-11-11', -42, 'FEDEFARMA', { mov: '8006', marca: 'POR_CUENTA_DE_RITA' }),
+  sinCasar('SIN_CASAR', 'ANTERIOR_AL_CORTE', '2025-12-15', -12.34, 'COFARES', { mov: '8007' }),
+  sinCasar('SIN_CASAR', 'PROVEEDOR_SIN_VENCIMIENTOS', '2026-11-12', -61, 'CINFA', { mov: '8008' }),
+  sinCasar('SIN_CASAR', 'INGRESO_DE_PROVEEDOR', '2026-11-12', 18, 'COFARES', { mov: '8009' }),
+];
+/** Recibos de la variante: paso 2 (V1 + V14), 1 (V2, V3, el que ya no existe), NETO (C10 − AB10) y BRUTO_SIN_ABONO (V12). */
+const RECIBOS_M55 = [
+  recibo(5501, '2', [cargoM55('V1'), cargoM55('V14')]),
+  recibo(5502, '1', [cargoM55('V2')]),
+  recibo(5503, '1', [cargoM55('V3')]),
+  recibo(5510, 'NETO', [cargoM55('C10')], [M55.abonos[0]]),
+  recibo(5512, 'BRUTO_SIN_ABONO', [cargoM55('V12')], [], [FM(36)]),
+  recibo(M55.yaNoExiste.cas, '1', [{ ...M55.yaNoExiste, numero_factura: null, fecha: M55.yaNoExiste.copiado[0], importe: 60 }]),
+];
+/** El paso CALCULADA → FIJADA de AB10 en el mismo cargo: la base lo deja en cf_abonos_avisos; la web no lo muestra. */
+const AVISOS_M55 = [{
+  historial_id: 9550, abono_factura_id: FM(33), created_at: '2026-11-11T07:00:00+00:00',
+  estado_anterior: { estado: 'CALCULADA', fecha_aplicacion: '2026-11-11', facturas_destino: destinoM55('C10') },
+  estado_nuevo: { estado: 'FIJADA', fecha_aplicacion: '2026-11-11', facturas_destino: destinoM55('C10') },
+  mensaje: 'abono BD-FIC-AB10 reasignado de BD-FIC-0010 (2026-11-11, CALCULADA) a BD-FIC-0010 (2026-11-11, FIJADA)',
+}];
+/** Filas de las consultas de la variante M55 (también las usan las pruebas de falla cerrado). */
+export function filasM55() {
+  const c = { ...comunes, facturas: [...comunes.facturas, ...M55.cargos.map((x, i) => filaFactura(facturaM55(x, 'FACTURA', i))),
+    ...M55.abonos.map((x, i) => filaFactura(facturaM55(x, 'ABONO', M55.cargos.length + i)))], vencimientos: [...comunes.vencimientos, ...VENC_M55] };
+  const f = conAbonos(c, { aplicados: APLICADOS_M55, motor: MOTOR_M55, pendientes: [], avisos: AVISOS_M55 });
+  // Los vencimientos del juego base y V13: sin fila (el banco aún no los ha visto; contrato §1).
+  const y = M55.yaNoExiste;
+  return {
+    ...f,
+    banco_pagos_vencimiento: [...M55.cargos.filter((x) => !x.sinFila).map(filaBanco),
+      filaBanco({ factura_id: y.factura_id, estado: 'PAGADO_BANCO_A_REVISAR', motivo: 'VENCIMIENTO_YA_NO_EXISTE', fecha: null, importe: null,
+        cargo: y.cargo, copiado: y.copiado, cas: y.cas, paso: '1' })],
+    banco_recibos: RECIBOS_M55,
+    banco_ultimo_extracto: [{ cuenta: 'PIO', desde: M55.extracto[0], hasta: M55.extracto[1], ultimo_saldo: 12345.67, ejecucion_id: '7',
+      ejecutada_at: '2026-11-14T07:00:00+00:00' }],
+    banco_excepciones: EXCEPCIONES_M55,
+    banco_sin_casar: SIN_CASAR_M55,
+  };
+}
+/** Las vistas creadas y vacías (del 04/01 a la ventana): el juego base con las 5 vistas sin filas. */
+export function filasM55Vacias() {
+  return { ...conAbonos(comunes), banco_pagos_vencimiento: [], banco_recibos: [], banco_ultimo_extracto: [], banco_excepciones: [], banco_sin_casar: [] };
+}
+/**
+ * Variante M55-web: Vencimientos con el banco F2, la misma sin desplegar (42P01), el juego base con las vistas vacías y
+ * las marcas manuales de la variante.
+ */
+export function generarM55() {
+  const f = filasM55();
+  return {
+    hoy: M55.hoy,
+    marcas: M55.cargos.filter((x) => x.marca).map(marcaM55),
+    vencimientos: construir.vencimientos(f, GENERADO_AT),
+    no_desplegado: construir.vencimientos(f, GENERADO_AT, NO_DESPLEGADO),
+    vacias: construir.vencimientos(filasM55Vacias(), GENERADO_AT),
   };
 }
 
@@ -1033,7 +1220,7 @@ export function generar() {
     'facturas.json': construir.facturas(comunes, GENERADO_AT),
     'factura_detalle.json': detalles,
     'conciliacion_bandeja.json': construir.conciliacionBandeja(comunes, GENERADO_AT),
-    'vencimientos.json': construir.vencimientos(conAbonos(comunes), GENERADO_AT),
+    'vencimientos.json': construir.vencimientos(conAbonos(comunes), GENERADO_AT, NO_DESPLEGADO),
     'proveedores.json': construir.proveedores(comunes, GENERADO_AT),
     'configuracion.json': construir.configuracion(comunes, GENERADO_AT),
   };
@@ -1057,4 +1244,7 @@ if (import.meta.main) {
   // M56B: variante aparte (no cambia el juego base).
   writeFileSync(join(DTO, 'm56_abonos.json'), JSON.stringify(generarM56(), null, 2) + '\n', 'utf8');
   console.log('escrito dto/m56_abonos.json');
+  // M55-web: variante aparte (el juego base, «sin datos del banco todavía»).
+  writeFileSync(join(DTO, 'm55_banco.json'), JSON.stringify(generarM55(), null, 2) + '\n', 'utf8');
+  console.log('escrito dto/m55_banco.json');
 }

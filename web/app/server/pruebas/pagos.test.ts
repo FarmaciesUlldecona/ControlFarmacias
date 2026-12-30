@@ -113,11 +113,13 @@ describe('estados de pago', () => {
     assert.deepEqual(p1.cif_duplicados.map((x) => [x.cif, x.aplicada, x.distintas]), [[normalizarCifComparable(k), f, true]]);
     assert.deepEqual(p1.filas, p0.filas);
   });
-  test('diccionario: A_REVISAR naranja («a revisar», nunca pagado); PAGADO_BANCO reservado; domiciliado con color propio', () => {
-    // H7-S4: FUERA_DEL_BANCO («No pasa por banco», gris) al final.
-    assert.deepEqual([...ESTADOS_PAGO], ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'PAGADO_BANCO', 'FUERA_DEL_BANCO']);
-    assert.equal(DICCIONARIO_ESTADOS.PAGADO_BANCO.implementado, false);
-    assert.deepEqual([...ESTADOS_IMPLEMENTADOS], ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'FUERA_DEL_BANCO']);
+  test('diccionario: A_REVISAR naranja («a revisar», nunca pagado); PAGADO_BANCO y BANCO_A_REVISAR (M55-web); domiciliado con color propio', () => {
+    // H7-S4: FUERA_DEL_BANCO («No pasa por banco», gris) al final. M55-web: «Pagado según banco» (verde) y lo que el
+    // banco tiene a revisar (naranja, nunca pagado).
+    assert.deepEqual([...ESTADOS_PAGO], ['PENDIENTE', 'VENCIDO_SIN_PAGAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'A_REVISAR', 'PAGADO_MANUAL', 'PAGADO_BANCO', 'BANCO_A_REVISAR', 'FUERA_DEL_BANCO']);
+    assert.deepEqual([DICCIONARIO_ESTADOS.PAGADO_BANCO.texto, DICCIONARIO_ESTADOS.PAGADO_BANCO.color, DICCIONARIO_ESTADOS.PAGADO_BANCO.implementado], ['Pagado según banco', 'verde', true]);
+    assert.deepEqual([DICCIONARIO_ESTADOS.BANCO_A_REVISAR.color, /pagado/i.test(DICCIONARIO_ESTADOS.BANCO_A_REVISAR.texto)], ['naranja', false]);
+    assert.deepEqual([...ESTADOS_IMPLEMENTADOS], [...ESTADOS_PAGO]);
     assert.deepEqual([DICCIONARIO_ESTADOS.FUERA_DEL_BANCO.texto, DICCIONARIO_ESTADOS.FUERA_DEL_BANCO.color], ['No pasa por banco', 'gris']);
     assert.deepEqual([DICCIONARIO_ESTADOS.A_REVISAR.texto, DICCIONARIO_ESTADOS.A_REVISAR.color], ['a revisar', 'naranja']);
     assert.ok(!/pagado \(/.test(DICCIONARIO_ESTADOS.A_REVISAR.texto));
@@ -269,6 +271,7 @@ describe('totales por semana y mes', () => {
     assert.deepEqual(BLOQUE_DE_ESTADO, {
       PAGADO_MANUAL: 'pagado', PAGADO_BANCO: 'pagado', DOMICILIADO_PREVISTO: 'domiciliado',
       PENDIENTE: 'por_pagar', VENCIDO_SIN_PAGAR: 'por_pagar', ABONO_PENDIENTE_COMPENSAR: 'abonos', A_REVISAR: 'revisar',
+      BANCO_A_REVISAR: 'revisar', // M55-web: nunca en pagado
       FUERA_DEL_BANCO: 'fuera_banco', // H7-S4: bloque propio que nunca suma
     });
   });

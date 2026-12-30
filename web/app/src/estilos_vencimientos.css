@@ -110,6 +110,17 @@
 .ve-abonos-no-restan > p { margin: 0 0 8px; font-size: 13.5px; }
 .ve-abonos-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ve-abonos-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--borde); font-variant-numeric: tabular-nums; }
+/* M55-web: banco F2 (extracto o no desplegado, avisos de marca distinta, notas por fila y bandeja del banco) */
+.ve-banco-f2 { margin: 0 0 8px; font-size: 13.5px; }
+.ve-avisos-banco ul { margin: 6px 0 0; padding-left: 18px; font-weight: 500; }
+.ve-aviso-banco { color: var(--naranja-texto); font-weight: 700; }
+.ve-insignia-banco { font-size: 12px; }
+.ve-bandeja-banco { border-left: 4px solid var(--naranja-texto); margin-bottom: 14px; }
+.ve-bandeja-banco summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.ve-bandeja-banco summary h2 { margin: 0; font-size: 16px; }
+.ve-bandeja-banco h3 { margin: 12px 0 4px; font-size: 14px; }
+.ve-bandeja-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ve-bandeja-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--borde); font-variant-numeric: tabular-nums; }
 .ve-estado { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .ve-estado .insignia { white-space: nowrap; }
 .ve-enlace-boton {

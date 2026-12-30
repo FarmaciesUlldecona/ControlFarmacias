@@ -29,7 +29,8 @@ function pantalla() {
 
 describe('peor estado y color del día', () => {
   test('prioridad de Marc: vencido sin pagar > a revisar (H6-REAL) > domiciliado previsto > abono pendiente > pendiente > pagado', () => {
-    assert.deepEqual(ORDEN_PEOR.slice(0, 5), ['VENCIDO_SIN_PAGAR', 'A_REVISAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'PENDIENTE']);
+    // M55-web: lo que el banco tiene a revisar, junto a las marcas a revisar.
+    assert.deepEqual(ORDEN_PEOR.slice(0, 6), ['VENCIDO_SIN_PAGAR', 'A_REVISAR', 'BANCO_A_REVISAR', 'DOMICILIADO_PREVISTO', 'ABONO_PENDIENTE_COMPENSAR', 'PENDIENTE']);
     assert.equal(peorEstado(['PAGADO_MANUAL', 'A_REVISAR', 'DOMICILIADO_PREVISTO']), 'A_REVISAR');
     assert.equal(COLOR_DIA.A_REVISAR, 'naranja');
     assert.equal(grupoResumen({ estado_pago: 'A_REVISAR' }), 'revisar'); // nunca «pagado»
