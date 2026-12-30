@@ -142,7 +142,7 @@ def _payload(pg, movimientos=(), casaciones=(), estados=None, estados_mov=None, 
         extractos.append({"cuenta": "RITA", "desde": "2025-12-30", "hasta": "2026-12-18", "ultimo_saldo": "5000.00"})
     p = {"version_f1": "1.4.0", "commit": COMMIT, "sha_extracto_pio": SHA, "resultado": "BANCO_OK", "causas": [],
          "extractos": extractos, "movimientos": list(movimientos), "casaciones": list(casaciones),
-         "estado_vencimientos": foto_v, "estado_movimientos": foto_m}
+         "estado_vencimientos": foto_v, "estado_movimientos": foto_m, "cadena_saldos": "OK"}
     return p | cambios
 
 
@@ -320,8 +320,13 @@ def test_carga_real_casa_por_neto_y_fija_los_dos_abonos(pg55):
     # Los avisos: el paso de CALCULADA a FIJADA queda en el historial de los abonos.
     assert _q(pg55, "select count(*) from public.historial_facturas where evento = 'ABONO_REASIGNADO' "
                     "and origen = 'BANCO_F2'") == "2"
-    assert "abono 2700279906 reasignado de 2001447268 (2026-05-07, CALCULADA) a 2001447268 (2026-05-07, FIJADA)" in [
-        a["mensaje"] for a in _como(pg55, "cf_lectura", "select mensaje from public.cf_abonos_avisos")]
+    # El historial lo guarda, pero cf_abonos_avisos no lo muestra: ni la fecha ni las facturas cambian (DECISION DE
+    # PIO, 2026-12-30).
+    fijado = "abono 2700279906 reasignado de 2001447268 (2026-05-07, CALCULADA) a 2001447268 (2026-05-07, FIJADA)"
+    assert _q(pg55, "select count(*) from public.historial_facturas where evento = 'ABONO_REASIGNADO' "
+                    f"and detalle->>'mensaje' = {_lit(fijado)}") == "1"
+    assert _como(pg55, "cf_lectura", "select mensaje from public.cf_abonos_avisos") == []
+    assert _q(pg55, "select count(*) from public.cf_abonos_avisos") == "0"
 
 
 def test_la_segunda_ejecucion_no_vuelve_a_casar_y_conserva_lo_firme(pg55):
@@ -361,6 +366,9 @@ def test_bruto_sin_abono_y_el_abono_pasa_al_cargo_siguiente(pg55):
                               hasta="2027-01-13"))
     assert _aplicacion(pg55)["2700290000"] == ("FIJADA", "2027-01-13", ["2001530699"], 1018.4)
     assert not [e for e in _vista(pg55, "cf_banco_excepciones") if e["tipo"] == "ABONO_NO_DESCONTADO"]
+    # Fijarse en el mismo cargo no es un aviso: el ultimo sigue siendo el de la reasignacion al 13/01.
+    assert _q(pg55, "select mensaje from public.cf_abonos_avisos order by historial_id desc limit 1") == (
+        "abono 2700290000 reasignado de 2001509970 (2026-12-23, CALCULADA) a 2001530699 (2027-01-13, CALCULADA)")
     _comparar_funcion_y_vistas(pg55)
 
 
@@ -414,6 +422,11 @@ def test_flag_apagado_pio_no_habilitada_y_quien_llama(pg55):
     (lambda p: p | {"extra": 1}, "PAYLOAD_CLAVE_DESCONOCIDA"),
     (lambda p: {k: v for k, v in p.items() if k != "causas"}, "PAYLOAD_CLAVE_AUSENTE:causas"),
     (lambda p: p | {"commit": "corto"}, "cf_banco_ejecuciones_commit_codigo_check"),
+    # La cadena de saldos la comprueba el F1: sin su 'OK' no se carga nada (DECISION DE PIO, 2026-12-30).
+    (lambda p: {k: v for k, v in p.items() if k != "cadena_saldos"}, "PAYLOAD_CLAVE_AUSENTE:cadena_saldos"),
+    (lambda p: p | {"cadena_saldos": "ROTA"}, "CADENA_SALDOS_NO_OK"),
+    (lambda p: p | {"cadena_saldos": None}, "CADENA_SALDOS_NO_OK"),
+    (lambda p: p | {"cadena_saldos": True}, "CADENA_SALDOS_NO_OK"),
     (lambda p: p | {"extractos": [e for e in p["extractos"] if e["cuenta"] != "PIO"]}, "EXTRACTO_PIO_AUSENTE"),
     (lambda p: p | {"extractos": p["extractos"] + [p["extractos"][0]]}, "EXTRACTO_DUPLICADO:PIO"),
     (lambda p: p | {"extractos": [p["extractos"][0], p["extractos"][1] | {"movimientos": []}]},
@@ -571,6 +584,9 @@ def test_anular_solo_el_propietario_y_el_abono_vuelve_a_calculada(pg55):
     with pytest.raises(RuntimeError, match="CASACION_YA_ANULADA"):
         pg55.sql(f"select public.cf_banco_anular_casacion({cas}, 'otra vez', 'Pio')")
     assert _aplicacion(pg55)["2700282621"] == ("CALCULADA", "2026-08-05", ["2001475903"], 159.6)
+    # La anulacion (FIJADA a CALCULADA) si es un aviso.
+    assert [a["mensaje"] for a in _como(pg55, "cf_lectura", "select mensaje from public.cf_abonos_avisos")] == [
+        "abono 2700282621 reasignado de 2001475903 (2026-08-05, FIJADA) a 2001475903 (2026-08-05, CALCULADA)"]
     assert ids["2001475903"] not in {p["factura_id"] for p in _vista(pg55, "cf_banco_pagos_vencimiento")}
     assert not [r for r in _vista(pg55, "cf_banco_recibos") if r["casacion_id"] == int(cas)]
     _comparar_funcion_y_vistas(pg55)
@@ -578,6 +594,7 @@ def test_anular_solo_el_propietario_y_el_abono_vuelve_a_calculada(pg55):
     r = _registrar(pg55, _payload(pg55, [M_0805], [
         _cas(M_0805, [_linea(pg55, ids["2001475903"]), _linea_abono(pg55, "2700282621")], "NETO")]))
     assert r["casaciones"] == 1 and _aplicacion(pg55)["2700282621"][0] == "FIJADA"
+    assert _q(pg55, "select count(*) from public.cf_abonos_avisos") == "1"  # volver a fijarse, sin aviso
 
 
 # --------------------------------------------------------------------------- requisitos, idempotencia, rollback
@@ -621,6 +638,11 @@ def test_rollback_55_con_casaciones_devuelve_los_abonos_a_calculada(pg55):
         "2700279906": ("CALCULADA", "2026-05-07", ["2001447268"], 118.12),
         "2700282621": ("CALCULADA", "2026-08-05", ["2001475903"], 159.6)}
     assert _q(pg55, "select count(*) from pg_class where relname like 'cf\\_banco\\_%'") == "0"
+    # cf_abonos_avisos vuelve a la de la 57: el paso a FIJADA se ve otra vez, y la vuelta a CALCULADA tambien.
+    avisos = [a["mensaje"] for a in _como(pg55, "cf_lectura", "select mensaje from public.cf_abonos_avisos")]
+    assert "abono 2700279906 reasignado de 2001447268 (2026-05-07, CALCULADA) a 2001447268 (2026-05-07, FIJADA)" in avisos
+    assert "abono 2700279906 reasignado de 2001447268 (2026-05-07, FIJADA) a 2001447268 (2026-05-07, CALCULADA)" in avisos
+    assert len(avisos) == 4
     # Y la 55 se puede volver a aplicar.
     pg55.sql(pgl.MIGRACION_55.read_text(encoding="utf-8"))
     assert {k: v[0] for k, v in _aplicacion(pg55).items()} == {"2700279906": "CALCULADA", "2700282621": "CALCULADA"}

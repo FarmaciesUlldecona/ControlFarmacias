@@ -34,7 +34,10 @@ La tolerancia del 42P01 se quita con el primer commit de la web después de la v
   - Con PIO deshabilitada, `cf_lectura` no ve nada del banco.
 - Nada para `cf_cashflow_web`, `cf_pagos_web`, `anon`, `authenticated` ni `cf_lector_ia`.
 - Escribe solo el rol nuevo `cf_banco`, desde el F1 de las 07:00, por una RPC de solo inserción. La web nunca escribe en
-  el banco.
+  el banco. Si la cadena de saldos del extracto de PIO no está bien (la comprueba el F1), la RPC rechaza la carga entera
+  y las vistas siguen con la ejecución anterior.
+- `cf_banco_ejecuciones` la ve siempre `cf_lectura`: no es de ninguna farmacia (versión, commit, huella del fichero y
+  resultado).
 
 **Solo inserción.** Nadie, ni el propietario, cambia ni borra una fila: un trigger lo rechaza
 (`CF_BANCO_SOLO_INSERCION`). Una casación firme solo se deshace con una fila de anulación, en ventana y con una decisión
@@ -135,7 +138,7 @@ Los cargos e ingresos de proveedor de la última foto que no están casados en f
 | `fecha` | date | fecha del movimiento |
 | `fecha_valor` | date | fecha valor |
 | `importe` | numeric(14,2) | negativo si es cargo, positivo si es ingreso |
-| `clase` | text | el proveedor, de la lista cerrada (`ALLIANCE`, `COFARES`, `FEDEFARMA`, `HEFAME`, `DERMOFARM`…; 35 en total, en el CHECK de `cf_banco_movimientos`) |
+| `clase` | text | el proveedor, de la lista cerrada de 35 códigos (abajo) |
 | `proveedor_cif` | text | el CIF de la clase; `null` en las clases sin CIF |
 | `marca` | text | `PRESTAMO_ALLIANCE`, `POR_CUENTA_DE_RITA` o `null` |
 | `estado` | text | `SIN_CASAR` o `AMBIGUO` |
@@ -156,6 +159,50 @@ Los cargos e ingresos de proveedor de la última foto que no están casados en f
 | `SIN_CASAR` | `INGRESO_DE_PROVEEDOR` | Un ingreso (importe positivo) de un proveedor | no |
 
 Lista cerrada: con un estado o un motivo desconocido, la web falla cerrado.
+
+### Códigos de proveedor (`clase`)
+
+Son los 35 del CHECK de `cf_banco_movimientos.clase` (`sql/migrations/55_cf_banco_f2.sql`, que sale de
+`src/banco/conceptos.py`). `proveedor_cif` es siempre el de esta tabla; la RPC rechaza cualquier otro
+(`MOVIMIENTO_CIF_NO_COINCIDE`). Con un código que no esté aquí, o un CIF que no sea el suyo, la web falla cerrado.
+
+| `clase` | `proveedor_cif` |
+|---|---|
+| `ALLIANCE` | `A50004324` |
+| `COFARES` | `A80904576` |
+| `FEDEFARMA` | `F08173395` |
+| `HEFAME` | `F30004444` |
+| `INCOFAR` | `null` |
+| `LOGISTA` | `A61674347` |
+| `SUAVINEX` | `B03074093` |
+| `DERMOFARM` | `A08283624` |
+| `HYGIE31` | `B17733601` |
+| `PIERRE_FABRE` | `A08008724` |
+| `PEROXFARMA` | `A08477663` |
+| `ESTEVE` | `A08037236` |
+| `AREAFAR` | `B63412134` |
+| `VILARDELL` | `A08652505` |
+| `ALTER` | `A80932338` |
+| `ARKOPHARMA` | `A78446325` |
+| `SALVAT` | `A08095762` |
+| `LOREAL` | `A28050359` |
+| `ENDESA` | `A81948077` |
+| `JNTL` | `null` |
+| `HALEON` | `null` |
+| `LACER` | `null` |
+| `STADA` | `null` |
+| `CINFA` | `null` |
+| `URGO` | `null` |
+| `NEOVITAL` | `null` |
+| `REIG_JOFRE` | `null` |
+| `NUTERGIA` | `null` |
+| `CARBO_VITAL` | `null` |
+| `ERN` | `null` |
+| `URIACH` | `null` |
+| `BOIRON` | `null` |
+| `BAYER` | `null` |
+| `FENIE` | `null` |
+| `FARMACONSULTORES` | `null` |
 
 ## 4. `public.cf_banco_ultimo_extracto`
 
@@ -216,31 +263,42 @@ Lo de `docs/web/CONTRATO_ABONOS_56B_57.md` sigue igual, con estos cambios:
 - **Las tres condiciones de Pio del 2026-12-28 se cumplen**, y el ensayo las comprueba como propietario y como
   `cf_lectura`:
   - `FIJADA` sale de la función;
-  - las tres vistas de la 57 no cambian y siguen leyendo solo de ella;
+  - `cf_vencimientos_con_abonos` y `cf_abonos_aplicacion_pendiente` no cambian y siguen leyendo solo de ella (nunca de
+    `cf_abonos_aplicacion_estado`); `cf_abonos_avisos` lee el historial, como en la 57, y solo cambia en el aviso al
+    fijarse (abajo);
   - función y vista coinciden abono a abono.
 - **La web falla cerrado** si la función y `cf_vencimientos_con_abonos` / `cf_abonos_aplicacion_pendiente` no coinciden.
-- **Aviso al fijarse.** El paso de `CALCULADA` a `FIJADA` deja un `ABONO_REASIGNADO` en `cf_abonos_avisos`, aunque no
-  cambien el cargo ni las facturas, porque cambia el estado. Ejemplo:
-  `abono 2700279906 reasignado de 2001447268 (2026-05-07, CALCULADA) a 2001447268 (2026-05-07, FIJADA)`.
-  En la carga inicial saldrán así los abonos promovidos que case el banco. Una anulación deja el aviso al revés.
+- **Sin aviso al fijarse** (decisión de Pio del 2026-12-30). El paso de `CALCULADA` a `FIJADA` sin cambio de fecha ni de
+  facturas se guarda en el historial, pero **no sale en `cf_abonos_avisos`**: la 55 cambia esa vista, con las mismas
+  columnas. En la carga inicial, los abonos que case el banco no dan ningún aviso. Sí salen, como en la 57:
+  - una reasignación a otro cargo (por ejemplo, el abono no descontado que pasa al cargo siguiente);
+  - una anulación (`FIJADA` a `CALCULADA`);
+  - cualquier otro cambio de estado, fecha o facturas.
 
-## 7. Lo que hace la web con esto (decisiones de Pio del 2026-12-29)
+## 7. Lo que hace la web con esto (decisiones de Pio del 2026-12-29 y del 2026-12-30)
 
 1. **Manda el banco** (D55-8). La 55 no toca las marcas manuales (`vencimientos_marcas_pago`); la precedencia y los
-   avisos los calcula la web, uniendo las marcas no anuladas con la vista 1 por `(factura_id, vencimiento_orden)`:
-   - `MARCA_SIN_PAGO_BANCO`: hay marca manual de pago y el banco dice `VENCIDO_SIN_CARGO`;
-   - `FECHA_PAGO_DISTINTA`: hay marca manual y el banco dice `PAGADO_BANCO` con `fecha_cargo` distinta de
-     `fecha_pago` de la marca;
-   - **sin aviso** con `PENDIENTE`, `AMBIGUO` o `REVISAR_TRANSFERENCIA`.
+   avisos los calcula la web, uniendo las marcas no anuladas con la vista 1 por `(factura_id, vencimiento_orden)`.
+   Avisos, con marca manual de pago:
+
+   | `estado_banco` | aviso |
+   |---|---|
+   | `VENCIDO_SIN_CARGO` | `MARCA_SIN_PAGO_BANCO` |
+   | `PAGADO_BANCO`, con `fecha_cargo` distinta de `fecha_pago` de la marca | `FECHA_PAGO_DISTINTA` |
+   | `PAGADO_BANCO_A_REVISAR` | «a revisar» |
+   | `PENDIENTE`, `AMBIGUO`, `REVISAR_TRANSFERENCIA`, `FUERA_DEL_BANCO`, `NETO_NEGATIVO`, `FUERA_DEL_EXTRACTO`, o sin fila en la vista 1 | ninguno |
 2. **`PAGADO_BANCO`:** la web no ofrece marcarlo; muestra «Pagado según banco».
-3. **Cashflow:** lo `PAGADO_BANCO` sale de la previsión (ya está en el saldo real). `FUERA_DEL_BANCO` no resta.
+3. **Cashflow:**
+   - lo `PAGADO_BANCO` sale de la previsión (ya está en el saldo real);
+   - `PAGADO_BANCO_A_REVISAR` **se queda** en la previsión;
+   - `FUERA_DEL_BANCO` no resta;
+   - un abono `FIJADA` (su fila `APLICACION_ABONO` de `cf_vencimientos_con_abonos`) sigue a su cargo: si los vencimientos
+     de su recibo están `PAGADO_BANCO`, sale de la previsión con ellos.
 4. **Bandeja:** la vista 5 entera, sin ocultar nada por antigüedad.
 
-**Pendiente de Pio** (no está decidido; hasta que lo esté, la web no lo da por hecho):
-- avisos de marca manual con `FUERA_DEL_BANCO`, `NETO_NEGATIVO`, `FUERA_DEL_EXTRACTO`, `PAGADO_BANCO_A_REVISAR` o sin
-  fila en la vista 1;
-- en el cashflow, `PAGADO_BANCO_A_REVISAR` (el dinero salió, pero algo cambió), y la fila `APLICACION_ABONO` de un abono
-  `FIJADA` (su recibo ya está pagado, así que saldría de la previsión con sus vencimientos).
+**Rollback de la 55** (aceptado por Pio el 2026-12-30): borra los datos del banco guardados. Solo en ventana; los datos
+se recargan desde los extractos. Tras un rollback las 5 vistas no existen: si la tolerancia del 42P01 ya se ha quitado,
+la web falla cerrado, que es lo esperado.
 
 **Lo que la web no debe hacer:**
 - escribir nada en el banco, ni tratar una casación como deshecha (solo la anulación la quita, y entonces desaparece);

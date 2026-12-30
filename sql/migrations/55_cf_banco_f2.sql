@@ -13,11 +13,15 @@
 -- - Rol cf_banco (D55-1, patron de cf_lector_ia de la 50): LOGIN sin contrasena en el repositorio (la fija Pio fuera,
 --   con DPAPI en su equipo), sin ningun privilegio sobre tablas; solo EXECUTE de cf_banco_registrar_ejecucion (security
 --   definer, solo inserta; falla cerrada y no escribe nada ante cualquier incoherencia). Al final recalcula los abonos
---   (cf_abonos_recalcular('BANCO_F2')).
+--   (cf_abonos_recalcular('BANCO_F2')). La cadena de saldos la comprueba el F1 en local (la RPC solo recibe movimientos
+--   de proveedor y no puede): el payload lleva su resultado (cadena_saldos) y la RPC rechaza la carga si no es 'OK'
+--   (DECISION DE PIO, 2026-12-30).
 -- - cf_abonos_aplicacion() (misma firma y columnas; security invoker como en la 57): un abono que esta en una linea ABONO
 --   de una casacion firme sale FIJADA con la fecha, las facturas y el neto de la casacion; los demas se calculan como en
---   la 57 saltando los vencimientos ya casados en firme (pendiente = no casado en firme). Las tres vistas de la 57 no
---   cambian y siguen leyendo solo de la funcion.
+--   la 57 saltando los vencimientos ya casados en firme (pendiente = no casado en firme). cf_vencimientos_con_abonos y
+--   cf_abonos_aplicacion_pendiente no cambian y siguen leyendo solo de la funcion. cf_abonos_avisos (lee el historial)
+--   deja de mostrar el paso de CALCULADA a FIJADA cuando no cambian ni la fecha ni las facturas; el historial lo guarda
+--   igual, sin evento nuevo ni cambio en cf_abonos_recalcular (DECISION DE PIO, 2026-12-30).
 -- - Vistas para la web (security_invoker; SELECT solo para cf_lectura): cf_banco_pagos_vencimiento, cf_banco_recibos,
 --   cf_banco_movimientos_sin_casar, cf_banco_ultimo_extracto y cf_banco_excepciones. cf_lectura lee tambien las tablas
 --   de debajo, con RLS (farmacias habilitadas, la regla de la 29, sin llamar a ninguna funcion: la fila de RITA no se ve
@@ -70,7 +74,8 @@ create table if not exists public.cf_banco_ejecuciones (
     commit_codigo text not null check (commit_codigo ~ '^[0-9a-f]{40}$'),
     sha_extracto_pio text not null check (sha_extracto_pio ~ '^[0-9a-f]{64}$'),
     resultado text not null check (resultado in ('BANCO_OK', 'ATENCION')),
-    causas text[] not null default '{}'
+    causas text[] not null default '{}',
+    cadena_saldos text not null check (cadena_saldos = 'OK')
 );
 
 create table if not exists public.cf_banco_extractos (
@@ -352,6 +357,21 @@ comment on function public.cf_abonos_aplicacion() is
     '(CALCULADA, NETO_NEGATIVO, REVISION, SIN_FACTURA_PENDIENTE) o fijado por una casacion firme del banco (FIJADA); '
     'security invoker, la lee cf_lectura con su RLS.';
 
+-- 3 bis. Avisos (la vista de la 57, con los permisos de quien lee): sin el paso de CALCULADA a FIJADA que no cambia ni
+-- la fecha ni las facturas (DECISION DE PIO, 2026-12-30). El historial lo sigue guardando; una anulacion (FIJADA a
+-- CALCULADA) y cualquier otro cambio salen como en la 57. Mismas columnas: los permisos de la 57 se conservan.
+create or replace view public.cf_abonos_avisos
+with (security_invoker = true) as
+select h.id as historial_id, h.factura_id as abono_factura_id, h.created_at, h.estado_anterior, h.estado_nuevo,
+       h.detalle->>'mensaje' as mensaje
+  from public.historial_facturas h
+ where h.evento = 'ABONO_REASIGNADO'
+   and not (h.estado_anterior->>'estado' is not distinct from 'CALCULADA'
+            and h.estado_nuevo->>'estado' is not distinct from 'FIJADA'
+            and h.estado_anterior->'fecha_aplicacion' is not distinct from h.estado_nuevo->'fecha_aplicacion'
+            and h.estado_anterior->'facturas_destino' is not distinct from h.estado_nuevo->'facturas_destino')
+ order by h.id;
+
 -- 4. Registro de una ejecucion del F1 (rol cf_banco). Falla cerrada: cualquier error deshace todo.
 create or replace function public.cf_banco_registrar_ejecucion(p_payload jsonb)
 returns jsonb
@@ -371,7 +391,8 @@ declare
         'NUTERGIA', null, 'CARBO_VITAL', null, 'ERN', null, 'URIACH', null, 'BOIRON', null, 'BAYER', null,
         'FENIE', null, 'FARMACONSULTORES', null);
     c_claves constant text[] := array['version_f1', 'commit', 'sha_extracto_pio', 'resultado', 'causas', 'extractos',
-                                      'movimientos', 'casaciones', 'estado_vencimientos', 'estado_movimientos'];
+                                      'movimientos', 'casaciones', 'estado_vencimientos', 'estado_movimientos',
+                                      'cadena_saldos'];
     v_ej bigint;
     v_clave text;
     x jsonb;
@@ -430,10 +451,15 @@ begin
                 where jsonb_typeof(c) <> 'string' or c #>> '{}' !~ '^[A-Z0-9_:]+$') then
         raise exception 'PAYLOAD_CAUSA_INVALIDA';
     end if;
+    -- La cadena de saldos del extracto de PIO, comprobada por el F1 en local: sin 'OK', no se carga nada.
+    if p_payload->'cadena_saldos' is distinct from to_jsonb('OK'::text) then
+        raise exception 'CADENA_SALDOS_NO_OK';
+    end if;
 
-    insert into public.cf_banco_ejecuciones (version_f1, commit_codigo, sha_extracto_pio, resultado, causas)
+    insert into public.cf_banco_ejecuciones (version_f1, commit_codigo, sha_extracto_pio, resultado, causas,
+                                             cadena_saldos)
     values (p_payload->>'version_f1', p_payload->>'commit', p_payload->>'sha_extracto_pio', p_payload->>'resultado',
-            array(select c #>> '{}' from jsonb_array_elements(p_payload->'causas') c))
+            array(select c #>> '{}' from jsonb_array_elements(p_payload->'causas') c), p_payload->>'cadena_saldos')
     returning id into v_ej;
 
     -- Extractos: PIO obligatorio; de RITA, solo desde, hasta y ultimo saldo (D55-2).

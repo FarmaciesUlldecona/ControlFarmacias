@@ -1,8 +1,8 @@
 -- Rollback de la migracion 55: vuelve exactamente al estado de la 57. Borra las vistas, las funciones y las tablas del
 -- banco F2 (con lo que hayan guardado: casaciones, fotos, movimientos y extractos) y el rol cf_banco; cf_abonos_aplicacion()
 -- vuelve a la de la 57 (copiada literalmente) y se recalculan los abonos, de modo que los FIJADA vuelven a su aplicacion
--- calculada y queda su ABONO_REASIGNADO en el historial. Despues de la carga inicial, solo con la decision de Pio
--- (DISENO_55_F2.md, apartado 6). Falla cerrado si cf_banco tiene alguna sesion abierta. Idempotente. No nombra el rol
+-- calculada y queda su ABONO_REASIGNADO en el historial; cf_abonos_avisos vuelve a la de la 57. Borrar los datos del
+-- banco esta aceptado (DECISION DE PIO, 2026-12-30): solo en ventana, y se recargan desde los extractos. Falla cerrado si cf_banco tiene alguna sesion abierta. Idempotente. No nombra el rol
 -- del sistema.
 begin;
 
@@ -126,6 +126,16 @@ $$;
 comment on function public.cf_abonos_aplicacion() is
     'Migracion 57 (sobre la 56B): de que cargo de Dermofarm de PIO se resta cada abono, calculado en cada lectura '
     '(CALCULADA, NETO_NEGATIVO, REVISION, SIN_FACTURA_PENDIENTE); security invoker, la lee cf_lectura con su RLS.';
+
+-- 2 bis. cf_abonos_avisos como en la 57 (copiada literalmente de sql/migrations/57_cf_abonos_lectura_cf_lectura.sql,
+-- apartado 2; mismas columnas, sus permisos se conservan).
+create or replace view public.cf_abonos_avisos
+with (security_invoker = true) as
+select h.id as historial_id, h.factura_id as abono_factura_id, h.created_at, h.estado_anterior, h.estado_nuevo,
+       h.detalle->>'mensaje' as mensaje
+  from public.historial_facturas h
+ where h.evento = 'ABONO_REASIGNADO'
+ order by h.id;
 
 -- 3. Tablas del banco F2 (los triggers de solo insercion se van con ellas) y su funcion de trigger.
 drop table if exists public.cf_banco_estado_movimientos;
