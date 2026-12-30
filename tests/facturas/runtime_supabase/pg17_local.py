@@ -289,6 +289,8 @@ MIGRACION_56 = MIG / "56_cf_abonos_siguiente_factura.sql"
 ROLLBACK_56 = MIG / "56_cf_abonos_siguiente_factura.rollback.sql"
 MIGRACION_57 = MIG / "57_cf_abonos_lectura_cf_lectura.sql"
 ROLLBACK_57 = MIG / "57_cf_abonos_lectura_cf_lectura.rollback.sql"
+MIGRACION_55 = MIG / "55_cf_banco_f2.sql"
+ROLLBACK_55 = MIG / "55_cf_banco_f2.rollback.sql"
 
 
 # Norma de Pio (2BN-D): todo ensayo de despliegue se hace con un rol que imita al postgres de Supabase. Alli postgres
@@ -636,7 +638,7 @@ VARIANTES = ("16", "17", "16_rollback", "18", "17_rollback", "19", "20", "20_rol
              "35", "35_rollback", "36", "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback",
              "40", "40_rollback", "41", "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback",
              "47", "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
-             "54", "54_rollback", "52", "52_rollback", "56", "56_rollback", "57", "57_rollback")
+             "54", "54_rollback", "52", "52_rollback", "56", "56_rollback", "57", "57_rollback", "55", "55_rollback")
 
 
 def construir_plantilla(contenedor: str, variante: str) -> str:
@@ -689,6 +691,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
     veces; 56_rollback: 56 + rollback.
     57 (diseno B: la aplicacion de abonos la lee cf_lectura, funcion invoker): 56 + migracion 57 dos veces;
     57_rollback: 57 + rollback.
+    55 (banco F2: pagos del banco en la base y FIJADA; va despues de la 57, que exige): 57 + migracion 55 dos veces;
+    55_rollback: 55 + rollback.
     Idempotente: si la plantilla ya existe en el contenedor, se reutiliza.
     """
     assert variante in VARIANTES
@@ -702,7 +706,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                     "36_rollback", "37", "37_rollback", "38", "38_rollback", "39", "39_rollback", "40", "40_rollback", "41",
                     "41_rollback", "42", "42_rollback", "45", "45_rollback", "46", "46_rollback", "47",
                     "47_rollback", "48", "48_rollback", "49", "49_rollback", "50", "50_rollback", "51", "51_rollback",
-                    "54", "54_rollback", "52", "52_rollback", "56", "56_rollback", "57", "57_rollback"):
+                    "54", "54_rollback", "52", "52_rollback", "56", "56_rollback", "57", "57_rollback",
+                    "55", "55_rollback"):
         nombre = f"cf_plantilla_{variante}"
         base = construir_plantilla(contenedor, {"19": "18", "20": "19", "20_rollback": "20",
                                                  "21": "20", "21_rollback": "21",
@@ -737,7 +742,8 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
                                                  "54": "51", "54_rollback": "54",
                                                  "52": "54", "52_rollback": "52",
                                                  "56": "52", "56_rollback": "56",
-                                                 "57": "56", "57_rollback": "57"}[variante])
+                                                 "57": "56", "57_rollback": "57",
+                                                 "55": "57", "55_rollback": "55"}[variante])
         cerrar_sesiones(contenedor, base)  # CREATE DATABASE ... TEMPLATE exige que nadie este conectado al origen
         crear_base(contenedor, nombre, base)
         pg = _Pg(contenedor, nombre)
@@ -913,6 +919,11 @@ def construir_plantilla(contenedor: str, variante: str) -> str:
             pg.sql(MIGRACION_57.read_text(encoding="utf-8"))
         elif variante == "57_rollback":
             pg.sql(ROLLBACK_57.read_text(encoding="utf-8"))
+        elif variante == "55":
+            pg.sql(MIGRACION_55.read_text(encoding="utf-8"))
+            pg.sql(MIGRACION_55.read_text(encoding="utf-8"))
+        elif variante == "55_rollback":
+            pg.sql(ROLLBACK_55.read_text(encoding="utf-8"))
         else:
             pg.sql(ROLLBACK_54.read_text(encoding="utf-8"))
         cerrar_sesiones(contenedor, nombre)

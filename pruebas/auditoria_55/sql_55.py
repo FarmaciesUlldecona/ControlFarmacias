@@ -152,6 +152,14 @@ def problemas_politicas_lector(politicas: list[dict]) -> list[str]:
             for p in politicas]
 
 
+# Las funciones nuevas de sql/migrations/55_cf_banco_f2.sql (firma como la da oidvectortypes).
+FUNCIONES_NUEVAS_55 = (
+    "public.cf_banco_anular_casacion(bigint, text, text)",
+    "public.cf_banco_registrar_ejecucion(jsonb)",
+    "public.cf_banco_solo_insercion()",
+)
+
+
 def sql_execute_de(firmas) -> str:
     """Para cada firma (``public.nombre(tipos)``): si existe, si cf_lectura o PUBLIC tienen EXECUTE."""
     partes = ", ".join(
