@@ -16,6 +16,9 @@
 - S4 de Fedefarma (DECISION DE PIO, 2026-12-20: la liquidacion de intereses del capital social va a la cuenta de capital
   social, no pasa por el banco): el vencimiento marcado ``fuera_del_banco`` no se casa con ningun cargo ni cuenta como
   vencido sin cargo; queda FUERA_DEL_BANCO con su motivo.
+- 1.4.0 (migracion 55): ``excluir`` = movimientos ya casados en firme en la base; no se casan otra vez ni salen en los
+  estados. El resultado lleva ``candidatos``: por cargo AMBIGUO, los vencimientos posibles, y por vencimiento AMBIGUO,
+  los cargos posibles (la foto de la 55 los guarda). Los estados no cambian.
 """
 from __future__ import annotations
 
@@ -39,6 +42,8 @@ class Vencimiento:
     fecha: date
     importe: Decimal  # positivo = paga PIO; negativo = abono
     fuera_del_banco: str | None = None  # motivo (S4_CAPITAL_SOCIAL): no se busca en el banco
+    factura_id: str | None = None  # 1.4.0: clave del vencimiento en la base (factura_id, orden), para la 55
+    orden: int | None = None
 
 
 def laborables_despues(desde: date, hasta: date) -> int:
@@ -50,8 +55,10 @@ def laborables_despues(desde: date, hasta: date) -> int:
     return n
 
 
-def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
-    """``movimientos``: filas del registro (orden cronologico). Devuelve estados por vencimiento y por movimiento."""
+def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento],
+              excluir: frozenset[int] = frozenset()) -> dict:
+    """``movimientos``: filas del registro (orden cronologico). Devuelve estados por vencimiento y por movimiento.
+    ``excluir``: indices de movimientos ya casados en firme (1.4.0)."""
     if not movimientos:
         raise ValueError("SIN_MOVIMIENTOS")
     inicio = date.fromisoformat(movimientos[0]["fecha"])
@@ -59,7 +66,7 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
     fecha = [date.fromisoformat(m["fecha"]) for m in movimientos]
     importe = [Decimal(m["importe"]) for m in movimientos]
     cif_mov = {i: CIF_DE_CLASE[m["clase"]] for i, m in enumerate(movimientos)
-               if m["clase"] in CIF_DE_CLASE and "marca" not in m}
+               if m["clase"] in CIF_DE_CLASE and "marca" not in m and i not in excluir}
 
     est_v: dict[str, dict] = {}
     vivos = []
@@ -134,6 +141,8 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
         if otros:
             ambiguos_m.add(i)
             ambiguos_m.update(otros)
+            for k in otros:  # 1.4.0: el otro cargo tambien tiene como candidatos los vencimientos de esta suma
+                en_sumas.setdefault(k, set()).update(sols[0])
         elif all(usados[j] == {i} for j in sols[0]):
             casado_m[i] = {"paso": 2, "vencimientos": list(sols[0])}
             for j in sols[0]:
@@ -168,7 +177,7 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
 
     est_m = {}
     for i, m in enumerate(movimientos):
-        if m["clase"] not in CIF_DE_CLASE and "marca" not in m:
+        if (m["clase"] not in CIF_DE_CLASE and "marca" not in m) or i in excluir:
             continue
         if "marca" in m:
             est_m[i] = {"estado": m["marca"]}
@@ -178,4 +187,11 @@ def emparejar(movimientos: list[dict], vencimientos: list[Vencimiento]) -> dict:
             est_m[i] = {"estado": "AMBIGUO"}
         else:
             est_m[i] = {"estado": "SIN_VENCIMIENTO"}
-    return {"inicio": inicio.isoformat(), "fin": fin.isoformat(), "vencimientos": est_v, "movimientos": est_m}
+    # 1.4.0: candidatos de los ambiguos (los no casados), para la foto de la 55.
+    cand_amb_m = {i: sorted(j for j in cand_m.get(i, set()) | en_sumas.get(i, set()) if j not in casado_v)
+                  for i in sorted(ambiguos_m)}
+    cand_amb_v = {j: sorted(i for i in cif_mov if i not in casado_m
+                            and (j in cand_m.get(i, set()) or j in en_sumas.get(i, set())))
+                  for j in sorted(ambiguos_v)}
+    return {"inicio": inicio.isoformat(), "fin": fin.isoformat(), "vencimientos": est_v, "movimientos": est_m,
+            "candidatos": {"movimientos": cand_amb_m, "vencimientos": cand_amb_v}}

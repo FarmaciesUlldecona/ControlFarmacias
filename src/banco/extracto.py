@@ -99,6 +99,38 @@ def construir(cabecera: str, columnas, filas, nombre_fichero: str, farmacia_espe
     return Extracto(farmacia, list(reversed(movs)), fallos)
 
 
+@dataclass(frozen=True)
+class Resumen:
+    """1.4.0 (D55-2): de un extracto solo desde, hasta y ultimo saldo."""
+    desde: date | None
+    hasta: date | None
+    ultimo_saldo: Decimal | None
+    fallos: tuple[str, ...]
+
+
+def resumen_xls(ruta, farmacia_esperada: str, abrir=None) -> Resumen:
+    """Desde, hasta y ultimo saldo de un ``.xls`` (para RITA, D55-2). Lee solo las fechas (columnas 0 y 1), el importe
+    y el saldo (4 y 5), para comprobar el orden y la cadena de saldos: ni el concepto (2) ni «Más datos» (3)."""
+    import xlrd
+    from pathlib import Path
+
+    try:
+        libro = (abrir or xlrd.open_workbook)(str(ruta))
+        hoja = libro.sheet_by_index(0)
+        if hoja.nrows <= FILA_COLUMNAS:
+            return Resumen(None, None, None, ("SIN_MOVIMIENTOS",))
+        columnas = [hoja.cell_value(FILA_COLUMNAS, c) for c in range(min(hoja.ncols, 6))]
+        fecha = lambda x: xlrd.xldate.xldate_as_datetime(x, libro.datemode).date()  # noqa: E731
+        filas = [(fecha(hoja.cell_value(r, 0)), fecha(hoja.cell_value(r, 1)), "", hoja.cell_value(r, 4),
+                  hoja.cell_value(r, 5)) for r in range(FILA_COLUMNAS + 1, hoja.nrows)]
+        ext = construir(str(hoja.cell_value(0, 0)), columnas, filas, Path(ruta).name, farmacia_esperada)
+    except Exception:  # fichero ilegible: no se usa (fallo cerrado en quien llama)
+        return Resumen(None, None, None, ("ILEGIBLE",))
+    if not ext.valido:
+        return Resumen(None, None, None, tuple(ext.fallos))
+    return Resumen(ext.movimientos[0].fecha, ext.movimientos[-1].fecha, ext.movimientos[-1].saldo, ())
+
+
 def leer_xls(ruta, farmacia_esperada: str = "PIO", abrir=None) -> Extracto:
     """Lee el ``.xls`` (BIFF) con xlrd. ``abrir`` permite sustituir ``xlrd.open_workbook`` en los tests."""
     import xlrd

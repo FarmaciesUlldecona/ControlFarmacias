@@ -268,6 +268,32 @@ def test_rutas_cortas_tampoco_sacan_el_fichero(lectura_pg17, tmp_path, ruta):
     assert "X1" in md
 
 
+def test_linea_de_avisos_de_abonos_informativa_sin_causa(lectura_pg17, tmp_path):
+    """1.3.0 (DISENO_55_F2 §5.4; Pio 22/12): sin la vista (54), «la vista no existe»; con la 57 y sin avisos en la
+    ventana, «ninguno». Nunca es causa."""
+    pg = lectura_pg17("54")
+    pg.sql(FLAGS_ON)
+    _noche(pg, FECHA)
+    codigo, md, datos = _revisar(tmp_path)
+    assert (codigo, datos["causas"], datos["avisos_abonos"]) == (0, [], None)
+    assert "- Avisos de abonos reasignados: la vista no existe." in md
+    pg = lectura_pg17("57")
+    pg.sql(FLAGS_ON)
+    _noche(pg, FECHA)
+    codigo, md, datos = _revisar(tmp_path)
+    assert (codigo, datos["causas"], datos["avisos_abonos"]) == (0, [], [])
+    assert "- Avisos de abonos reasignados en la ventana: ninguno." in md
+
+
+def test_texto_de_la_linea_de_avisos_de_abonos():
+    modulo = _cargar("revisar_noche", ROOT / "pruebas/auditoria_noche/revisar_noche.py")
+    d = {"avisos_abonos": [["2700282621", "abono reasignado de 2026-08-05 a 2026-09-05", "2026-06-10 22:00:00+00"],
+                           [None, "", "2026-06-10 23:00:00+00"]]}
+    assert modulo.linea_avisos_abonos(d) == ("- Avisos de abonos reasignados en la ventana: 2: 2700282621: abono "
+                                             "reasignado de 2026-08-05 a 2026-09-05; -: .")
+    assert modulo.VERSION == "1.3.0"
+
+
 def test_la_salida_no_puede_ir_al_repositorio(lectura_pg17):
     lectura_pg17("51")
     modulo = _cargar("revisar_noche", ROOT / "pruebas/auditoria_noche/revisar_noche.py")

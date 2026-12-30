@@ -39,6 +39,12 @@ F = date(2026, 12, 1)
 dia = lambda n: F + timedelta(days=n)  # noqa: E731
 
 
+@pytest.fixture(autouse=True)
+def _sin_conexion_de_escritura(monkeypatch):
+    """1.4.0: ningun test de este fichero tiene la conexion de cf_banco (F1 en sombra)."""
+    monkeypatch.delenv("CONTROLFARMACIAS_BANCO_F2_DB_URL", raising=False)
+
+
 # --- extracto ---------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("cols", COLUMNAS)
@@ -498,8 +504,10 @@ def test_f1_salida_dentro_de_otro_repositorio_y_relativa(tmp_path, monkeypatch):
 
 
 def _base(vencs, **resumen):
-    return lambda: (vencs, {"origen": "BASE", "rol": "cf_lectura", "leidos": len(vencs), "vencimientos": len(vencs),
-                            "incompletos": 0, "sin_cif": 0, **resumen})
+    from src.banco.vencimientos_bd import Lectura
+
+    return lambda: Lectura(vencs, [], [], {"origen": "BASE", "rol": "cf_lectura", "leidos": len(vencs),
+                                           "vencimientos": len(vencs), "incompletos": 0, "sin_cif": 0, **resumen})
 
 
 def test_f1_con_vencimientos_de_la_base(tmp_path, monkeypatch):

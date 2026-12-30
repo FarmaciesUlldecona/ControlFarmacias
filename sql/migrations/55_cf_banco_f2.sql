@@ -161,7 +161,9 @@ create table if not exists public.cf_banco_estado_vencimientos (
         ('PENDIENTE', ''), ('VENCIDO_SIN_CARGO', ''), ('AMBIGUO', 'VARIAS_SOLUCIONES'),
         ('REVISAR_TRANSFERENCIA', 'POSIBLE_TRANSFERENCIA'), ('FUERA_DEL_BANCO', 'S4_CAPITAL_SOCIAL'),
         ('NETO_NEGATIVO', 'NETO_NEGATIVO_REVISAR'), ('FUERA_DEL_EXTRACTO', ''))),
-    check ((estado = 'AMBIGUO') = (cardinality(candidatos) >= 2)),
+    -- AMBIGUO con al menos 1 cargo posible: la duda puede estar en que vencimientos forman el cargo, con un solo cargo
+    -- (DECISION DE PIO, 2026-12-30).
+    check ((estado = 'AMBIGUO') = (cardinality(candidatos) >= 1)),
     check ((estado = 'REVISAR_TRANSFERENCIA') = (fecha_movimiento is not null))
 );
 
@@ -177,9 +179,15 @@ create table if not exists public.cf_banco_estado_movimientos (
     check ((estado, motivo) in (
         ('AMBIGUO', 'VARIAS_SOLUCIONES'), ('SIN_CASAR', 'SIN_VENCIMIENTO'), ('SIN_CASAR', 'IMPORTE_NO_CUADRA'),
         ('SIN_CASAR', 'PRESTAMO_ALLIANCE'), ('SIN_CASAR', 'POR_CUENTA_DE_RITA'), ('SIN_CASAR', 'ANTERIOR_AL_CORTE'),
-        ('SIN_CASAR', 'PROVEEDOR_SIN_VENCIMIENTOS'), ('SIN_CASAR', 'INGRESO_DE_PROVEEDOR'))),
+        ('SIN_CASAR', 'PROVEEDOR_SIN_VENCIMIENTOS'), ('SIN_CASAR', 'INGRESO_DE_PROVEEDOR'),
+        ('SIN_CASAR', 'INGRESO_CON_VENCIMIENTO_NEGATIVO'))),
     check ((motivo = 'IMPORTE_NO_CUADRA') = (diferencia is not null)),
-    check ((estado = 'AMBIGUO') = (jsonb_array_length(candidatos) >= 2))
+    -- Un ingreso de proveedor que casaria con un vencimiento negativo no se casa (la casacion es solo de cargos): va
+    -- sin casar con su motivo, en la bandeja, y el vencimiento queda pendiente; el resto se carga (DECISION DE PIO,
+    -- 2026-12-30). Lleva como candidatos los vencimientos con los que casaria.
+    check (motivo <> 'INGRESO_CON_VENCIMIENTO_NEGATIVO' or jsonb_array_length(candidatos) >= 1),
+    check ((estado = 'AMBIGUO') = (jsonb_array_length(candidatos) >= 1)
+           or motivo = 'INGRESO_CON_VENCIMIENTO_NEGATIVO')
 );
 
 -- Solo insercion: nadie (ni el propietario) cambia ni borra filas.
@@ -763,6 +771,20 @@ begin
                                      and v.orden = (c->>'vencimiento_orden')::integer)) then
             raise exception 'FOTO_CANDIDATOS_NO_PERMITIDOS';
         end if;
+        -- INGRESO_CON_VENCIMIENTO_NEGATIVO: el movimiento es un ingreso y cada candidato es un vencimiento negativo
+        -- (DECISION DE PIO, 2026-12-30: la defensa no queda solo del lado del F1).
+        if x->>'motivo' = 'INGRESO_CON_VENCIMIENTO_NEGATIVO' then
+            if not exists (select 1 from public.cf_banco_movimientos b where b.id = v_mov and b.importe > 0) then
+                raise exception 'INGRESO_NEGATIVO_MOVIMIENTO_NO_ES_INGRESO';
+            end if;
+            if exists (select 1 from jsonb_array_elements(v_cand_v) c
+                        where not exists (select 1 from public.facturas_vencimientos v
+                                           where v.factura_id = (c->>'factura_id')::uuid
+                                             and v.orden = (c->>'vencimiento_orden')::integer
+                                             and v.importe < 0)) then
+                raise exception 'INGRESO_NEGATIVO_CANDIDATO_NO_NEGATIVO';
+            end if;
+        end if;
         if exists (select 1 from public.cf_banco_estado_movimientos s
                     where s.ejecucion_id = v_ej and s.movimiento_id = v_mov) then
             raise exception 'FOTO_MOVIMIENTO_DUPLICADO';
@@ -912,12 +934,13 @@ create or replace view public.cf_banco_excepciones
 with (security_invoker = true) as
 select case when s.estado = 'AMBIGUO' then 'AMBIGUO'
             when s.motivo = 'SIN_VENCIMIENTO' then 'CARGO_SIN_VENCIMIENTO'
+            when s.motivo = 'INGRESO_CON_VENCIMIENTO_NEGATIVO' then 'INGRESO_CON_VENCIMIENTO_NEGATIVO'
             else 'IMPORTE_NO_CUADRA' end as tipo,
        s.cuenta, s.fecha, s.importe::numeric(14,2) as importe, null::uuid as factura_id,
        null::integer as vencimiento_orden, s.movimiento_id, s.clase, s.motivo, s.diferencia::numeric(14,2) as diferencia,
        s.ejecucion_id
   from public.cf_banco_movimientos_sin_casar s
- where s.estado = 'AMBIGUO' or s.motivo in ('SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA')
+ where s.estado = 'AMBIGUO' or s.motivo in ('SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'INGRESO_CON_VENCIMIENTO_NEGATIVO')
 union all
 select p.estado_banco, p.cuenta, coalesce(p.fecha_vencimiento, p.fecha_copiada),
        coalesce(p.importe, p.importe_copiado)::numeric(14,2), p.factura_id, p.vencimiento_orden, p.movimiento_id, null::text,

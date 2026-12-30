@@ -567,6 +567,76 @@ def test_ambiguo_y_transferencia_en_la_foto(pg55):
     assert tipos == ["AMBIGUO", "AMBIGUO", "AMBIGUO", "AMBIGUO", "REVISAR_TRANSFERENCIA"]
 
 
+def test_ambiguo_con_un_solo_candidato(pg55):
+    """DECISION DE PIO (2026-12-30): AMBIGUO con al menos 1 candidato; la duda puede estar en que vencimientos forman el
+    cargo (un cargo de 100,00 con tres vencimientos de 50,00: tres sumas posibles, un solo cargo)."""
+    vs = [_factura_base(pg55, f"F-{n}", [("2026-09-10", "50.00")], cif="A80904576") for n in "XYZ"]
+    m = _mov("2026-09-10", "-100.00", "100.00", clase="COFARES")
+    _flag(pg55)
+    estados = {(v, 1): {"estado": "AMBIGUO", "motivo": "VARIAS_SOLUCIONES", "candidatos": [_clave(m)]} for v in vs}
+    vc = [{"factura_id": v, "vencimiento_orden": 1} for v in vs]
+    estados_mov = {(m["fecha"], m["importe"]): {"estado": "AMBIGUO", "motivo": "VARIAS_SOLUCIONES", "candidatos": vc}}
+    _registrar(pg55, _payload(pg55, [m], estados=estados, estados_mov=estados_mov))
+    pagos = {p["factura_id"]: p for p in _vista(pg55, "cf_banco_pagos_vencimiento")}
+    assert all(pagos[v]["estado_banco"] == "AMBIGUO" and len(pagos[v]["candidatos"]) == 1 for v in vs)
+    # Un movimiento AMBIGUO con un solo vencimiento tambien se admite; sin ninguno, no.
+    m2 = _mov("2026-09-20", "-7.00", "93.00", clase="COFARES")
+    uno = {(m2["fecha"], m2["importe"]): {"estado": "AMBIGUO", "motivo": "VARIAS_SOLUCIONES", "candidatos": vc[:1]}}
+    _registrar(pg55, _payload(pg55, [m2], estados_mov=uno))
+    ninguno = {(m2["fecha"], m2["importe"]): {"estado": "AMBIGUO", "motivo": "VARIAS_SOLUCIONES", "candidatos": []}}
+    _falla(pg55, _payload(pg55, [m2], estados_mov=ninguno), "FOTO_MOVIMIENTO_ESTADO_NO_PERMITIDO")
+
+
+def test_ingreso_con_vencimiento_negativo_va_a_la_bandeja_y_el_resto_se_carga(pg55):
+    """DECISION DE PIO (2026-12-30): el ingreso que casaria con un vencimiento negativo va sin casar con
+    INGRESO_CON_VENCIMIENTO_NEGATIVO (con ese vencimiento como candidato, en la bandeja); el vencimiento queda
+    PENDIENTE y el resto de la carga se escribe."""
+    ids = _dermofarm_real(pg55)
+    neg = _factura_base(pg55, "R-NEG", [("2026-09-15", "-20.00")], cif="A80904576", tipo="ABONO")
+    ingreso = _mov("2026-09-15", "20.00", "7020.00", clase="COFARES")
+    _flag(pg55)
+    base = _carga_real(pg55, ids)
+    motivo = {(ingreso["fecha"], ingreso["importe"]): {
+        "estado": "SIN_CASAR", "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO",
+        "candidatos": [{"factura_id": neg, "vencimiento_orden": 1}]}}
+    p = _payload(pg55, base["movimientos"] + [ingreso], base["casaciones"], estados_mov=motivo)
+    r = _registrar(pg55, p)
+    assert r["casaciones"] == 3
+    sin = {s["importe"]: s for s in _vista(pg55, "cf_banco_movimientos_sin_casar")}
+    assert (sin[20.0]["estado"], sin[20.0]["motivo"]) == ("SIN_CASAR", "INGRESO_CON_VENCIMIENTO_NEGATIVO")
+    pagos = {x["factura_id"]: x for x in _vista(pg55, "cf_banco_pagos_vencimiento")}
+    assert pagos[neg]["estado_banco"] == "PENDIENTE"
+    assert ("INGRESO_CON_VENCIMIENTO_NEGATIVO", 20.0) in {
+        (e["tipo"], e["importe"]) for e in _vista(pg55, "cf_banco_excepciones")}
+
+
+def test_ingreso_con_vencimiento_negativo_sin_candidatos_falla_cerrado(pg55):
+    _factura_base(pg55, "R-NEG", [("2026-09-15", "-20.00")], cif="A80904576", tipo="ABONO")
+    ingreso = _mov("2026-09-15", "20.00", "7020.00", clase="COFARES")
+    _flag(pg55)
+    motivo = {(ingreso["fecha"], ingreso["importe"]): {"estado": "SIN_CASAR",
+                                                       "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO"}}
+    _falla(pg55, _payload(pg55, [ingreso], estados_mov=motivo), "FOTO_MOVIMIENTO_ESTADO_NO_PERMITIDO")
+
+
+def test_ingreso_con_vencimiento_negativo_lo_comprueba_tambien_la_rpc(pg55):
+    """DECISION DE PIO (2026-12-30): la RPC exige que el movimiento sea un ingreso (importe > 0) y que cada candidato sea
+    un vencimiento negativo; no se fia solo del F1."""
+    neg = _factura_base(pg55, "R-NEG", [("2026-09-15", "-20.00")], cif="A80904576", tipo="ABONO")
+    pos = _factura_base(pg55, "F-POS", [("2026-09-15", "20.00")], cif="A80904576")
+    _flag(pg55)
+    cargo = _mov("2026-09-15", "-20.00", "6980.00", clase="COFARES")
+    con_neg = {(cargo["fecha"], cargo["importe"]): {"estado": "SIN_CASAR", "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO",
+                                                    "candidatos": [{"factura_id": neg, "vencimiento_orden": 1}]}}
+    _falla(pg55, _payload(pg55, [cargo], estados_mov=con_neg), "INGRESO_NEGATIVO_MOVIMIENTO_NO_ES_INGRESO")
+    ingreso = _mov("2026-09-15", "20.00", "7020.00", clase="COFARES")
+    for candidatos in ([{"factura_id": pos, "vencimiento_orden": 1}],
+                       [{"factura_id": neg, "vencimiento_orden": 1}, {"factura_id": pos, "vencimiento_orden": 1}]):
+        con_pos = {(ingreso["fecha"], ingreso["importe"]): {
+            "estado": "SIN_CASAR", "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO", "candidatos": candidatos}}
+        _falla(pg55, _payload(pg55, [ingreso], estados_mov=con_pos), "INGRESO_NEGATIVO_CANDIDATO_NO_NEGATIVO")
+
+
 # --------------------------------------------------------------------------- anulacion
 
 def test_anular_solo_el_propietario_y_el_abono_vuelve_a_calculada(pg55):

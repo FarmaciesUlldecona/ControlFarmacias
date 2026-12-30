@@ -21,6 +21,9 @@ Causas de ATENCIÓN (cualquiera):
   ``banco_<dia siguiente>.md`` de ``C:\\ControlFarmacias\\informes_banco`` que falta o cuya primera linea no es ni
   «BANCO OK» ni «ATENCIÓN: …». La ATENCIÓN del banco se muestra en el informe de la noche, pero no es causa.
 
+Informativo, nunca causa (1.3.0, DISENO_55_F2 §5.4; Pio 22/12): una linea con los avisos ABONO_REASIGNADO de
+``cf_abonos_avisos`` creados en la ventana (numero del abono y mensaje).
+
 Uso: revisar_noche.py <AAAA-MM-DD> <carpeta_salida>   (escribe noche_<fecha>.json y noche_<fecha>.md fuera del repo)
 """
 from __future__ import annotations
@@ -37,7 +40,7 @@ sys.path.insert(0, str(ROOT / "pruebas/auditoria_54"))
 import auditoria_readonly as ar  # noqa: E402
 import sql_54 as S  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 FLAGS_NOCHE = [True, True, False, "{PIO}"]
 TAREAS_NOCHE = ar.TAREAS_ESPERADAS + (ar.TAREA_CASHFLOW,)
 # 1.1.0 (DECISION DE PIO 2026-12-20): la tarea del banco F1 en sombra (07:00) sale en la revision de cada manana. Sin
@@ -126,6 +129,13 @@ def leer(fecha: date):
             "select accion, count(*) from public.albaranes_cambios where farmacia = 'PIO' "
             f"and {en_ventana('detectado_at')} group by 1 order by 1")]
         out["migracion_54"] = l.valor("select to_regprocedure('public.cf_normalizar_cif(text)') is not null")
+        # 1.3.0 (DISENO_55_F2 §5.4; Pio 22/12): avisos ABONO_REASIGNADO nuevos en la ventana, informativos. La vista de
+        # la 56/57 (con la 55, sin el paso de CALCULADA a FIJADA que no cambia nada); numero del abono y mensaje.
+        out["avisos_abonos"] = ([list(r) for r in l.filas(
+            "select f.numero_factura, left(coalesce(a.mensaje, ''), 200), a.created_at::text "
+            "from public.cf_abonos_avisos a left join public.facturas f on f.id = a.abono_factura_id "
+            f"where {en_ventana('a.created_at')} order by a.historial_id")]
+            if l.valor("select to_regclass('public.cf_abonos_avisos') is not null") else None)
         return out
 
     return _leer
@@ -261,8 +271,19 @@ def informe(fecha: date, d: dict, c: list[str]) -> str:
                f"- Albaranes de PIO: {d['albaranes'][0]} (último {d['albaranes'][1]}); cambios en la ventana: "
                f"{d['cambios_albaranes'] or 'ninguno'}.",
                f"- Tareas: {[(t['nombre'], t['estado'], t.get('resultado')) for t in d['tareas'].get('tareas', [])]}.",
-               linea_banco(d)]
+               linea_banco(d), linea_avisos_abonos(d)]
     return "\n".join(lineas) + "\n"
+
+
+def linea_avisos_abonos(d: dict) -> str:
+    """1.3.0: informativa, nunca causa (Pio 22/12)."""
+    avisos = d.get("avisos_abonos")
+    if avisos is None:
+        return "- Avisos de abonos reasignados: la vista no existe."
+    if not avisos:
+        return "- Avisos de abonos reasignados en la ventana: ninguno."
+    return (f"- Avisos de abonos reasignados en la ventana: {len(avisos)}: "
+            + "; ".join(f"{a[0] or '-'}: {a[1]}" for a in avisos) + ".")
 
 
 def revisar(fecha: date, carpeta: Path, informes_banco: Path = INFORMES_BANCO) -> int:

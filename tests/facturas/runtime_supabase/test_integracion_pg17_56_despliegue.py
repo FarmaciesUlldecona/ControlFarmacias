@@ -90,8 +90,14 @@ def ensayo(contenedor_tcp, monkeypatch):  # noqa: F811
     """Base "52" (estado productivo) en el contenedor TCP; las lecturas de la puerta del 2AT van a ella (READ_ONLY
     REPEATABLE READ, mismo _Lector) y las tareas se simulan. Las conexiones de escritura (despliegue y promover) usan
     el rol que imita al postgres de Supabase."""
+    return preparar_ensayo(contenedor_tcp, monkeypatch, "52")
+
+
+def preparar_ensayo(contenedor_tcp, monkeypatch, plantilla: str):  # noqa: F811
+    """Lo de ``ensayo`` sobre otra plantilla (la 55 lo usa con la "57",
+    tests/facturas/runtime_supabase/test_integracion_pg17_55_despliegue.py)."""
     nombre, puerto, _ = contenedor_tcp
-    pg = base_desde(nombre, pgl.construir_plantilla(nombre, "52"))
+    pg = base_desde(nombre, pgl.construir_plantilla(nombre, plantilla))
     rol = pgl.rol_supabase(nombre)
     sys.path.insert(0, str(ROOT / "tmp_pg_probe_deps"))
     import dotenv

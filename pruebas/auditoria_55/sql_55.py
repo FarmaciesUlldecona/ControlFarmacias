@@ -184,3 +184,207 @@ def problemas_funciones_nuevas(estado: dict) -> list[str]:
         if e["public"]:
             problemas.append(f"EXECUTE_DE_PUBLIC:{firma}")
     return problemas
+
+
+# --------------------------------------------------------------------------- objetos de la 55 (despliegue)
+# Segunda parte (2026-12-30): lo que comprueban el preflight, desplegar_55 y el postcheck sobre los objetos de
+# sql/migrations/55_cf_banco_f2.sql. La 57 aplicada se comprueba con pruebas/auditoria_57/sql_57.py (problemas_57).
+
+RUTA = "sql/migrations/55_cf_banco_f2.sql"
+RUTA_ROLLBACK = "sql/migrations/55_cf_banco_f2.rollback.sql"
+ROL_BANCO = "cf_banco"
+RPC = "public.cf_banco_registrar_ejecucion(jsonb)"
+ANULAR = "public.cf_banco_anular_casacion(bigint, text, text)"
+FUNCION_TRIGGER = "public.cf_banco_solo_insercion()"
+FUNCION_ABONOS = "public.cf_abonos_aplicacion()"
+TABLAS_LECTURA = ("cf_banco_ejecuciones", "cf_banco_extractos", "cf_banco_movimientos", "cf_banco_casaciones",
+                  "cf_banco_casacion_lineas", "cf_banco_anulaciones", "cf_banco_estado_vencimientos",
+                  "cf_banco_estado_movimientos")
+TABLA_FLAG = "cf_banco_configuracion"
+VISTAS_BANCO = ("cf_banco_pagos_vencimiento", "cf_banco_recibos", "cf_banco_movimientos_sin_casar",
+                "cf_banco_ultimo_extracto", "cf_banco_excepciones")
+VISTA_AVISOS = "cf_abonos_avisos"  # de la 57; la 55 la redefine con las mismas columnas
+SECUENCIAS = 3  # identidad de cf_banco_ejecuciones, cf_banco_movimientos y cf_banco_casaciones
+POLITICAS = tuple(f"{t}_lectura_select" for t in TABLAS_LECTURA)
+TRIGGERS_BANCO = tuple(f"{t}.{t}_{s}" for t in TABLAS_LECTURA for s in ("solo_insercion", "sin_truncate"))
+CONFIG_ROL_BANCO = ["idle_in_transaction_session_timeout=60s", "statement_timeout=120s"]
+LIMITE_CONEXIONES_BANCO = 2
+
+_ES_55_REL = "(c.relname like 'cf\\_banco\\_%' or c.relname = 'cf_abonos_avisos')"
+_ES_55_FUN = "(p.proname like 'cf\\_banco\\_%' or p.proname = 'cf_abonos_aplicacion')"
+
+
+def _beneficiarios(acl: str, propietario: str) -> str:
+    return (f"(select coalesce(jsonb_object_agg(g.nombre, g.privs), '{{}}'::jsonb) from ("
+            f"   select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as nombre, "
+            f"          jsonb_agg(a.privilege_type order by a.privilege_type) as privs "
+            f"     from aclexplode({acl}) a where a.grantee <> {propietario} group by 1) g)")
+
+
+def sql_estado_55() -> str:
+    """Los objetos de la 55 (y los dos de la 57 que redefine): funciones, relaciones, politicas, triggers y el rol
+    cf_banco. El flag se lee aparte (``SQL_FLAG``), solo si su tabla existe."""
+    fun_acl = "coalesce(p.proacl, acldefault('f', p.proowner))"
+    rel_acl = "coalesce(c.relacl, acldefault(case when c.relkind = 'S' then 's' else 'r' end::\"char\", c.relowner))"
+    return (
+        "select jsonb_build_object("
+        "'funciones', (select coalesce(jsonb_object_agg(x.firma, x.datos), '{}'::jsonb) from ("
+        f"  select {_firma()} as firma, jsonb_build_object('definer', p.prosecdef, "
+        "     'propietario', pg_get_userbyid(p.proowner), 'config', coalesce(array_to_string(p.proconfig, ','), ''), "
+        "     'definicion', md5(replace(pg_get_functiondef(p.oid), E'\\r\\n', E'\\n')), "
+        f"     'beneficiarios', {_beneficiarios(fun_acl, 'p.proowner')}) as datos "
+        "  from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+        f"  where n.nspname = 'public' and {_ES_55_FUN}) x), "
+        "'relaciones', (select coalesce(jsonb_object_agg(c.relname, jsonb_build_object('tipo', c.relkind::text, "
+        "     'propietario', pg_get_userbyid(c.relowner), 'rls', c.relrowsecurity, "
+        "     'opciones', coalesce(array_to_string(c.reloptions, ','), ''), "
+        "     'definicion', case when c.relkind = 'v' then md5(pg_get_viewdef(c.oid)) end, "
+        f"     'beneficiarios', {_beneficiarios(rel_acl, 'c.relowner')})), '{{}}'::jsonb) "
+        "  from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'S') "
+        f"   and {_ES_55_REL}), "
+        "'politicas', (select coalesce(jsonb_agg(jsonb_build_object('tabla', p.tablename, 'politica', p.policyname, "
+        "     'cmd', p.cmd, 'roles', to_jsonb(p.roles), 'qual', p.qual) order by p.tablename, p.policyname), "
+        "     '[]'::jsonb) from pg_policies p where p.schemaname = 'public' and p.tablename like 'cf\\_banco\\_%'), "
+        "'triggers', (select coalesce(jsonb_agg(c.relname || '.' || t.tgname order by c.relname, t.tgname), "
+        "     '[]'::jsonb) from pg_trigger t join pg_class c on c.oid = t.tgrelid "
+        "  where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and c.relname like 'cf\\_banco\\_%'), "
+        "'rol', (select jsonb_build_object('login', r.rolcanlogin, 'superuser', r.rolsuper, "
+        "     'createrole', r.rolcreaterole, 'createdb', r.rolcreatedb, 'bypassrls', r.rolbypassrls, "
+        "     'replication', r.rolreplication, 'inherit', r.rolinherit, 'limite', r.rolconnlimit, "
+        "     'config', (select coalesce(jsonb_agg(x order by x), '[]'::jsonb) from unnest(r.rolconfig) x), "
+        "     'miembro_de', (select coalesce(jsonb_agg(pg_get_userbyid(m.roleid) order by 1), '[]'::jsonb) "
+        "                    from pg_auth_members m where m.member = r.oid), "
+        "     'miembros', (select coalesce(jsonb_agg(jsonb_build_object('rol', pg_get_userbyid(m.member), "
+        "                    'admin', m.admin_option, 'inherit', m.inherit_option, 'set', m.set_option) "
+        "                    order by pg_get_userbyid(m.member)), '[]'::jsonb) "
+        "                    from pg_auth_members m where m.roleid = r.oid)) "
+        f"  from pg_roles r where r.rolname = '{ROL_BANCO}'))::text")
+
+
+SQL_FLAG = f"select escritura from public.{TABLA_FLAG} where id"
+
+
+def problemas_sin_55(e: dict) -> list[str]:
+    """Antes de la ventana: ningun objeto del banco F2 ni el rol cf_banco."""
+    problemas = [f"MIGRACION_55_YA_PRESENTE:{f}" for f in sorted(e["funciones"]) if f != FUNCION_ABONOS]
+    problemas += [f"MIGRACION_55_YA_PRESENTE:{r}" for r in sorted(e["relaciones"]) if r != VISTA_AVISOS]
+    if e["rol"] is not None:
+        problemas.append(f"ROL_YA_EXISTE:{ROL_BANCO}")
+    return problemas
+
+
+def problemas_55(e: dict, flag) -> list[str]:
+    """La 55 aplicada como la deja su migracion: lo justo para cf_banco y cf_lectura, y nada para nadie mas."""
+    problemas: list[str] = []
+    f = e["funciones"]
+    esperadas = {RPC: {ROL_BANCO: ["EXECUTE"]}, ANULAR: {}, FUNCION_TRIGGER: {}, FUNCION_ABONOS: {LECTOR: ["EXECUTE"]}}
+    for firma in sorted(set(f) - set(esperadas)):
+        problemas.append(f"FUNCION_NO_ESPERADA:{firma}")
+    for firma, beneficiarios in esperadas.items():
+        datos = f.get(firma)
+        if datos is None:
+            problemas.append(f"FUNCION_AUSENTE:{firma}")
+            continue
+        if datos["beneficiarios"] != beneficiarios:
+            problemas.append(f"BENEFICIARIOS_NO_PERMITIDOS:{firma}")
+        if datos["definer"] != (firma == RPC):
+            problemas.append(f"SEGURIDAD_NO_ESPERADA:{firma}")
+    if RPC in f and "search_path=public, pg_temp" not in f[RPC]["config"]:
+        problemas.append(f"SEARCH_PATH_NO_FIJADO:{RPC}")
+    r = e["relaciones"]
+    tablas = {t: {LECTOR: ["SELECT"]} for t in TABLAS_LECTURA} | {TABLA_FLAG: {}}
+    vistas = {v: {LECTOR: ["SELECT"]} for v in VISTAS_BANCO + (VISTA_AVISOS,)}
+    secuencias = sorted(n for n, d in r.items() if d["tipo"] == "S")
+    for nombre in sorted(set(r) - set(tablas) - set(vistas) - set(secuencias)):
+        problemas.append(f"RELACION_NO_ESPERADA:{nombre}")
+    for nombre, beneficiarios in (tablas | vistas).items():
+        datos = r.get(nombre)
+        if datos is None:
+            problemas.append(f"RELACION_AUSENTE:{nombre}")
+            continue
+        if datos["beneficiarios"] != beneficiarios:
+            problemas.append(f"PRIVILEGIOS_NO_PERMITIDOS:{nombre}")
+        if nombre in tablas and (datos["tipo"] != "r" or not datos["rls"]):
+            problemas.append(f"TABLA_SIN_RLS:{nombre}")
+        if nombre in vistas and (datos["tipo"] != "v" or datos["opciones"] != "security_invoker=true"):
+            problemas.append(f"VISTA_SIN_SECURITY_INVOKER:{nombre}")
+    if len(secuencias) != SECUENCIAS:
+        problemas.append(f"SECUENCIAS_NO_ESPERADAS:{len(secuencias)}")
+    for nombre in secuencias:
+        if r[nombre]["beneficiarios"]:
+            problemas.append(f"PRIVILEGIOS_NO_PERMITIDOS:{nombre}")
+    politicas = {p["politica"]: p for p in e["politicas"]}
+    if set(politicas) != set(POLITICAS):
+        problemas.append("POLITICAS_NO_ESPERADAS:" + ",".join(sorted(set(politicas) ^ set(POLITICAS))))
+    for nombre, p in sorted(politicas.items()):
+        if p["cmd"] != "SELECT" or p["roles"] != [LECTOR]:
+            problemas.append(f"POLITICA_NO_ESPERADA:{nombre}")
+    if sorted(e["triggers"]) != sorted(TRIGGERS_BANCO):
+        problemas.append(f"TRIGGERS_NO_ESPERADOS:{len(e['triggers'])}")
+    if flag is not False:
+        problemas.append(f"FLAG_NO_APAGADO:{flag}")
+    rol = e["rol"]
+    if rol is None:
+        problemas.append(f"ROL_AUSENTE:{ROL_BANCO}")
+    else:
+        if not rol["login"] or any(rol[k] for k in ("superuser", "createrole", "createdb", "bypassrls",
+                                                       "replication", "inherit")):
+            problemas.append(f"ATRIBUTOS_DE_ROL_NO_ESPERADOS:{ROL_BANCO}")
+        if rol["limite"] != LIMITE_CONEXIONES_BANCO or rol["config"] != CONFIG_ROL_BANCO:
+            problemas.append(f"LIMITES_DE_ROL_NO_ESPERADOS:{ROL_BANCO}")
+        if rol["miembro_de"]:
+            problemas.append(f"{ROL_BANCO.upper()}_MIEMBRO_DE:" + ",".join(rol["miembro_de"]))
+        for m in rol["miembros"]:
+            if m["inherit"] or m["set"]:
+                problemas.append(f"MIEMBRO_CON_PERMISOS_DE_{ROL_BANCO.upper()}:{m['rol']}")
+    nuevos = [d["propietario"] for n, d in f.items() if n != FUNCION_ABONOS] + \
+        [d["propietario"] for n, d in r.items() if n != VISTA_AVISOS]
+    if len(set(nuevos)) > 1:
+        problemas.append("OBJETOS_CON_VARIOS_PROPIETARIOS")
+    return problemas
+
+
+# Huella del esquema public sin los objetos de la 55 ni los dos de la 57 que redefine (esos van uno a uno): md5 por
+# componente y total. Incluye las definiciones del resto de vistas y los roles (sin cf_banco) con sus pertenencias.
+_FUERA_REL = "relname not like 'cf\\_banco\\_%'"
+SQL_HUELLA = (
+    "with c as (select jsonb_build_object("
+    "'columnas', (select md5(coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || "
+    "  is_nullable || ':' || coalesce(column_default, ''), '|' order by table_name, ordinal_position), '')) "
+    "  from information_schema.columns where table_schema = 'public' and table_name not like 'cf\\_banco\\_%'),"
+    "'relaciones', (select md5(coalesce(string_agg(c.relname || ':' || c.relkind::text || ':' || "
+    "  c.relrowsecurity || ':' || coalesce(c.relacl::text, '') || ':' || pg_get_userbyid(c.relowner) || ':' || "
+    "  coalesce(array_to_string(c.reloptions, ','), ''), '|' order by c.relname), '')) "
+    f"  from pg_class c where c.relnamespace = 'public'::regnamespace and c.{_FUERA_REL}),"
+    "'vistas', (select md5(coalesce(string_agg(c.relname || ':' || md5(pg_get_viewdef(c.oid)), '|' "
+    "  order by c.relname), '')) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' "
+    f"  and c.{_FUERA_REL} and c.relname <> '{VISTA_AVISOS}'),"
+    "'restricciones', (select md5(coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || "
+    "  pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname), '')) from pg_constraint "
+    "  where connamespace = 'public'::regnamespace and conrelid::regclass::text not like 'cf\\_banco\\_%'),"
+    "'politicas', (select md5(coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || "
+    "  roles::text || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), '|' order by tablename, policyname), "
+    "  '')) from pg_policies where schemaname = 'public' and tablename not like 'cf\\_banco\\_%'),"
+    "'triggers', (select md5(coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ':' || "
+    "  pg_get_triggerdef(oid), '|' order by tgrelid::regclass::text, tgname), '')) from pg_trigger "
+    "  where not tgisinternal and tgrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace "
+    f"    and {_FUERA_REL})),"
+    "'funciones', (select md5(coalesce(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)) "
+    "  || ':' || coalesce(p.proacl::text, '') || ':' || pg_get_userbyid(p.proowner), '|' "
+    "  order by p.oid::regprocedure::text), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace "
+    "  and p.prokind in ('f', 'p') and p.proname not like 'cf\\_banco\\_%' and p.proname <> 'cf_abonos_aplicacion'),"
+    "'roles', (select md5(coalesce(string_agg(r.rolname || ':' || r.rolsuper || r.rolinherit || r.rolcreaterole || "
+    "  r.rolcreatedb || r.rolcanlogin || r.rolreplication || r.rolbypassrls || ':' || r.rolconnlimit || ':' || "
+    "  coalesce(array_to_string(r.rolconfig, ','), ''), '|' order by r.rolname), '')) from pg_roles r "
+    f"  where r.rolname <> '{ROL_BANCO}'),"
+    "'pertenencias', (select md5(coalesce(string_agg(pg_get_userbyid(m.roleid) || '>' || pg_get_userbyid(m.member) "
+    "  || ':' || m.admin_option || m.inherit_option || m.set_option, '|' "
+    "  order by pg_get_userbyid(m.roleid), pg_get_userbyid(m.member)), '')) from pg_auth_members m "
+    f"  where pg_get_userbyid(m.roleid) <> '{ROL_BANCO}' and pg_get_userbyid(m.member) <> '{ROL_BANCO}')"
+    ") as h) "
+    "select (h || jsonb_build_object('total', md5(h::text)))::text from c")
+
+SQL_DEFAULT_ACL = (
+    "select coalesce(jsonb_agg(jsonb_build_array(d.defaclrole::regrole::text, "
+    "coalesce(d.defaclnamespace::regnamespace::text, ''), d.defaclobjtype::text, d.defaclacl::text) "
+    "order by 1, 2, 3), '[]'::jsonb)::text from pg_default_acl d")

@@ -1946,12 +1946,18 @@ antes con la imitación del `postgres` de Supabase.
   - Solo el extracto de PIO. **Cada extracto se reconoce por la terminación de su cuenta, no por el nombre del
     fichero (DECISIÓN DE PIO, 2026-12-22; `f1.py` 1.3.0): 0048 = PIO, 7723 = RITA.** En la carpeta del banco solo
     `.xls`: si el nombre nombra una farmacia (PIO, RITA o un número que acaba en 0048 o 7723), esa; si no nombra
-    ninguna, se lee solo la celda de la cabecera para sacar la cuenta (el de RITA nombrado como tal no se abre; de RITA
-    nunca se leen movimientos). Exactamente uno de PIO y como mucho uno de RITA; otro fichero, uno sin cuenta
+    ninguna, se lee solo la celda de la cabecera para sacar la cuenta (en la 1.3.0, el de RITA nombrado como tal no se
+    abre y de RITA nunca se leen movimientos; desde la 1.4.0, solo lo que permite D55-2, abajo). Exactamente uno de PIO y como mucho uno de RITA; otro fichero, uno sin cuenta
     reconocida, un nombre con dos farmacias o dos de la misma cuenta: fallo cerrado (`FICHERO_NO_RECONOCIDO`,
     `FICHERO_PIO_NO_UNICO`, `FICHERO_RITA_NO_UNICO`). Manda la cuenta de la cabecera (0048); el nombre, si nombra una
     farmacia, tiene que coincidir con ella. Columnas en castellano o en catalán; fechas descendentes y saldo
     encadenado. Nunca se lee la columna «Más datos» / «Més dades».
+  - **Extracto de RITA: solo desde, hasta y último saldo (D55-2, DECISIÓN DE PIO, 2026-12-29; `f1.py` 1.4.0,
+    `extracto.resumen_xls`).** Del extracto de RITA solo salen la fecha desde, la fecha hasta y el último saldo, para el
+    payload de la 55. Sus filas se leen solo para calcularlos (fecha, fecha valor, importe y saldo, con la misma
+    validación que el de PIO): nunca el concepto ni «Más datos» / «Més dades», y no se guarda ningún movimiento de
+    RITA, ni en el registro ni en el payload ni en el informe. Si no se puede leer o no valida, no se usa: sin ATENCIÓN
+    y con una línea en el informe (decisión de Pio del 2026-12-30).
   - Extracto cada decena (F1-1). Cada extracto nuevo se une al registro solo si el tramo solapado coincide
     movimiento a movimiento y por orden (fecha, fecha valor, importe y saldo) y el saldo encadena en la costura
     (obligatorio); sin solape, solape distinto o más de un encaje: no se une (fallo cerrado). El mismo fichero que la

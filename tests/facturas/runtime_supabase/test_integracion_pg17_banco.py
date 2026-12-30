@@ -25,20 +25,30 @@ from src.banco import vencimientos_bd as vb  # noqa: E402
 CLAVE_LOCAL = "local-only-banco"
 
 
-@pytest.fixture
-def base_banco(contenedor_tcp):  # noqa: F811
-    nombre, puerto, _ = contenedor_tcp
+def _base(contenedor, plantilla: str):
+    nombre, puerto, _ = contenedor
     sys.path.insert(0, str(ROOT / "tmp_pg_probe_deps"))
     import psycopg2
 
     real = getattr(psycopg2, "_connect_original_2az", psycopg2.connect)
-    pg = base_desde(nombre, pgl.construir_plantilla(nombre, "54"))
+    pg = base_desde(nombre, pgl.construir_plantilla(nombre, plantilla))
     pg.sql(f"alter role cf_lectura password {_lit(CLAVE_LOCAL)}")
 
     def conectar(usuario="cf_lectura", clave=CLAVE_LOCAL):
         return real(host="127.0.0.1", port=puerto, dbname=pg.db, user=usuario, password=clave, connect_timeout=10)
 
     return pg, conectar, pgl.rol_supabase(nombre)
+
+
+@pytest.fixture
+def base_banco(contenedor_tcp):  # noqa: F811
+    """1.4.0: la plantilla 57 (el estado de produccion: cf_vencimientos_con_abonos legible por cf_lectura)."""
+    return _base(contenedor_tcp, "57")
+
+
+@pytest.fixture
+def base_banco_55(contenedor_tcp):  # noqa: F811
+    return _base(contenedor_tcp, "55")
 
 
 def _factura(pg, farmacia, cif, numero, vencimientos, datos="{}"):
@@ -69,12 +79,47 @@ def test_lee_solo_pio_con_cf_lectura_en_solo_lectura(base_banco):
     _factura(pg, "PIO", "esa-50004324", "PIO-1", [("2026-12-10", "100.50"), ("2026-12-20", "-30.00")])
     _factura(pg, "PIO", "A80904576", "PIO-2", [(None, "5.00")])
     _factura(pg, "RITA", "A80904576", "RITA-1", [("2026-12-10", "77.00")])
-    vencs, resumen = vb.leer(conectar())
-    assert sorted((v.factura, v.proveedor_cif, v.fecha, v.importe) for v in vencs) == [
-        ("PIO-1", "A50004324", date(2026, 12, 10), Decimal("100.50")),
-        ("PIO-1", "A50004324", date(2026, 12, 20), Decimal("-30.00"))]
+    lectura = vb.leer(conectar())
+    vencs, resumen = lectura
+    assert sorted((v.factura, v.proveedor_cif, v.fecha, v.importe, v.orden) for v in vencs) == [
+        ("PIO-1", "A50004324", date(2026, 12, 10), Decimal("100.50"), 1),
+        ("PIO-1", "A50004324", date(2026, 12, 20), Decimal("-30.00"), 2)]
+    assert all(v.id == f"{v.factura_id}#{v.orden}" for v in vencs)
     assert resumen == {"origen": "BASE", "rol": "cf_lectura", "leidos": 3, "vencimientos": 2, "incompletos": 1,
-                       "sin_cif": 0, "s4_capital_social": 0}
+                       "sin_numero": 0, "sin_cif": 0, "s4_capital_social": 0, "abonos_aplicados": 0,
+                       "migracion_55": False, "casaciones_firmes": 0}
+    assert lectura.abonos == [] and lectura.firmes == []
+
+
+def test_lee_los_abonos_calculados_con_cf_lectura(base_banco):
+    """La vista de la 57 con cf_lectura: el abono de Dermofarm sale CALCULADA en el dia de su cargo."""
+    from test_integracion_pg17_56 import _abono_promovido, _factura_base
+
+    pg, conectar, _ = base_banco
+    fid = _factura_base(pg, "2001475903", [("2026-08-05", "268.96")])
+    _abono_promovido(pg, "2700282621", total="109,36", fecha="17/07/2026")
+    lectura = vb.leer(conectar())
+    assert [(a.numero, a.fecha_aplicacion, a.importe, a.estado, a.facturas_destino) for a in lectura.abonos] == [
+        ("2700282621", date(2026, 8, 5), Decimal("-109.36"), "CALCULADA", (fid,))]
+    assert [v.factura for v in lectura.vencimientos] == ["2001475903"]
+
+
+def test_tras_la_55_lee_las_casaciones_firmes_y_los_abonos_fijados(base_banco_55):
+    """Con la carga real de la 55 (paso NETO y paso 1), cf_lectura ve las 3 casaciones firmes con sus vencimientos y
+    los dos abonos FIJADA (el F1 los ignora: ya estan casados)."""
+    from test_integracion_pg17_55 import _carga_real, _dermofarm_real, _flag, _registrar
+
+    pg, conectar, _ = base_banco_55
+    ids = _dermofarm_real(pg)
+    _flag(pg)
+    _registrar(pg, _carga_real(pg, ids))
+    pg.sql("reset role")
+    lectura = vb.leer(conectar())
+    assert lectura.resumen["migracion_55"] is True and len(lectura.firmes) == 3
+    assert sorted(f.paso for f in lectura.firmes) == ["1", "NETO", "NETO"]
+    assert {fv for f in lectura.firmes for fv in f.vencimientos} == {(ids[n], 1) for n in ids}
+    assert {a.estado for a in lectura.abonos} == {"FIJADA"}
+    assert {f.movimiento[2] for f in lectura.firmes} == {"-118.12", "-344.60", "-159.60"}
 
 
 def test_s4_de_fedefarma_por_la_marca_de_servicio_de_la_48(base_banco):

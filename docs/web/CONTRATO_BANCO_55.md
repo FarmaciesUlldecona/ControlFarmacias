@@ -79,7 +79,7 @@ fecha o importe, o aún no ha habido ninguna ejecución. No es un error ni un es
 | `paso` | text | cómo casó: `1` (uno a uno), `2` (por suma del mismo proveedor y día), `NETO` (factura − abono), `BRUTO_SIN_ABONO` (la factura entera, el abono no se descontó). Solo en los dos `PAGADO_*` |
 | `fecha_copiada` | date | la fecha del vencimiento cuando casó, o cuando se hizo la foto |
 | `importe_copiado` | numeric(14,2) | el importe del vencimiento cuando casó, o cuando se hizo la foto |
-| `candidatos` | bigint[] | en `AMBIGUO`, los `movimiento_id` posibles (2 o más); si no, `{}` |
+| `candidatos` | bigint[] | en `AMBIGUO`, los `movimiento_id` posibles (1 o más: con uno solo, la duda está en qué vencimientos forman ese cargo; decisión de Pio del 2026-12-30); si no, `{}` |
 | `fecha_movimiento` | date | en `REVISAR_TRANSFERENCIA`, la fecha del movimiento posible (que no sube a la base); si no, `null` |
 | `ejecucion_id` | bigint | la ejecución de la casación, o la de la foto |
 
@@ -90,7 +90,7 @@ fecha o importe, o aún no ha habido ninguna ejecución. No es un error ni un es
 | `PAGADO_BANCO` | `null` o `ABONO_NO_DESCONTADO` | Casado en firme con un cargo. Con `ABONO_NO_DESCONTADO`, el banco cobró la factura entera y el abono sigue pendiente (paso `BRUTO_SIN_ABONO`) | no (`ABONO_NO_DESCONTADO` sí, ver 5) |
 | `PAGADO_BANCO_A_REVISAR` | `FECHA_O_IMPORTE_CAMBIADO` | Casado en firme, pero la fecha o el importe de hoy no son los copiados al casar | sí |
 | `PAGADO_BANCO_A_REVISAR` | `VENCIMIENTO_YA_NO_EXISTE` | Casado en firme, pero el vencimiento ya no está en `facturas_vencimientos` | sí |
-| `PENDIENTE` | `null` | Sin cargo, y aún dentro de plazo (hasta 5 días laborables después de su fecha) | no |
+| `PENDIENTE` | `null` | Sin cargo, y aún dentro de plazo (hasta 5 días laborables después de su fecha). También un vencimiento negativo que casaría con un ingreso del proveedor: el ingreso no se casa (ver `INGRESO_CON_VENCIMIENTO_NEGATIVO` en 3) | no |
 | `VENCIDO_SIN_CARGO` | `null` | Pasado el plazo y sin cargo en el banco | sí |
 | `AMBIGUO` | `VARIAS_SOLUCIONES` | Más de un cargo posible; nunca se elige en silencio. Ver `candidatos` | sí |
 | `REVISAR_TRANSFERENCIA` | `POSIBLE_TRANSFERENCIA` | Sin cargo de proveedor, pero un movimiento sin proveedor tiene el importe exacto a ±3 días. Ver `fecha_movimiento` | sí |
@@ -144,7 +144,7 @@ Los cargos e ingresos de proveedor de la última foto que no están casados en f
 | `estado` | text | `SIN_CASAR` o `AMBIGUO` |
 | `motivo` | text | ver abajo |
 | `diferencia` | numeric(14,2) | solo con `IMPORTE_NO_CUADRA`: lo cargado (positivo) menos la suma del único grupo de vencimientos del mismo proveedor a ±3 días. Si no, `null` |
-| `candidatos` | jsonb | array de `{"factura_id": uuid, "vencimiento_orden": integer}`; en `AMBIGUO`, 2 o más; si no, `[]` |
+| `candidatos` | jsonb | array de `{"factura_id": uuid, "vencimiento_orden": integer}`; en `AMBIGUO`, 1 o más; en `INGRESO_CON_VENCIMIENTO_NEGATIVO`, los vencimientos negativos con los que casaría (1 o más); si no, `[]` |
 | `ejecucion_id` | bigint | la última ejecución |
 
 | `estado` | `motivo` | significado | bandeja |
@@ -157,6 +157,7 @@ Los cargos e ingresos de proveedor de la última foto que no están casados en f
 | `SIN_CASAR` | `ANTERIOR_AL_CORTE` | Anterior al corte de la carga inicial (D55-7); sin ATENCIÓN | no |
 | `SIN_CASAR` | `PROVEEDOR_SIN_VENCIMIENTOS` | Proveedor del que no hay ningún vencimiento en la base | no |
 | `SIN_CASAR` | `INGRESO_DE_PROVEEDOR` | Un ingreso (importe positivo) de un proveedor | no |
+| `SIN_CASAR` | `INGRESO_CON_VENCIMIENTO_NEGATIVO` | Un ingreso de proveedor que casaría con uno o más vencimientos negativos (ver `candidatos`). La casación es solo de cargos: no se casa, y esos vencimientos quedan `PENDIENTE` (decisión de Pio del 2026-12-30). La base lo garantiza: el importe del movimiento es siempre positivo y cada candidato es un vencimiento de importe negativo (si no, la RPC rechaza la carga entera) | sí, con el mismo `tipo` |
 
 Lista cerrada: con un estado o un motivo desconocido, la web falla cerrado.
 
@@ -164,7 +165,9 @@ Lista cerrada: con un estado o un motivo desconocido, la web falla cerrado.
 
 Son los 35 del CHECK de `cf_banco_movimientos.clase` (`sql/migrations/55_cf_banco_f2.sql`, que sale de
 `src/banco/conceptos.py`). `proveedor_cif` es siempre el de esta tabla; la RPC rechaza cualquier otro
-(`MOVIMIENTO_CIF_NO_COINCIDE`). Con un código que no esté aquí, o un CIF que no sea el suyo, la web falla cerrado.
+(`MOVIMIENTO_CIF_NO_COINCIDE:<clase>`: el mensaje lleva la clase detrás de los dos puntos, así que quien lo lea
+compara el prefijo `MOVIMIENTO_CIF_NO_COINCIDE`, no el mensaje entero). Con un código que no esté aquí, o un CIF que no
+sea el suyo, la web falla cerrado.
 
 | `clase` | `proveedor_cif` |
 |---|---|
@@ -211,8 +214,8 @@ Una fila por cuenta: la del extracto más reciente.
 | columna | tipo | significado |
 |---|---|---|
 | `cuenta` | text | `PIO` o `RITA` (RITA no se ve hasta que esté habilitada) |
-| `desde` | date | primer día del extracto |
-| `hasta` | date | último día del extracto |
+| `desde` | date | PIO: primer día del registro de movimientos, la unión de todos los extractos (30/12/2025; decisión de Pio del 2026-12-30: la carga inicial lleva todo el registro). RITA: primer día de su extracto |
+| `hasta` | date | último día del registro (PIO) o del extracto (RITA) |
 | `ultimo_saldo` | numeric(14,2) | saldo del último movimiento |
 | `ejecucion_id` | bigint | la ejecución que lo leyó |
 | `ejecutada_at` | timestamptz | cuándo |
@@ -240,6 +243,7 @@ La bandeja: lo que pide una mirada de Pio. **No se oculta ningún tipo por antig
 |---|---|
 | `CARGO_SIN_VENCIMIENTO` | vista 3, `SIN_CASAR` / `SIN_VENCIMIENTO` |
 | `IMPORTE_NO_CUADRA` | vista 3 |
+| `INGRESO_CON_VENCIMIENTO_NEGATIVO` | vista 3, `SIN_CASAR` / `INGRESO_CON_VENCIMIENTO_NEGATIVO` (importe positivo) |
 | `AMBIGUO` | vista 3 (con `movimiento_id`) o vista 1 (con `factura_id`) |
 | `VENCIDO_SIN_CARGO`, `REVISAR_TRANSFERENCIA`, `FUERA_DEL_BANCO` (informativo), `NETO_NEGATIVO`, `PAGADO_BANCO_A_REVISAR` | vista 1, por `estado_banco` |
 | `ABONO_NO_DESCONTADO` | un recibo `BRUTO_SIN_ABONO`, una fila por abono no descontado **mientras ese abono no esté `FIJADA`**. Cuando un cargo posterior lo descuenta, sale de la bandeja |

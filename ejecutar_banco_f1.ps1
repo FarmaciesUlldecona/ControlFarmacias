@@ -11,8 +11,14 @@
 # Codigos (DECISION DE PIO 2026-12-21; F1 1.2.0): 0 informe escrito (BANCO OK o ATENCION: lo dice la primera linea del
 # informe); 1 excepcion de F1; 2 uso o salida en un repositorio; 3 fichero DPAPI ilegible; 4 Python no arranca;
 # 5 conexion no configurada. Nunca 0 si algo falla. -Archivo y -Python, sobre todo para los tests.
+# F1 1.4.0 (migracion 55, D55-1): la conexion de escritura del rol cf_banco, cifrada con DPAPI de Usuari en
+# C:\ControlFarmacias\credenciales\banco_f2_db_url.dpapi (la crea Pio en la ventana), se descifra igual en
+# CONTROLFARMACIAS_BANCO_F2_DB_URL, solo para este proceso, y se borra al terminar. Sin fichero: F1 en sombra, sin
+# escribir (ESCRITURA_NO_CONFIGURADA, sin cambiar el codigo). Fichero ilegible: ESCRITURA_DPAPI_ILEGIBLE, F1 en sombra
+# y codigo 3.
 param(
     [string]$Archivo = "C:\ControlFarmacias\credenciales\banco_db_url.dpapi",
+    [string]$ArchivoEscritura = "C:\ControlFarmacias\credenciales\banco_f2_db_url.dpapi",
     [string]$Python = "C:\ControlFarmacias\Programa\.venv\Scripts\python.exe",
     [string]$CarpetaBanco = "C:\GoogleDrive\BANCO",
     [string]$Registro = "C:\ControlFarmacias\banco_f1\registro_PIO.json",
@@ -20,13 +26,29 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $variable = "CONTROLFARMACIAS_BANCO_DB_URL"
+$variableEscritura = "CONTROLFARMACIAS_BANCO_F2_DB_URL"
 Set-Location $PSScriptRoot
 Remove-Item "Env:$variable" -ErrorAction SilentlyContinue
+Remove-Item "Env:$variableEscritura" -ErrorAction SilentlyContinue
 $ilegible = $false
 $sinFichero = $false
 $codigo = $null
 $b = [IntPtr]::Zero
+$be = [IntPtr]::Zero
 try {
+    if (Test-Path -LiteralPath $ArchivoEscritura -PathType Leaf) {
+        try {
+            $se = ConvertTo-SecureString -String ((Get-Content -LiteralPath $ArchivoEscritura -Raw).Trim())
+            $be = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($se)
+            Set-Item -Path "Env:$variableEscritura" -Value ([Runtime.InteropServices.Marshal]::PtrToStringAuto($be))
+            Write-Output "ESCRITURA_DPAPI_OK"
+        } catch {
+            $ilegible = $true
+            Write-Output "ESCRITURA_DPAPI_ILEGIBLE"
+        }
+    } else {
+        Write-Output "ESCRITURA_NO_CONFIGURADA"
+    }
     if (Test-Path -LiteralPath $Archivo -PathType Leaf) {
         try {
             $s = ConvertTo-SecureString -String ((Get-Content -LiteralPath $Archivo -Raw).Trim())
@@ -52,7 +74,9 @@ try {
     $ErrorActionPreference = "Stop"
 } finally {
     if ($b -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+    if ($be -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($be) }
     Remove-Item "Env:$variable" -ErrorAction SilentlyContinue
+    Remove-Item "Env:$variableEscritura" -ErrorAction SilentlyContinue
 }
 if ($null -eq $codigo) { $codigo = 4 }  # Python no llego a arrancar: nunca 0
 elseif ($ilegible -and ($codigo -eq 0 -or $codigo -eq 5)) { $codigo = 3 }

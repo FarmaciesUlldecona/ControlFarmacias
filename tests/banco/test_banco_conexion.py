@@ -31,15 +31,29 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 necesita_powershell = pytest.mark.skipif(sys.platform != "win32" or not POWERSHELL,
                                          reason="los .ps1 son para Windows PowerShell (DPAPI)")
 
-FILAS = [("v1", "F-1", "ES-A50004324", date(2026, 12, 10), Decimal("100.5"), False),
-         ("v2", "F-2", None, date(2026, 12, 11), Decimal("-3"), False),
-         ("v3", "F-3", "A80904576", None, Decimal("7"), False),
-         ("v4", None, "A80904576", date(2026, 12, 12), Decimal("7"), False)]
+F1_ = "11111111-1111-1111-1111-111111111111"
+F2_ = "22222222-2222-2222-2222-222222222222"
+F3_ = "33333333-3333-3333-3333-333333333333"
+AB_ = "44444444-4444-4444-4444-444444444444"
+
+
+def _fila(factura_id, orden, numero, cif, fecha, importe, s4=False, origen="VENCIMIENTO", estado=None, destino=None):
+    """Una fila de SQL_VENCIMIENTOS (1.4.0): origen, factura_id, orden, numero, cif, fecha, importe, estado de la
+    aplicacion, facturas_destino y la marca S4."""
+    return (origen, factura_id, orden, numero, cif, fecha, importe, estado, destino, s4)
+
+
+FILAS = [_fila(F1_, 1, "F-1", "ES-A50004324", date(2026, 12, 10), Decimal("100.5")),
+         _fila(F2_, 1, "F-2", None, date(2026, 12, 11), Decimal("-3")),
+         _fila(F3_, 1, "F-3", "A80904576", None, Decimal("7")),
+         _fila(F3_, 2, None, "A80904576", date(2026, 12, 12), Decimal("7"))]
 
 
 class _Conexion:
-    def __init__(self, usuario="cf_lectura", solo_lectura="on", filas=FILAS, falla_en=None):
+    def __init__(self, usuario="cf_lectura", solo_lectura="on", filas=FILAS, falla_en=None, con_55=False,
+                 firmes=()):
         self.usuario, self.solo_lectura, self.filas, self.falla_en = usuario, solo_lectura, filas, falla_en
+        self.con_55, self.firmes = con_55, list(firmes)
         self.sql, self.sesion, self.rollback_hecho, self.cerrada = [], None, False, False
 
     def set_session(self, **k):
@@ -61,10 +75,12 @@ class _Conexion:
                     raise RuntimeError(f"fallo con {DSN}")
 
             def fetchone(self):
+                if conexion.sql[-1] == vb.SQL_55_PRESENTE:
+                    return (conexion.con_55,)
                 return (conexion.usuario, conexion.solo_lectura)
 
             def fetchall(self):
-                return conexion.filas
+                return conexion.firmes if conexion.sql[-1] == vb.SQL_FIRMES else conexion.filas
         return _Cursor()
 
     def rollback(self):
@@ -79,29 +95,64 @@ def _prohibido(*a, **k):
 
 
 def test_leer_solo_select_en_transaccion_de_solo_lectura_y_cierra():
+    """1.4.0: lee cf_vencimientos_con_abonos con la clave (factura_id, orden); sin fecha o sin importe, incompleto;
+    sin numero entra (la foto de la 55 lo pide) y se cuenta; sin la 55 no lee casaciones."""
     c = _Conexion()
-    vencs, resumen = vb.leer(c)
+    lectura = vb.leer(c)
+    vencs, resumen = lectura
     assert c.sesion == {"isolation_level": "REPEATABLE READ", "readonly": True, "autocommit": False}
-    assert c.sql == [vb.SQL_CONTROL, vb.SQL_VENCIMIENTOS] and c.rollback_hecho and c.cerrada
+    assert c.sql == [vb.SQL_CONTROL, vb.SQL_VENCIMIENTOS, vb.SQL_55_PRESENTE] and c.rollback_hecho and c.cerrada
     assert all(s.lstrip().lower().startswith("select") for s in c.sql)
-    assert "farmacia = 'PIO'" in vb.SQL_VENCIMIENTOS
-    assert [(x.id, x.factura, x.proveedor_cif, x.importe) for x in vencs] == [
-        ("v1", "F-1", "A50004324", Decimal("100.50")), ("v2", "F-2", "", Decimal("-3.00"))]
-    assert resumen == {"origen": "BASE", "rol": "cf_lectura", "leidos": 4, "vencimientos": 2, "incompletos": 2,
-                       "sin_cif": 1, "s4_capital_social": 0}
-    assert all(x.fuera_del_banco is None for x in vencs)
+    assert "farmacia = 'PIO'" in vb.SQL_VENCIMIENTOS and "cf_vencimientos_con_abonos" in vb.SQL_VENCIMIENTOS
+    assert [(x.id, x.factura, x.proveedor_cif, x.importe, x.factura_id, x.orden) for x in vencs] == [
+        (f"{F1_}#1", "F-1", "A50004324", Decimal("100.50"), F1_, 1), (f"{F2_}#1", "F-2", "", Decimal("-3.00"), F2_, 1),
+        (f"{F3_}#2", "", "A80904576", Decimal("7.00"), F3_, 2)]
+    assert resumen == {"origen": "BASE", "rol": "cf_lectura", "leidos": 4, "vencimientos": 3, "incompletos": 1,
+                       "sin_numero": 1, "sin_cif": 1, "s4_capital_social": 0, "abonos_aplicados": 0,
+                       "migracion_55": False, "casaciones_firmes": 0}
+    assert all(x.fuera_del_banco is None for x in vencs) and lectura.abonos == [] and lectura.firmes == []
+
+
+def test_leer_abonos_aplicados_y_casaciones_firmes_con_la_55():
+    filas = FILAS[:1] + [_fila(AB_, 1, "2700282621", "A08283624", date(2026, 8, 5), Decimal("-109.36"),
+                               origen="APLICACION_ABONO", estado="CALCULADA",
+                               destino=[{"factura_id": F1_, "numero": "F-1"}])]
+    firmes = [(7, date(2026, 5, 8), date(2026, 5, 8), Decimal("-118.12"), Decimal("9000"), "NETO", F2_, 1),
+              (7, date(2026, 5, 8), date(2026, 5, 8), Decimal("-118.12"), Decimal("9000"), "NETO", F3_, 1)]
+    c = _Conexion(filas=filas, con_55=True, firmes=firmes)
+    lectura = vb.leer(c)
+    assert c.sql == [vb.SQL_CONTROL, vb.SQL_VENCIMIENTOS, vb.SQL_55_PRESENTE, vb.SQL_FIRMES]
+    assert "cf_banco_anulaciones" in vb.SQL_FIRMES and "tipo = 'VENCIMIENTO'" in vb.SQL_FIRMES
+    assert [(a.abono_id, a.numero, a.fecha_aplicacion, a.importe, a.estado, a.facturas_destino)
+            for a in lectura.abonos] == [(AB_, "2700282621", date(2026, 8, 5), Decimal("-109.36"), "CALCULADA", (F1_,))]
+    assert [(f.casacion_id, f.movimiento, f.vencimientos, f.paso) for f in lectura.firmes] == [
+        (7, ("2026-05-08", "2026-05-08", "-118.12", "9000.00"), ((F2_, 1), (F3_, 1)), "NETO")]
+    assert lectura.resumen["migracion_55"] is True and lectura.resumen["casaciones_firmes"] == 1
+    assert len(lectura.vencimientos) == 1  # la fila del abono no es un vencimiento
+
+
+@pytest.mark.parametrize("filas, error", [
+    ([_fila(F1_, 1, "F-1", "A", date(2026, 1, 1), Decimal("1"), origen="OTRO")], "ORIGEN_DESCONOCIDO"),
+    ([_fila(AB_, 1, "A-1", "A", date(2026, 1, 1), Decimal("-1"), origen="APLICACION_ABONO", estado="CALCULADA",
+            destino="no es una lista")], "FACTURAS_DESTINO_NO_VALIDAS"),
+    ([_fila(F1_, 1, "F-1", "A", date(2026, 1, 1), Decimal("1"))] * 2, "VENCIMIENTO_CLAVE_REPETIDA"),
+])
+def test_leer_falla_cerrado_con_filas_desconocidas(filas, error):
+    c = _Conexion(filas=filas)
+    with pytest.raises(vb.LecturaError, match=error):
+        vb.leer(c)
+    assert c.rollback_hecho and c.cerrada
 
 
 def test_s4_de_fedefarma_sale_fuera_del_banco_solo_con_la_marca_y_el_cif_de_fedefarma():
     """S4 (DECISION DE PIO 2026-12-20): marca S4 + CIF de Fedefarma; la marca con otro CIF no basta (falla cerrado:
     se busca en el banco como cualquier otro)."""
-    filas = [("s4", "CF26-1", "F08173395", date(2026, 7, 5), Decimal("-173.12"), True),
-             ("otro", "X-1", "A80904576", date(2026, 7, 5), Decimal("-5"), True),
-             ("normal", "VN-1", "F08173395", date(2026, 7, 5), Decimal("10"), False),
-             ("nulo", "VN-2", "F08173395", date(2026, 7, 5), Decimal("10"), None)]
+    filas = [_fila(F1_, 1, "CF26-1", "F08173395", date(2026, 7, 5), Decimal("-173.12"), True),
+             _fila(F1_, 2, "X-1", "A80904576", date(2026, 7, 5), Decimal("-5"), True),
+             _fila(F1_, 3, "VN-1", "F08173395", date(2026, 7, 5), Decimal("10"), False),
+             _fila(F1_, 4, "VN-2", "F08173395", date(2026, 7, 5), Decimal("10"), None)]
     vencs, resumen = vb.leer(_Conexion(filas=filas))
-    assert {x.id: x.fuera_del_banco for x in vencs} == {"s4": "S4_CAPITAL_SOCIAL", "otro": None, "normal": None,
-                                                        "nulo": None}
+    assert {x.orden: x.fuera_del_banco for x in vencs} == {1: "S4_CAPITAL_SOCIAL", 2: None, 3: None, 4: None}
     assert resumen["s4_capital_social"] == 1
     assert "S4_INTERESES_CAPITAL_SOCIAL" in vb.SQL_VENCIMIENTOS and "{servicio,conceptos}" in vb.SQL_VENCIMIENTOS
 
@@ -137,7 +188,7 @@ def test_los_errores_nunca_llevan_la_contrasena():
         vb.desde_entorno({VARIABLE: DSN}, conectar=falla)
     assert str(e1.value).startswith("CONEXION_FALLIDA") and SECRETO not in str(e1.value) and "***" in str(e1.value)
     with pytest.raises(vb.LecturaError) as e2:
-        vb.desde_entorno({VARIABLE: DSN}, conectar=lambda d: _Conexion(falla_en="facturas_vencimientos"))
+        vb.desde_entorno({VARIABLE: DSN}, conectar=lambda d: _Conexion(falla_en="cf_vencimientos_con_abonos"))
     assert str(e2.value).startswith("LECTURA_FALLIDA") and SECRETO not in str(e2.value)
 
 
@@ -146,7 +197,7 @@ def test_main_probar_y_puerta(capsys):
     assert json.loads(capsys.readouterr().out) == {"estado": "ERROR", "error": "CONEXION_NO_CONFIGURADA"}
     assert vb.main(["--probar"], entorno={VARIABLE: DSN}, conectar=lambda d: _Conexion()) == 0
     salida = capsys.readouterr().out
-    assert json.loads(salida)["vencimientos"] == 2 and SECRETO not in salida
+    assert json.loads(salida)["vencimientos"] == 3 and SECRETO not in salida
     assert vb.main(["--puerta"], puerta_git=lambda: ("abc", [])) == 0
     assert vb.main(["--puerta"], puerta_git=lambda: (None, ["ARBOL_SUCIO"])) == 2
     assert "PUERTA_GIT:ARBOL_SUCIO" in capsys.readouterr().out
@@ -160,9 +211,12 @@ PYTHON_FALSO = "\r\n".join([
     "echo ARGS=%*",
     "echo AVISO_EN_STDERR 1>&2",
     f"if defined {VARIABLE} (echo CON_VARIABLE) else (echo SIN_VARIABLE)",
+    "if defined CONTROLFARMACIAS_BANCO_F2_DB_URL (echo CON_ESCRITURA) else (echo SIN_ESCRITURA)",
     "exit /b %CODIGO_FALSO%",
     "",
 ])
+VARIABLE_ESCRITURA = "CONTROLFARMACIAS_BANCO_F2_DB_URL"
+DSN_ESCRITURA = f"postgresql://cf_banco.{REF}:{SECRETO}@aws-0-eu-west-3.pooler.supabase.com:5432/postgres"
 
 
 def _cifrar(texto: str) -> str:
@@ -173,13 +227,15 @@ def _cifrar(texto: str) -> str:
     return r.stdout.strip()
 
 
-def _ejecutar(tmp_path, archivo: Path, codigo: int = 0, extra=None):
+def _ejecutar(tmp_path, archivo: Path, codigo: int = 0, extra=None, escritura: Path | None = None):
+    """Siempre con -ArchivoEscritura en el tmp: nunca el fichero real de cf_banco."""
     falso = tmp_path / "python_falso.cmd"
     falso.write_text(PYTHON_FALSO, encoding="ascii")
-    entorno = {k: v for k, v in os.environ.items() if k != VARIABLE}
+    entorno = {k: v for k, v in os.environ.items() if k not in (VARIABLE, VARIABLE_ESCRITURA)}
     entorno.update({"CODIGO_FALSO": str(codigo), **(extra or {})})
     return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                           str(EJECUTAR), "-Archivo", str(archivo), "-Python", str(falso),
+                           str(EJECUTAR), "-Archivo", str(archivo),
+                           "-ArchivoEscritura", str(escritura or tmp_path / "no_existe_f2.dpapi"), "-Python", str(falso),
                            "-CarpetaBanco", str(tmp_path / "BANCO"), "-Registro", str(tmp_path / "r.json"),
                            "-Salida", str(tmp_path / "inf")], capture_output=True, text=True, env=entorno,
                           timeout=60, stdin=subprocess.DEVNULL)
@@ -204,10 +260,12 @@ def test_ejecutar_con_una_excepcion_real_de_f1_nunca_sale_con_0(tmp_path):
     """El Python de verdad con F1 de verdad: la carpeta del banco no existe -> excepcion -> codigo 1 (nunca 0), sin
     informe y sin la variable de la conexion."""
     r = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                        str(EJECUTAR), "-Archivo", str(tmp_path / "no.dpapi"), "-Python", sys.executable,
+                        str(EJECUTAR), "-Archivo", str(tmp_path / "no.dpapi"),
+                        "-ArchivoEscritura", str(tmp_path / "no_f2.dpapi"), "-Python", sys.executable,
                         "-CarpetaBanco", str(tmp_path / "BANCO_NO_EXISTE"), "-Registro", str(tmp_path / "r.json"),
                         "-Salida", str(tmp_path / "inf")], capture_output=True, text=True, timeout=120,
-                       stdin=subprocess.DEVNULL, env={k: v for k, v in os.environ.items() if k != VARIABLE})
+                       stdin=subprocess.DEVNULL,
+                       env={k: v for k, v in os.environ.items() if k not in (VARIABLE, VARIABLE_ESCRITURA)})
     assert r.returncode == 1, r.stdout + r.stderr
     assert "EXCEPCION:FileNotFoundError" in r.stdout and not (tmp_path / "inf").exists()
 
@@ -242,10 +300,47 @@ def test_ejecutar_fichero_ilegible_codigo_3(tmp_path):
 @necesita_powershell
 def test_ejecutar_si_python_no_arranca_nunca_sale_con_0(tmp_path):
     r = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                        str(EJECUTAR), "-Archivo", str(tmp_path / "no.dpapi"), "-Python",
+                        str(EJECUTAR), "-Archivo", str(tmp_path / "no.dpapi"),
+                        "-ArchivoEscritura", str(tmp_path / "no_f2.dpapi"), "-Python",
                         str(tmp_path / "no_existe" / "python.exe")], capture_output=True, text=True,
                        timeout=60, stdin=subprocess.DEVNULL)
     assert r.returncode != 0
+
+
+# 1.4.0 (D55-1): la conexion de escritura de cf_banco, opcional.
+
+@necesita_powershell
+def test_ejecutar_sin_fichero_de_escritura_es_sombra_sin_cambiar_el_codigo(tmp_path):
+    r = _ejecutar(tmp_path, tmp_path / "no_existe.dpapi", codigo=0)
+    assert "ESCRITURA_NO_CONFIGURADA" in r.stdout and "SIN_ESCRITURA" in r.stdout and r.returncode == 5
+
+
+@necesita_powershell
+def test_ejecutar_con_escritura_dpapi_pone_su_variable_solo_en_su_proceso(tmp_path):
+    archivo = tmp_path / "banco_db_url.dpapi"
+    archivo.write_text(_cifrar(DSN), encoding="ascii")
+    escritura = tmp_path / "banco_f2_db_url.dpapi"
+    escritura.write_text(_cifrar(DSN_ESCRITURA), encoding="ascii")
+    r = _ejecutar(tmp_path, archivo, escritura=escritura)
+    assert r.returncode == 0 and "ESCRITURA_DPAPI_OK" in r.stdout and "CON_ESCRITURA" in r.stdout
+    assert SECRETO not in r.stdout + r.stderr
+
+
+@necesita_powershell
+def test_ejecutar_escritura_ilegible_codigo_3_y_sin_su_variable(tmp_path):
+    archivo = tmp_path / "banco_db_url.dpapi"
+    archivo.write_text(_cifrar(DSN), encoding="ascii")
+    escritura = tmp_path / "banco_f2_db_url.dpapi"
+    escritura.write_text("no-es-dpapi", encoding="ascii")
+    r = _ejecutar(tmp_path, archivo, escritura=escritura)
+    assert r.returncode == 3 and "ESCRITURA_DPAPI_ILEGIBLE" in r.stdout and "SIN_ESCRITURA" in r.stdout
+    assert "CON_VARIABLE" in r.stdout  # la lectura sigue: F1 en sombra
+
+
+@necesita_powershell
+def test_ejecutar_ignora_una_variable_de_escritura_heredada(tmp_path):
+    r = _ejecutar(tmp_path, tmp_path / "no_existe.dpapi", extra={VARIABLE_ESCRITURA: DSN_ESCRITURA})
+    assert "SIN_ESCRITURA" in r.stdout
 
 
 # --------------------------------------------------------------------------- crear_conexion_banco.ps1
