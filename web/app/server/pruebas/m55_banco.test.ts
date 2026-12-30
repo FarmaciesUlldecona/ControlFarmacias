@@ -1,4 +1,4 @@
-// M55-web: banco F2 (migración 55; contrato de VERDE docs/web/CONTRATO_BANCO_55.md, commits 284ad08 y f07b7fd; ventana el viernes
+// M55-web: banco F2 (migración 55; contrato de VERDE docs/web/CONTRATO_BANCO_55.md, commits 284ad08, f07b7fd y 58e0fbd; ventana el viernes
 // 08/01/2027 a las 17:00). Decisiones de Pío (29 y 30/12/2026):
 // 1) aviso marca manual / banco calculado en la web: MARCA_SIN_PAGO_BANCO, FECHA_PAGO_DISTINTA y MARCA_BANCO_A_REVISAR;
 //    nada con PENDIENTE, AMBIGUO, REVISAR_TRANSFERENCIA, FUERA_DEL_BANCO, NETO_NEGATIVO, FUERA_DEL_EXTRACTO ni sin fila;
@@ -144,6 +144,8 @@ describe('M55-web: listas cerradas, coherencia y RITA (falla cerrado)', () => {
     assert.deepEqual([b.banco.importe_cargado, b.casacion_id, b.banco.paso, b.banco.candidatos], [120, '5502', '1', 0]);
     assert.equal(aBancoPagoVencimiento({ ...pago, casacion_id: 5502 }).casacion_id, '5502');
     assert.equal(aBancoPagoVencimiento({ ...sinPago, estado_banco: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: ['1', '2'] }).banco.candidatos, 2);
+    // 58e0fbd: AMBIGUO con 1 candidato basta (la duda es qué vencimientos forman ese cargo).
+    assert.equal(aBancoPagoVencimiento({ ...sinPago, estado_banco: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: '{9101}' }).banco.candidatos, 1);
     assert.equal(aBancoPagoVencimiento({ ...pago, motivo: 'ABONO_NO_DESCONTADO', paso: 'BRUTO_SIN_ABONO' }).banco.motivo, 'ABONO_NO_DESCONTADO');
     assert.equal(aBancoPagoVencimiento({ ...pago, estado_banco: 'PAGADO_BANCO_A_REVISAR', motivo: 'VENCIMIENTO_YA_NO_EXISTE', fecha_vencimiento: null, importe: null }).banco.fecha_vencimiento, null);
     for (const [n, r] of [
@@ -155,7 +157,7 @@ describe('M55-web: listas cerradas, coherencia y RITA (falla cerrado)', () => {
       ['pendiente con cargo', { ...sinPago, fecha_cargo: '2026-11-04' }], ['pendiente con casación', { ...sinPago, casacion_id: '1' }],
       ['bruto sin su motivo', { ...pago, paso: 'BRUTO_SIN_ABONO' }], ['motivo sin bruto', { ...pago, motivo: 'ABONO_NO_DESCONTADO' }],
       ['sin importe', { ...pago, importe: null }], ['ya no existe con fecha', { ...pago, estado_banco: 'PAGADO_BANCO_A_REVISAR', motivo: 'VENCIMIENTO_YA_NO_EXISTE' }],
-      ['AMBIGUO con 1 candidato', { ...sinPago, estado_banco: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: ['1'] }],
+      ['AMBIGUO sin candidatos', { ...sinPago, estado_banco: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: '{}' }],
       ['candidatos fuera de AMBIGUO', { ...pago, candidatos: ['1', '2'] }],
       ['transferencia sin fecha', { ...sinPago, estado_banco: 'REVISAR_TRANSFERENCIA', motivo: 'POSIBLE_TRANSFERENCIA' }],
       ['orden', { ...pago, vencimiento_orden: 0 }], ['factura', { ...pago, factura_id: 'x' }], ['casación', { ...pago, casacion_id: 'x1' }],
@@ -189,6 +191,14 @@ describe('M55-web: listas cerradas, coherencia y RITA (falla cerrado)', () => {
     assert.equal(aExcepcionBanco(ab, () => 'BD-FIC-AB12').vencimiento_orden, null);
     const nc = { ...x, tipo: 'IMPORTE_NO_CUADRA', factura_id: null, vencimiento_orden: null, clase: 'ALLIANCE', motivo: 'IMPORTE_NO_CUADRA', diferencia: '2.5' };
     assert.equal(aExcepcionBanco(nc, () => null).diferencia, 2.5);
+    // 58e0fbd: tipo de movimiento, importe positivo (un ingreso), sin diferencia.
+    const ing = { ...nc, tipo: 'INGRESO_CON_VENCIMIENTO_NEGATIVO', motivo: 'INGRESO_CON_VENCIMIENTO_NEGATIVO', clase: 'DERMOFARM', importe: '45', diferencia: null };
+    assert.equal(aExcepcionBanco(ing, () => null).importe, 45);
+    for (const [n, r] of [
+      ['ingreso con importe negativo', { ...ing, importe: '-45' }], ['ingreso sin importe', { ...ing, importe: null }],
+      ['ingreso con importe 0', { ...ing, importe: '0' }], ['ingreso con otro motivo', { ...ing, motivo: 'INGRESO_DE_PROVEEDOR' }],
+      ['ingreso de vencimiento', { ...ing, factura_id: V.AB12, vencimiento_orden: 1, clase: null }], ['ingreso con diferencia', { ...ing, diferencia: '1' }],
+    ] as const) assert.throws(() => aExcepcionBanco(r, () => null), Error, n);
     for (const [n, r] of [
       ['tipo', { ...x, tipo: 'OTRO' }], ['RITA', { ...x, cuenta: 'RITA' }], ['motivo', { ...x, motivo: 'VARIOS_CARGOS' }],
       ['factura sin orden', { ...x, vencimiento_orden: null }], ['vencimiento y clase', { ...x, clase: 'HEFAME' }],
@@ -214,6 +224,17 @@ describe('M55-web: listas cerradas, coherencia y RITA (falla cerrado)', () => {
     ] as const) assert.throws(() => aMovimientoSinCasar(r), /^Error: BANCO_(CODIGO_NO_VALIDO|CIF_NO_COINCIDE)/, n);
     assert.equal(aMovimientoSinCasar({ ...m, estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: JSON.stringify([{}, {}]) }).candidatos, 2);
     assert.equal(aMovimientoSinCasar({ ...m, motivo: 'INGRESO_DE_PROVEEDOR', importe: '18' }).motivo, 'INGRESO_DE_PROVEEDOR');
+    // 58e0fbd: AMBIGUO con 1 candidato; INGRESO_CON_VENCIMIENTO_NEGATIVO: SIN_CASAR, ingreso, 1 o más candidatos.
+    assert.equal(aMovimientoSinCasar({ ...m, estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: [{}] }).candidatos, 1);
+    const ing = { ...m, clase: 'DERMOFARM', proveedor_cif: 'A08283624', importe: '45', motivo: 'INGRESO_CON_VENCIMIENTO_NEGATIVO',
+      candidatos: JSON.stringify([{ factura_id: V.AB12, vencimiento_orden: 1 }]) };
+    assert.equal(aMovimientoSinCasar(ing).candidatos, 1);
+    assert.equal(aMovimientoSinCasar({ ...ing, candidatos: [{}, {}] }).candidatos, 2);
+    for (const [n, r] of [
+      ['ingreso sin candidatos', { ...ing, candidatos: [] }], ['ingreso con importe negativo', { ...ing, importe: '-45' }],
+      ['ingreso con importe 0', { ...ing, importe: '0' }], ['ingreso sin importe', { ...ing, importe: null }],
+      ['ingreso como AMBIGUO', { ...ing, estado: 'AMBIGUO' }], ['AMBIGUO sin candidatos', { ...m, estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES' }],
+    ] as const) assert.throws(() => aMovimientoSinCasar(r), Error, n);
     for (const [n, r] of [
       ['estado', { ...m, estado: 'CASADO' }], ['motivo', { ...m, motivo: 'OTRO' }], ['RITA', { ...m, cuenta: 'RITA' }],
       ['AMBIGUO con otro motivo', { ...m, estado: 'AMBIGUO', candidatos: [{}, {}] }], ['VARIAS sin AMBIGUO', { ...m, motivo: 'VARIAS_SOLUCIONES' }],
@@ -328,12 +349,14 @@ describe('M55-web: Vencimientos (manda el banco)', () => {
     assert.ok(b && b.desplegado);
     if (!b?.desplegado) return;
     assert.deepEqual(b.extracto, { desde: '2025-12-30', hasta: '2026-11-13' });
-    assert.equal(b.excepciones.length, 12);
+    assert.equal(b.excepciones.length, 13);
+    assert.equal(b.excepciones.find((x) => x.tipo === 'INGRESO_CON_VENCIMIENTO_NEGATIVO')?.importe, 45);
     assert.ok(b.excepciones.some((x) => x.fecha === '2026-04-02'));
     assert.ok(b.excepciones.some((x) => x.motivo === 'VENCIMIENTO_YA_NO_EXISTE'));
     assert.equal(b.excepciones.find((x) => x.tipo === 'ABONO_NO_DESCONTADO')?.numero_factura, 'BD-FIC-AB12');
     assert.equal(b.excepciones.find((x) => x.tipo === 'AMBIGUO' && x.factura_id)?.numero_factura, 'BD-FIC-0006');
-    assert.equal(b.sin_casar.length, 9);
+    assert.equal(b.sin_casar.length, 10);
+    assert.equal(b.sin_casar.find((x) => x.motivo === 'INGRESO_CON_VENCIMIENTO_NEGATIVO')?.candidatos, 1);
     assert.doesNotMatch(JSON.stringify(b).replace(/POR_CUENTA_DE_RITA/g, ''), /RITA/);
   });
 });

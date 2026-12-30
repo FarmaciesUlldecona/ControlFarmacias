@@ -177,8 +177,9 @@ function AbonosNoRestan({ xs }: { xs: readonly AbonoNoResta[] }) {
 }
 
 /**
- * M55-web: «sin datos del banco todavía» (gris; vistas aún no creadas o vacías, contrato) o el extracto de PIO
- * («extracto del <desde> al <hasta>»). RITA nunca aparece.
+ * M55-web: «sin datos del banco todavía» (gris; vistas aún no creadas o vacías, contrato) o el registro de PIO
+ * («movimientos del banco del <desde> al <hasta>»; 58e0fbd: desde = primer día de todo el registro, no de un
+ * extracto; decisión de Pío del 30/12). RITA nunca aparece.
  */
 function EstadoBancoF2({ b }: { b: BancoF2 | undefined }) {
   if (!b) return null;
@@ -186,7 +187,7 @@ function EstadoBancoF2({ b }: { b: BancoF2 | undefined }) {
   return (
     <p className="tenue ve-banco-f2" role="status" data-banco-f2="desplegado">
       Banco PIO: {b.extracto
-        ? <span data-banco-extracto>extracto del {fechaCorta(b.extracto.desde)} al {fechaCorta(b.extracto.hasta)}</span>
+        ? <span data-banco-extracto>movimientos del banco del {fechaCorta(b.extracto.desde)} al {fechaCorta(b.extracto.hasta)}</span>
         : <span className="insignia n" data-banco-extracto="vacio">{TEXTO_BANCO_NO_DESPLEGADO}</span>}
     </p>
   );
@@ -355,7 +356,7 @@ function NotaBanco({ f }: { f: FilaVencimientoPago }) {
     );
   }
   const t = TEXTO_ESTADO_BANCO[b.estado];
-  const extra = b.estado === 'AMBIGUO' ? ` · ${b.candidatos} cargos posibles`
+  const extra = b.estado === 'AMBIGUO' ? ` · ${b.candidatos} ${b.candidatos === 1 ? 'cargo posible' : 'cargos posibles'}`
     : b.estado === 'REVISAR_TRANSFERENCIA' && b.fecha_movimiento ? ` · movimiento del ${fechaCorta(b.fecha_movimiento)}` : '';
   return <span className={`insignia ${CLASE_ESTADO[t.color]} ve-insignia-banco`} data-estado-banco={b.estado}>{t.texto}{extra}</span>;
 }

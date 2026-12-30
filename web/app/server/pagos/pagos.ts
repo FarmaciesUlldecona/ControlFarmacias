@@ -410,7 +410,7 @@ export const TEXTO_AVISO_BANCO: Readonly<Record<AvisoBanco, string>> = {
   MARCA_BANCO_A_REVISAR: 'marcado a mano, y el pago del banco está a revisar: no cuenta como pagado',
 };
 /** M55-web: motivos de cf_banco_pagos_vencimiento y de la bandeja (contrato §1 y §5), en palabras. */
-export const TEXTO_MOTIVO_BANCO: Readonly<Record<MotivoBanco | 'SIN_VENCIMIENTO' | 'IMPORTE_NO_CUADRA', string>> = {
+export const TEXTO_MOTIVO_BANCO: Readonly<Record<MotivoBanco | 'SIN_VENCIMIENTO' | 'IMPORTE_NO_CUADRA' | 'INGRESO_CON_VENCIMIENTO_NEGATIVO', string>> = {
   ABONO_NO_DESCONTADO: 'el banco cobró la factura entera: el abono sigue pendiente',
   FECHA_O_IMPORTE_CAMBIADO: 'la fecha o el importe de hoy no son los de cuando casó',
   VENCIMIENTO_YA_NO_EXISTE: 'el vencimiento ya no existe',
@@ -420,6 +420,8 @@ export const TEXTO_MOTIVO_BANCO: Readonly<Record<MotivoBanco | 'SIN_VENCIMIENTO'
   NETO_NEGATIVO_REVISAR: 'factura menos abono negativo: no se espera cargo',
   SIN_VENCIMIENTO: 'cargo de proveedor sin vencimiento que case',
   IMPORTE_NO_CUADRA: 'hay un grupo de vencimientos, pero el importe no es exacto',
+  // 58e0fbd (Pío 30/12): la casación es solo de cargos; esos vencimientos siguen pendientes.
+  INGRESO_CON_VENCIMIENTO_NEGATIVO: 'ingreso del proveedor que casaría con vencimientos negativos: no se casa; siguen pendientes',
 };
 /** M55-web: el banco F2 de la fila (texto y color) si su estado no es ya el estado de pago (PAGADO_BANCO y FUERA_DEL_BANCO). */
 export const TEXTO_ESTADO_BANCO: Readonly<Record<EstadoBancoF2, { texto: string; color: ColorEstadoPago }>> = {
@@ -439,7 +441,9 @@ export const TEXTO_TIPO_EXCEPCION_BANCO: Readonly<Record<TipoExcepcionBanco, { t
   VENCIDO_SIN_CARGO: { texto: 'Vencido sin cargo', color: 'rojo' },
   REVISAR_TRANSFERENCIA: { texto: 'Revisar transferencia', color: 'naranja' },
   FUERA_DEL_BANCO: { texto: 'No pasa por banco', color: 'gris' },
-  AMBIGUO: { texto: 'Ambiguo (varios cargos posibles)', color: 'naranja' },
+  // 58e0fbd: AMBIGUO con 1 o más candidatos (con uno, la duda es qué vencimientos forman el cargo): no «varios cargos».
+  AMBIGUO: { texto: 'Ambiguo (no se elige en silencio)', color: 'naranja' },
+  INGRESO_CON_VENCIMIENTO_NEGATIVO: { texto: 'Ingreso con vencimiento negativo', color: 'naranja' },
   NETO_NEGATIVO: { texto: 'Neto negativo', color: 'naranja' },
   PAGADO_BANCO_A_REVISAR: { texto: 'Pagado a revisar', color: 'naranja' },
   ABONO_NO_DESCONTADO: { texto: 'Abono no descontado', color: 'naranja' },
@@ -448,13 +452,15 @@ export const TEXTO_TIPO_EXCEPCION_BANCO: Readonly<Record<TipoExcepcionBanco, { t
 /** M55-web: movimientos sin casar (cf_banco_movimientos_sin_casar): estado y motivo (listas cerradas). */
 export const TEXTO_ESTADO_SIN_CASAR: Readonly<Record<EstadoSinCasar, string>> = { SIN_CASAR: 'Sin casar', AMBIGUO: 'Ambiguo' };
 /**
- * Los de la bandeja (VARIAS_SOLUCIONES, SIN_VENCIMIENTO, IMPORTE_NO_CUADRA) salen en ella por cf_banco_excepciones; los
+ * Los de la bandeja (VARIAS_SOLUCIONES, SIN_VENCIMIENTO, IMPORTE_NO_CUADRA, INGRESO_CON_VENCIMIENTO_NEGATIVO) salen en
+ * ella por cf_banco_excepciones; los
  * demás no piden mirada (contrato §3): gris, en la lista aparte.
  */
 export const TEXTO_MOTIVO_SIN_CASAR: Readonly<Record<MotivoSinCasar, { texto: string; color: ColorEstadoPago }>> = {
   VARIAS_SOLUCIONES: { texto: 'varias soluciones posibles', color: 'naranja' },
   SIN_VENCIMIENTO: { texto: 'sin vencimiento', color: 'naranja' },
   IMPORTE_NO_CUADRA: { texto: 'importe no cuadra', color: 'naranja' },
+  INGRESO_CON_VENCIMIENTO_NEGATIVO: { texto: 'ingreso con vencimiento negativo', color: 'naranja' },
   PRESTAMO_ALLIANCE: { texto: 'cuota del préstamo de Alliance (no es factura)', color: 'gris' },
   POR_CUENTA_DE_RITA: { texto: 'pago por cuenta de RITA', color: 'gris' },
   ANTERIOR_AL_CORTE: { texto: 'anterior al corte de la carga inicial', color: 'gris' },

@@ -52,13 +52,15 @@ const fila = (page: Page, id: string) => page.locator(`tr[data-vencimiento="${id
 test.describe('PC 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('extracto de PIO (del … al …); sin RITA; filtro «Pagado según banco» activo (no reservado)', async ({ page }) => {
+  test('movimientos del banco de PIO (del … al …); sin RITA; filtro «Pagado según banco» activo (no reservado)', async ({ page }) => {
     await conVariante(page);
     await entrar(page, '/vencimientos');
     await expect(page.locator('[data-contrato-ok="vencimientos"]')).toBeVisible();
     const b = page.locator('[data-banco-f2="desplegado"]');
     await expect(b).toContainText('Banco PIO');
-    await expect(b.locator('[data-banco-extracto]')).toContainText('extracto del');
+    // 58e0fbd (Pío 30/12): desde = primer día de todo el registro de PIO, no de un extracto.
+    await expect(b.locator('[data-banco-extracto]')).toHaveText(/^movimientos del banco del \S.* al \S.*$/);
+    await expect(b).not.toContainText('extracto del');
     await expect(b).not.toContainText('RITA');
     await expect(page.locator('[data-filtro-estado="PAGADO_BANCO"]')).toBeVisible();
     await expect(page.locator('[data-filtro-estado="BANCO_A_REVISAR"]')).toBeVisible();
@@ -125,7 +127,7 @@ test.describe('PC 1440', () => {
     await expect(fila(page, V5).locator('[data-aviso-banco="MARCA_SIN_PAGO_BANCO"]')).toBeVisible();
     for (const id of [V4, V6, V7, V8, C11, V13]) await expect(fila(page, id).locator('[data-aviso-banco]')).toHaveCount(0);
     await expect(fila(page, V4).locator('[data-estado-banco="PENDIENTE"]')).toBeVisible();
-    await expect(fila(page, V6).locator('[data-estado-banco="AMBIGUO"]')).toContainText('2 cargos posibles');
+    await expect(fila(page, V6).locator('[data-estado-banco="AMBIGUO"]')).toContainText('1 cargo posible'); // 58e0fbd: AMBIGUO con 1 basta
     await expect(fila(page, V7).locator('[data-estado-banco="REVISAR_TRANSFERENCIA"]')).toContainText('movimiento del');
     await expect(fila(page, V8).locator('[data-estado-pago="FUERA_DEL_BANCO"]')).toBeVisible();
     // Sin fila del banco: como hasta ahora (nada del banco en la fila).
@@ -133,10 +135,10 @@ test.describe('PC 1440', () => {
     await capturar(page, 'pc1440_m55_avisos.png');
   });
 
-  test('bandeja del banco: las 12 excepciones (los 9 tipos, también la de abril); aparte, los 5 sin casar que no piden mirada', async ({ page }) => {
+  test('bandeja del banco: las 13 excepciones (los 10 tipos, también la de abril); aparte, los 5 sin casar que no piden mirada', async ({ page }) => {
     await conVariante(page);
     await entrar(page, '/vencimientos');
-    const ban = page.locator('[data-bandeja-banco="12"]');
+    const ban = page.locator('[data-bandeja-banco="13"]');
     await expect(ban).toBeVisible();
     await expect(ban).toHaveAttribute('open', '');
     for (const t of Object.keys(TEXTO_TIPO_EXCEPCION_BANCO)) {
@@ -146,13 +148,17 @@ test.describe('PC 1440', () => {
     await expect(ban.locator('[data-excepcion-banco="FUERA_DEL_BANCO"] .insignia')).toHaveClass(/insignia n/);
     await expect(ban.locator('[data-excepcion-motivo="VENCIMIENTO_YA_NO_EXISTE"]')).toHaveText(TEXTO_MOTIVO_BANCO.VENCIMIENTO_YA_NO_EXISTE);
     await expect(ban.locator('[data-excepcion-banco="ABONO_NO_DESCONTADO"]')).toContainText('BD-FIC-AB12');
-    await expect(ban.locator('[data-excepcion-banco]')).toHaveCount(12);
+    // 58e0fbd: el ingreso que casaría con un vencimiento negativo, en naranja y con su texto.
+    const ing = ban.locator('[data-excepcion-banco="INGRESO_CON_VENCIMIENTO_NEGATIVO"]');
+    await expect(ing.locator('.insignia')).toHaveClass(/insignia o/);
+    await expect(ing.locator('[data-excepcion-motivo="INGRESO_CON_VENCIMIENTO_NEGATIVO"]')).toHaveText(TEXTO_MOTIVO_BANCO.INGRESO_CON_VENCIMIENTO_NEGATIVO);
+    await expect(ban.locator('[data-excepcion-banco]')).toHaveCount(13);
     const otros = ban.locator('[data-sin-casar-otros="5"]');
     for (const m of ['PRESTAMO_ALLIANCE', 'POR_CUENTA_DE_RITA', 'ANTERIOR_AL_CORTE', 'PROVEEDOR_SIN_VENCIMIENTOS', 'INGRESO_DE_PROVEEDOR']) {
       await expect(otros.locator(`[data-sin-casar-motivo="${m}"] .insignia`)).toHaveClass(/insignia n/);
     }
     // Los que sí piden mirada ya están en la bandeja: no se repiten.
-    for (const m of ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA']) await expect(ban.locator(`[data-sin-casar-motivo="${m}"]`)).toHaveCount(0);
+    for (const m of ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'INGRESO_CON_VENCIMIENTO_NEGATIVO']) await expect(ban.locator(`[data-sin-casar-motivo="${m}"]`)).toHaveCount(0);
     await ban.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await capturar(page, 'pc1440_m55_bandeja.png');
   });

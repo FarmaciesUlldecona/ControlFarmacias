@@ -818,7 +818,7 @@
           "paso": null,
           "fecha_copiada": "2026-11-08",
           "importe_copiado": 160,
-          "candidatos": 2,
+          "candidatos": 1,
           "fecha_movimiento": null,
           "recibo": null
         }
@@ -1387,6 +1387,17 @@
           "numero_factura": null
         },
         {
+          "tipo": "INGRESO_CON_VENCIMIENTO_NEGATIVO",
+          "fecha": "2026-11-12",
+          "importe": 45,
+          "factura_id": null,
+          "vencimiento_orden": null,
+          "clase": "DERMOFARM",
+          "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO",
+          "diferencia": null,
+          "numero_factura": null
+        },
+        {
           "tipo": "AMBIGUO",
           "fecha": "2026-11-13",
           "importe": -88,
@@ -1530,6 +1541,17 @@
           "marca": null,
           "diferencia": 2.5,
           "candidatos": 0
+        },
+        {
+          "estado": "SIN_CASAR",
+          "motivo": "INGRESO_CON_VENCIMIENTO_NEGATIVO",
+          "fecha": "2026-11-12",
+          "fecha_valor": "2026-11-12",
+          "importe": 45,
+          "clase": "DERMOFARM",
+          "marca": null,
+          "diferencia": null,
+          "candidatos": 1
         },
         {
           "estado": "SIN_CASAR",

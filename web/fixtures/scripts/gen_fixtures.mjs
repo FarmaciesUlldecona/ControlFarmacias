@@ -603,7 +603,7 @@ export const M55 = {
     { k: 'V3', factura_id: FM(24), numero_factura: 'BD-FIC-0003', importe: 135, fecha: '2026-11-06', estado: 'PAGADO_BANCO_A_REVISAR', motivo: 'FECHA_O_IMPORTE_CAMBIADO', cargo: ['2026-11-09', 130], copiado: ['2026-11-06', 130], cas: 5503, paso: '1', marca: '2026-11-09' },
     { k: 'V4', factura_id: FM(25), numero_factura: 'BD-FIC-0004', importe: 140, fecha: '2026-12-05', estado: 'PENDIENTE' },
     { k: 'V5', factura_id: FM(26), numero_factura: 'BD-FIC-0005', importe: 150, fecha: '2026-11-07', estado: 'VENCIDO_SIN_CARGO', marca: '2026-11-07' },
-    { k: 'V6', factura_id: FM(27), numero_factura: 'BD-FIC-0006', importe: 160, fecha: '2026-11-08', estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: ['9101', '9102'], marca: '2026-11-08' },
+    { k: 'V6', factura_id: FM(27), numero_factura: 'BD-FIC-0006', importe: 160, fecha: '2026-11-08', estado: 'AMBIGUO', motivo: 'VARIAS_SOLUCIONES', candidatos: ['9101'], marca: '2026-11-08' }, // 58e0fbd: 1 basta
     { k: 'V7', factura_id: FM(28), numero_factura: 'BD-FIC-0007', importe: 170, fecha: '2026-11-09', estado: 'REVISAR_TRANSFERENCIA', motivo: 'POSIBLE_TRANSFERENCIA', fecha_movimiento: '2026-11-10' },
     { k: 'V8', factura_id: FM(29), numero_factura: 'BD-FIC-0008', importe: 180, fecha: '2026-11-10', estado: 'FUERA_DEL_BANCO', motivo: 'S4_CAPITAL_SOCIAL', marca: '2026-11-10' },
     { k: 'V9', factura_id: FM(30), numero_factura: 'BD-FIC-0009', importe: 190, fecha: '2026-12-28', estado: 'FUERA_DEL_EXTRACTO' },
@@ -685,6 +685,8 @@ export const EXCEPCIONES_M55 = [
   excepcion('CARGO_SIN_VENCIMIENTO', { fecha: '2026-04-02', importe: -64.2, clase: 'COFARES', motivo: 'SIN_VENCIMIENTO', mov: '8001' }),
   excepcion('CARGO_SIN_VENCIMIENTO', { fecha: '2026-11-05', importe: -75.5, clase: 'COFARES', motivo: 'SIN_VENCIMIENTO', mov: '8002' }),
   excepcion('IMPORTE_NO_CUADRA', { fecha: '2026-11-13', importe: -212.5, clase: 'ALLIANCE', motivo: 'IMPORTE_NO_CUADRA', diferencia: 2.5, mov: '8003' }),
+  // 58e0fbd: un ingreso del proveedor que casaría con un vencimiento negativo: no se casa (importe positivo).
+  excepcion('INGRESO_CON_VENCIMIENTO_NEGATIVO', { fecha: '2026-11-12', importe: 45, clase: 'DERMOFARM', motivo: 'INGRESO_CON_VENCIMIENTO_NEGATIVO', mov: '8010' }),
   excepcion('AMBIGUO', { fecha: '2026-11-13', importe: -88, clase: 'HEFAME', motivo: 'VARIAS_SOLUCIONES', mov: '8004' }),
   excepcion('AMBIGUO', { fecha: '2026-11-08', importe: 160, v: 'V6', motivo: 'VARIAS_SOLUCIONES' }),
   excepcion('VENCIDO_SIN_CARGO', { fecha: '2026-11-07', importe: 150, v: 'V5' }),
@@ -696,7 +698,7 @@ export const EXCEPCIONES_M55 = [
   excepcion('ABONO_NO_DESCONTADO', { fecha: '2026-11-13', importe: -45, f: FM(36), motivo: 'ABONO_NO_DESCONTADO', mov: '6512' }),
 ];
 /** CIF de las clases usadas aquí, copiado a mano del contrato §3 (f07b7fd); CINFA no tiene CIF. */
-const CIF_CLASE_M55 = { ALLIANCE: 'A50004324', COFARES: 'A80904576', FEDEFARMA: 'F08173395', HEFAME: 'F30004444', CINFA: null };
+const CIF_CLASE_M55 = { ALLIANCE: 'A50004324', COFARES: 'A80904576', FEDEFARMA: 'F08173395', HEFAME: 'F30004444', DERMOFARM: 'A08283624', CINFA: null };
 /** Fila de cf_banco_movimientos_sin_casar (contrato §3). */
 const sinCasar = (estado, motivo, fecha, importe, clase, o = {}) => ({
   movimiento_id: o.mov ?? null, cuenta: 'PIO', fecha, fecha_valor: fecha, importe, clase, proveedor_cif: CIF_CLASE_M55[clase], marca: o.marca ?? null,
@@ -708,6 +710,9 @@ export const SIN_CASAR_M55 = [
   sinCasar('SIN_CASAR', 'SIN_VENCIMIENTO', '2026-04-02', -64.2, 'COFARES', { mov: '8001' }),
   sinCasar('SIN_CASAR', 'SIN_VENCIMIENTO', '2026-11-05', -75.5, 'COFARES', { mov: '8002' }),
   sinCasar('SIN_CASAR', 'IMPORTE_NO_CUADRA', '2026-11-13', -212.5, 'ALLIANCE', { mov: '8003', diferencia: 2.5 }),
+  // 58e0fbd: candidatos = los vencimientos negativos con los que casaría (aquí, el abono AB12).
+  sinCasar('SIN_CASAR', 'INGRESO_CON_VENCIMIENTO_NEGATIVO', '2026-11-12', 45, 'DERMOFARM', { mov: '8010',
+    candidatos: [{ factura_id: FM(36), vencimiento_orden: 1 }] }),
   // No piden mirada (contrato §3): se listan aparte, en gris.
   sinCasar('SIN_CASAR', 'PRESTAMO_ALLIANCE', '2026-11-10', -500, 'ALLIANCE', { mov: '8005', marca: 'PRESTAMO_ALLIANCE' }),
   sinCasar('SIN_CASAR', 'POR_CUENTA_DE_RITA', '2026-11-11', -42, 'FEDEFARMA', { mov: '8006', marca: 'POR_CUENTA_DE_RITA' }),

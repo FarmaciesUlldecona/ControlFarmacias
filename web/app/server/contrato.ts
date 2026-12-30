@@ -404,27 +404,32 @@ export type PasoBanco = (typeof PASOS_BANCO)[number];
 /** tipo de una línea de cf_banco_recibos.lineas. */
 export const TIPOS_LINEA_RECIBO = ['VENCIMIENTO', 'ABONO'] as const;
 /** tipo de cf_banco_excepciones (contrato §5). */
-export const TIPOS_EXCEPCION_BANCO = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'AMBIGUO', 'VENCIDO_SIN_CARGO',
-  'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO', 'NETO_NEGATIVO', 'PAGADO_BANCO_A_REVISAR', 'ABONO_NO_DESCONTADO'] as const;
+export const TIPOS_EXCEPCION_BANCO = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'INGRESO_CON_VENCIMIENTO_NEGATIVO', 'AMBIGUO',
+  'VENCIDO_SIN_CARGO', 'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO', 'NETO_NEGATIVO', 'PAGADO_BANCO_A_REVISAR', 'ABONO_NO_DESCONTADO'] as const;
 export type TipoExcepcionBanco = (typeof TIPOS_EXCEPCION_BANCO)[number];
 /** estado de cf_banco_movimientos_sin_casar (contrato §3). */
 export const ESTADOS_SIN_CASAR = ['SIN_CASAR', 'AMBIGUO'] as const;
 export type EstadoSinCasar = (typeof ESTADOS_SIN_CASAR)[number];
-/** motivo de cf_banco_movimientos_sin_casar (contrato §3). AMBIGUO solo con VARIAS_SOLUCIONES; SIN_CASAR con los demás. */
-export const MOTIVOS_SIN_CASAR = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'PRESTAMO_ALLIANCE',
-  'POR_CUENTA_DE_RITA', 'ANTERIOR_AL_CORTE', 'PROVEEDOR_SIN_VENCIMIENTOS', 'INGRESO_DE_PROVEEDOR'] as const;
+/**
+ * motivo de cf_banco_movimientos_sin_casar (contrato §3; 58e0fbd: INGRESO_CON_VENCIMIENTO_NEGATIVO). AMBIGUO solo con
+ * VARIAS_SOLUCIONES; SIN_CASAR con los demás.
+ */
+export const MOTIVOS_SIN_CASAR = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'INGRESO_CON_VENCIMIENTO_NEGATIVO',
+  'PRESTAMO_ALLIANCE', 'POR_CUENTA_DE_RITA', 'ANTERIOR_AL_CORTE', 'PROVEEDOR_SIN_VENCIMIENTOS', 'INGRESO_DE_PROVEEDOR'] as const;
 export type MotivoSinCasar = (typeof MOTIVOS_SIN_CASAR)[number];
 /**
  * Los motivos sin casar que van a la bandeja (contrato §3, columna «bandeja»): salen en ella a través de
  * cf_banco_excepciones. Los demás no piden mirada: la web los lista aparte, en gris.
  */
-export const MOTIVOS_SIN_CASAR_EN_BANDEJA: readonly MotivoSinCasar[] = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA'];
+export const MOTIVOS_SIN_CASAR_EN_BANDEJA: readonly MotivoSinCasar[] = ['VARIAS_SOLUCIONES', 'SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA',
+  'INGRESO_CON_VENCIMIENTO_NEGATIVO'];
 /** marca de cf_banco_movimientos_sin_casar (con null). */
 export const MARCAS_SIN_CASAR = ['PRESTAMO_ALLIANCE', 'POR_CUENTA_DE_RITA'] as const;
 /** Motivo esperado por tipo de excepción («el de la vista de origen»; contrato §5). Otro: falla cerrado. */
 export const MOTIVOS_DE_EXCEPCION: Readonly<Record<TipoExcepcionBanco, readonly (string | null)[]>> = {
   CARGO_SIN_VENCIMIENTO: ['SIN_VENCIMIENTO'],
   IMPORTE_NO_CUADRA: ['IMPORTE_NO_CUADRA'],
+  INGRESO_CON_VENCIMIENTO_NEGATIVO: ['INGRESO_CON_VENCIMIENTO_NEGATIVO'],
   AMBIGUO: ['VARIAS_SOLUCIONES'],
   VENCIDO_SIN_CARGO: [null],
   REVISAR_TRANSFERENCIA: ['POSIBLE_TRANSFERENCIA'],
@@ -3058,7 +3063,7 @@ const PAGADOS_BANCO: readonly EstadoBancoF2[] = ['PAGADO_BANCO', 'PAGADO_BANCO_A
 /** Tipos de excepción de un vencimiento (factura_id y orden) y de un movimiento (clase); AMBIGUO, de uno u otro. */
 const EXCEPCIONES_DE_VENCIMIENTO: readonly TipoExcepcionBanco[] = ['VENCIDO_SIN_CARGO', 'REVISAR_TRANSFERENCIA', 'FUERA_DEL_BANCO',
   'NETO_NEGATIVO', 'PAGADO_BANCO_A_REVISAR'];
-const EXCEPCIONES_DE_MOVIMIENTO: readonly TipoExcepcionBanco[] = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA'];
+const EXCEPCIONES_DE_MOVIMIENTO: readonly TipoExcepcionBanco[] = ['CARGO_SIN_VENCIMIENTO', 'IMPORTE_NO_CUADRA', 'INGRESO_CON_VENCIMIENTO_NEGATIVO'];
 function ordenBanco(v: unknown, campo: string): number {
   const n = entero(v);
   if (n === null || !(n > 0)) throw new Error(`BANCO_ORDEN_NO_VALIDO: ${campo}`);
@@ -3116,7 +3121,8 @@ export function aBancoPagoVencimiento(r: Fila): { clave: string; casacion_id: st
   if (yaNoExiste !== (b.fecha_vencimiento === null) || yaNoExiste !== (b.importe === null)) {
     throw new Error(`BANCO_VENCIMIENTO_SIN_FECHA_O_IMPORTE: ${facturaId}`);
   }
-  if (estado === 'AMBIGUO' ? b.candidatos < 2 : b.candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${facturaId}`);
+  // 58e0fbd (Pío 30/12): AMBIGUO con 1 o más cargos posibles (con uno, la duda es qué vencimientos forman ese cargo).
+  if (estado === 'AMBIGUO' ? b.candidatos < 1 : b.candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${facturaId}`);
   if ((estado === 'REVISAR_TRANSFERENCIA') !== (b.fecha_movimiento !== null)) throw new Error(`BANCO_FECHA_MOVIMIENTO_NO_VALIDA: ${facturaId}`);
   return { clave: claveBanco(facturaId, orden), casacion_id: casacion, banco: b };
 }
@@ -3185,13 +3191,17 @@ export function aExcepcionBanco(r: Fila, numeroDe: (facturaId: string) => string
   if (!forma) throw new Error(`BANCO_EXCEPCION_FORMA_NO_VALIDA: ${tipo}`);
   const diferencia = importe(r.diferencia);
   if ((tipo === 'IMPORTE_NO_CUADRA') !== (diferencia !== null)) throw new Error(`BANCO_DIFERENCIA_NO_VALIDA: ${tipo}`);
+  const imp = importe(r.importe);
+  // 58e0fbd: el de INGRESO_CON_VENCIMIENTO_NEGATIVO es un ingreso (importe positivo); otro: falla cerrado.
+  if (tipo === 'INGRESO_CON_VENCIMIENTO_NEGATIVO' && !(imp !== null && imp > 0)) throw new Error(`BANCO_IMPORTE_NO_VALIDO: ${tipo}`);
   return {
-    tipo, fecha: fechaDia(r.fecha), importe: importe(r.importe), factura_id: facturaId, vencimiento_orden: orden, clase, motivo,
+    tipo, fecha: fechaDia(r.fecha), importe: imp, factura_id: facturaId, vencimiento_orden: orden, clase, motivo,
     diferencia, numero_factura: facturaId === null ? null : numeroDe(facturaId),
   };
 }
 /**
- * Fila de cf_banco_movimientos_sin_casar (contrato §3): AMBIGUO solo con VARIAS_SOLUCIONES (y 2 o más candidatos);
+ * Fila de cf_banco_movimientos_sin_casar (contrato §3, 58e0fbd): AMBIGUO solo con VARIAS_SOLUCIONES (y 1 o más
+ * candidatos); INGRESO_CON_VENCIMIENTO_NEGATIVO con importe positivo y 1 o más candidatos (los vencimientos negativos);
  * SIN_CASAR con los demás motivos (sin candidatos); clase obligatoria; marca de su lista; diferencia solo con
  * IMPORTE_NO_CUADRA. Otra cosa: falla cerrado.
  */
@@ -3206,11 +3216,14 @@ export function aMovimientoSinCasar(r: Fila): MovimientoSinCasar {
   // proveedor_cif siempre el de su clase (null en las clases sin CIF); otro: falla cerrado.
   if (texto(r.proveedor_cif) !== CLASES_BANCO[clase]) throw new Error(`BANCO_CIF_NO_COINCIDE: ${c('proveedor_cif')}`);
   const candidatos = listaBanco(r.candidatos ?? [], c('candidatos')).length;
-  if (estado === 'AMBIGUO' ? candidatos < 2 : candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${c('candidatos')}`);
+  const conCandidatos = estado === 'AMBIGUO' || motivo === 'INGRESO_CON_VENCIMIENTO_NEGATIVO';
+  if (conCandidatos ? candidatos < 1 : candidatos !== 0) throw new Error(`BANCO_CANDIDATOS_NO_VALIDOS: ${c('candidatos')}`);
   const diferencia = importe(r.diferencia);
   if ((motivo === 'IMPORTE_NO_CUADRA') !== (diferencia !== null)) throw new Error(`BANCO_DIFERENCIA_NO_VALIDA: ${c('diferencia')}`);
+  const imp = importe(r.importe);
+  if (motivo === 'INGRESO_CON_VENCIMIENTO_NEGATIVO' && !(imp !== null && imp > 0)) throw new Error(`BANCO_IMPORTE_NO_VALIDO: ${c('importe')}`);
   return {
-    estado, motivo, fecha: fechaDia(r.fecha), fecha_valor: fechaDia(r.fecha_valor), importe: importe(r.importe), clase,
+    estado, motivo, fecha: fechaDia(r.fecha), fecha_valor: fechaDia(r.fecha_valor), importe: imp, clase,
     marca: motivoEn(r.marca, [null, ...MARCAS_SIN_CASAR], c('marca')), diferencia, candidatos,
   };
 }
