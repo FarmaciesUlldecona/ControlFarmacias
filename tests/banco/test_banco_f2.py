@@ -217,6 +217,32 @@ def test_un_cargo_firme_fuera_del_registro_falla_cerrado(tmp_path, monkeypatch):
     assert res["causas"] == ["F2:FIRME_FUERA_DEL_REGISTRO"] and payload is None
 
 
+def test_movimientos_que_no_son_de_proveedor_pueden_repetir_clave(tmp_path, monkeypatch):
+    """Caso real del 03/08/2026 (DECISION DE PIO, 2026-12-31): dos parejas de +277,27 / -277,27 de OTRO el mismo dia,
+    a saldo 0, repiten (fecha, fecha valor, importe, saldo); no van al payload ni a la base, asi que no bloquean."""
+    otros = [(d(5), "OTRO", "277.27"), (d(5), "OTRO", "-277.27"), (d(5), "OTRO", "277.27"), (d(5), "OTRO", "-277.27")]
+    movs = MOVS_REALES[:1] + otros + MOVS_REALES[1:]
+    reg = _reg(movs)
+    assert len({F2.clave_registro(m) for m in reg}) == len(reg) - 2  # las dos repeticiones estan
+    res, payload, _ = _correr(tmp_path, monkeypatch, movs, lectura(VENCS_REALES, ABONOS_REALES))
+    assert res["primera_linea"] == "BANCO OK", res["causas"]
+    assert [(c["paso"], c["neto"]) for c in payload["casaciones"]] == [
+        ("NETO", "159.60"), ("NETO", "118.12"), ("BRUTO_SIN_ABONO", "444.76")]
+    assert all(m["clase"] != "OTRO" for m in payload["movimientos"])
+
+
+def test_un_movimiento_de_proveedor_repetido_sigue_fallando_cerrado(tmp_path, monkeypatch):
+    """Un cargo de proveedor que repite clave no se puede guardar (cf_banco_movimientos_clave): fallo cerrado, sin
+    payload ni escritura."""
+    movs = [(d(0), "OTRO", "-1"), (d(10), DERMOFARM, "-159.60"), (d(10), DERMOFARM, "159.60"),
+            (d(10), DERMOFARM, "-159.60"), (d(30), "OTRO", "-1")]
+    res, payload, llamadas = _correr(tmp_path, monkeypatch, movs, lectura(VENCS_REALES[:1], ABONOS_REALES[:1]),
+                                     entorno={eb.VARIABLE_DSN: DSN})
+    assert "F2:REGISTRO_CLAVE_REPETIDA" in res["causas"] and payload is None and llamadas == []
+    with pytest.raises(F2.F2Error, match="REGISTRO_CLAVE_REPETIDA"):
+        F2.indices_firmes(_reg(movs), [])
+
+
 # --------------------------------------------------------------------------- decisiones de Pio del 30/12
 
 def test_ambiguo_con_un_solo_cargo_se_escribe(tmp_path, monkeypatch):

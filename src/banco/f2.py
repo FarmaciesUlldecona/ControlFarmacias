@@ -160,9 +160,15 @@ def agrupar_netos(vencimientos: list[Vencimiento], abonos: list[Abono]) -> tuple
 
 
 def indices_firmes(registro: list[dict], firmes: list[Firme]) -> frozenset[int]:
-    """Indices del registro de los cargos casados en firme; un cargo firme que no esta en el registro: fallo cerrado."""
-    por_clave = {clave_registro(m): i for i, m in enumerate(registro)}
-    if len(por_clave) != len(registro):
+    """Indices del registro de los cargos casados en firme; un cargo firme que no esta en el registro: fallo cerrado.
+
+    La clave (fecha, fecha valor, importe, saldo) tiene que ser unica solo entre los movimientos que van al payload y a
+    la base (de proveedor, importe distinto de 0; cf_banco_movimientos_clave en
+    C:/ControlFarmacias/Programa/sql/migrations/55_cf_banco_f2.sql): una repeticion de esos falla cerrado. Los
+    demas pueden repetirse (el 03/08/2026, dos parejas de +277,27 / -277,27 a saldo 0; DECISION DE PIO, 2026-12-31)."""
+    proveedor = [i for i, m in enumerate(registro) if m["clase"] in CLASES_PROVEEDOR and Decimal(m["importe"]) != 0]
+    por_clave = {clave_registro(registro[i]): i for i in proveedor}
+    if len(por_clave) != len(proveedor):
         raise F2Error("REGISTRO_CLAVE_REPETIDA")
     out = set()
     for f in firmes:
