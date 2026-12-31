@@ -1987,7 +1987,12 @@ antes con la imitación del `postgres` de Supabase.
     - `cf_banco` solo tiene EXECUTE de esa RPC: security definer, solo inserción, falla cerrada. La RPC exige el flag
       `banco_f2_escritura` (`cf_banco_configuracion.escritura`), que nace apagado y enciende Pio.
     - La conexión va cifrada con DPAPI en `C:\ControlFarmacias\credenciales\banco_f2_db_url.dpapi`; la crea Pio en la
-      ventana. `ejecutar_banco_f1.ps1` la descifra solo para su proceso en `CONTROLFARMACIAS_BANCO_F2_DB_URL`, que
+      ventana (orden de Pio del 2026-12-31). Primero fija la contraseña con
+      `pruebas/auditoria_55/fijar_contrasena_cf_banco.py`: solo sale del PC el verificador SCRAM, como en la 50.
+      Después crea el fichero con `pruebas/banco/crear_conexion_banco_f2.ps1`, que lo guarda solo si
+      `python -m src.banco.escritura_bd --probar` da OK. Esa prueba es de solo lectura: `current_user` = `cf_banco` y
+      EXECUTE de la RPC, sin llamarla. Guion: `pruebas/auditoria_55/VENTANA_55.md`; el flag se enciende antes de la
+      carga inicial, porque con el flag apagado la RPC no escribe. `ejecutar_banco_f1.ps1` la descifra solo para su proceso en `CONTROLFARMACIAS_BANCO_F2_DB_URL`, que
       nunca es variable de usuario ni de sistema; la URL nunca está en claro en un fichero.
     - Sin ese fichero, o con el flag apagado (la RPC responde `FLAG_APAGADO`): sombra, sin ATENCIÓN.
     - Con el fichero, si falta cualquiera de las demás condiciones, la RPC rechaza o hay un error: ATENCIÓN

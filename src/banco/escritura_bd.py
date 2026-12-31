@@ -10,6 +10,11 @@
   cerrada y no escribe nada ante cualquier incoherencia; con el flag apagado responde FLAG_APAGADO.
 - Del error solo sale el codigo de la RPC (``[A-Z0-9_:]``, p. ej. ``MOVIMIENTO_CIF_NO_COINCIDE:<clase>``) o el
   SQLSTATE: nunca el texto del driver, que podria repetir la URL o datos.
+
+``python -m src.banco.escritura_bd --probar`` (para ``pruebas/banco/crear_conexion_banco_f2.ps1``, antes de guardar el
+fichero DPAPI; orden de Pio del 2026-12-31): conecta con la variable, en una transaccion de SOLO LECTURA comprueba
+``current_user`` = cf_banco y que tiene EXECUTE de la RPC (la 55 aplicada), y cierra con rollback. No llama a la RPC
+ni escribe nada.
 """
 from __future__ import annotations
 
@@ -92,14 +97,63 @@ def _conectar_real(dsn: str):
     return psycopg2.connect(dsn, sslmode="require", connect_timeout=10, application_name=APLICACION)
 
 
-def desde_entorno(payload: dict, entorno: Mapping[str, str] = os.environ,
-                  conectar: Callable[[str], Any] = _conectar_real) -> dict:
+def _abrir(entorno: Mapping[str, str], conectar: Callable[[str], Any]):
     dsn = entorno.get(VARIABLE_DSN)
     if not dsn:
         raise EscrituraError("CONEXION_NO_CONFIGURADA")
     destino_demostrado(dsn)
     try:
-        conn = conectar(dsn)
+        return conectar(dsn)
     except Exception as exc:
         raise EscrituraError("CONEXION_FALLIDA:" + codigo_de_error(exc)) from None
-    return registrar(conn, payload)
+
+
+def desde_entorno(payload: dict, entorno: Mapping[str, str] = os.environ,
+                  conectar: Callable[[str], Any] = _conectar_real) -> dict:
+    return registrar(_abrir(entorno, conectar), payload)
+
+
+SQL_PUEDE_EJECUTAR = ("select has_function_privilege(current_user, "
+                      "'public.cf_banco_registrar_ejecucion(jsonb)', 'execute')")
+
+
+def probar(conn) -> dict:
+    """Solo lectura: rol cf_banco y EXECUTE de la RPC (sin llamarla); rollback y cierre siempre."""
+    try:
+        conn.set_session(readonly=True, autocommit=False)
+        with conn.cursor() as cur:
+            cur.execute(SQL_CONTROL)
+            if cur.fetchone()[0] != ROL:
+                raise EscrituraError("USUARIO_NO_ES_CF_BANCO")
+            cur.execute(SQL_PUEDE_EJECUTAR)
+            if cur.fetchone()[0] is not True:
+                raise EscrituraError("SIN_EXECUTE_DE_LA_RPC")
+    except EscrituraError:
+        raise
+    except Exception as exc:
+        raise EscrituraError(codigo_de_error(exc)) from None
+    finally:
+        try:
+            conn.rollback()
+        finally:
+            conn.close()
+    return {"rol": ROL, "rpc": True}
+
+
+def main(argv: list[str] | None = None, entorno: Mapping[str, str] = os.environ,
+         conectar: Callable[[str], Any] = _conectar_real) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv != ["--probar"]:
+        print(__doc__)
+        return 2
+    try:
+        resumen = probar(_abrir(entorno, conectar))
+    except EscrituraError as exc:
+        print(json.dumps({"estado": "ERROR", "error": str(exc)}, ensure_ascii=False))
+        return 2
+    print(json.dumps({"estado": "OK", **resumen}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
