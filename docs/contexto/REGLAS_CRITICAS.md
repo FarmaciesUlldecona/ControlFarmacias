@@ -1,6 +1,7 @@
 # Reglas críticas
 
-Actualizado: 2026-12-29 (56B y 57 APLICADAS el 28/12; tanda 4 y abonos del 16/04 y del 17/07 promovidos el 29/12;
+Actualizado: 2026-12-31 (cierre de la 55, PREPARADA, NO APLICADA: D55-1, escritura del banco F1 1.4.0 con
+`cf_banco`, y el conjunto efectivo de funciones de `cf_lectura`); 2026-12-29 (56B y 57 APLICADAS el 28/12; tanda 4 y abonos del 16/04 y del 17/07 promovidos el 29/12;
 abono del 17/11 sin promover y condiciones de `FIJADA` para la 55, decisiones de Pio del 28/12); 2026-12-28, mediodía (detalle de conciliación albarán por albarán, READ_ONLY, aprobado por Pio el
 24/12); 2026-12-28 (`desplegar_57` exige que quien despliega sea `postgres`, orden de Pio del 24/12; la
 importación admite por su sha los PDF de PIO de una lista cerrada fuera del alcance, opción 3, decisión de Pio; ventana
@@ -155,6 +156,23 @@ de commit; 2BE: regla R17; 2BF-D: migración 23 desplegada).
     (`cf_validar_factura`, `cf_desvalidar_factura`, `cf_solicitar_reprocesado` y
     `cf_solicitar_reintento_conciliacion`, en `sql/migrations/12_cf_views_rls_rpc.sql:887-891`), que no son de
     ningún rol de la web. Pio las revisará otro día.
+  - **Conjunto efectivo de funciones de `cf_lectura` (ORDEN DE PIO, 2026-12-29, dentro de la 55;
+    `pruebas/auditoria_55/sql_55.py`).** El preflight y el postcheck de la 55 lo comprueban en producción, en solo
+    lectura. Cuentan todas las funciones que `cf_lectura` puede ejecutar por cualquier vía: directo, por `PUBLIC` o
+    por un rol del que sea miembro. Solo en los esquemas con USAGE, fuera de `pg_catalog` e `information_schema`.
+    - Tienen que ser exactamente 7:
+      - las 3 de arriba que llama la web, con EXECUTE directo;
+      - las 3 de `PUBLIC` del 2BN: `cf_set_updated_at()` y `cf_historial_append_only()`, de trigger, y
+        `cf_resultado_conciliacion(numeric, numeric)`;
+      - `rls_auto_enable()`, de Supabase (event_trigger, por `PUBLIC`), nombrada aparte (DECISIÓN DE PIO,
+        2026-12-29).
+    - Fallo cerrado, con la lista: una de más, una que falte, una vía distinta, USAGE sobre otro esquema que tenga
+      funciones o `cf_lectura` miembro de otro rol.
+    - `cf_resultado_conciliacion` con security definer es un aviso para Pio, no un fallo.
+    - Ninguna política de RLS de `cf_lectura` ni de `PUBLIC` puede llamar a `cf_cashflow_farmacia_habilitada` ni a
+      `cf_pagos_farmacia_habilitada`.
+    - Las funciones nuevas de la 55 no dan EXECUTE ni a `cf_lectura` ni a `PUBLIC`.
+    - Ningún cambio de permisos sin el OK de Pio: solo se lee el catálogo.
 - **Datos personales del texto de los PDF (DECISIÓN DE PIO, 2026-12-16; barrera técnica, no solo regla):** el texto
   de un PDF de factura **nunca se muestra en claro** fuera de los lectores y de los tests: ni líneas, ni trozos, ni
   trazas. Para inspeccionarlo, solo `python -m src.privacidad.inspeccion_pdf` (`--sha <prefijo>` o `--ruta`), que
@@ -1937,8 +1955,9 @@ antes con la imitación del `postgres` de Supabase.
   sin esquema (D6).
 - **Banco F1 en sombra (DECISIONES DE PIO, 2026-12-19; plan en
   `C:\ControlFarmacias\estrategia_facturas\plan_52_banco_f1_1912\PLAN_52_BANCO_F1.md`, §5; código en `src/banco`,
-  `f1.py` 1.3.0).** Se hace antes que la 52 (F1-8). **No escribe en Supabase ni en Farmatic**; el paso a la base
-  (F2) será la migración 55, con su ventana.
+  `f1.py` 1.4.0).** Se hace antes que la 52 (F1-8). **No escribe en Farmatic. En Supabase solo escribe por la RPC
+  de la migración 55 (banco F2) con el rol `cf_banco` (D55-1, abajo); hasta la ventana de la 55, en sombra: construye
+  el payload y no escribe nada.**
   - **El registro de movimientos y el informe son datos bancarios: siempre fuera de cualquier repositorio git (Pio,
     2026-12-19).** Si una de las dos rutas cae dentro de este repositorio o de otro (una carpeta con `.git` en ella o
     en un ascendiente), `SALIDA_DENTRO_DEL_REPOSITORIO` antes de leer nada y sin escribir nada (código 2). El fichero
@@ -1958,6 +1977,23 @@ antes con la imitación del `postgres` de Supabase.
     validación que el de PIO): nunca el concepto ni «Más datos» / «Més dades», y no se guarda ningún movimiento de
     RITA, ni en el registro ni en el payload ni en el informe. Si no se puede leer o no valida, no se usa: sin ATENCIÓN
     y con una línea en el informe (decisión de Pio del 2026-12-30).
+  - **Escritura en la base: rol `cf_banco` y una RPC de solo inserción, desde la tarea de las 07:00 (D55-1, DECISIÓN
+    DE PIO, 2026-12-29; `src/banco/f1.py` 1.4.0, `src/banco/escritura_bd.py` y `ejecutar_banco_f1.ps1`; migración 55,
+    `sql/migrations/55_cf_banco_f2.sql`, PREPARADA, NO APLICADA).** El F1
+    construye siempre el payload de `cf_banco_registrar_ejecucion(jsonb)` y en sombra lo deja en
+    `banco_AAAA-MM-DD_payload.json`, junto al informe y fuera de cualquier repositorio. Solo escribe si se cumple
+    todo: la conexión de `cf_banco`, los vencimientos de la base (`--base`), el extracto `UNIDO` o `SIN_CAMBIOS`, la
+    55 en la base, la puerta git bien y ningún bloqueo del payload.
+    - `cf_banco` solo tiene EXECUTE de esa RPC: security definer, solo inserción, falla cerrada. La RPC exige el flag
+      `banco_f2_escritura` (`cf_banco_configuracion.escritura`), que nace apagado y enciende Pio.
+    - La conexión va cifrada con DPAPI en `C:\ControlFarmacias\credenciales\banco_f2_db_url.dpapi`; la crea Pio en la
+      ventana. `ejecutar_banco_f1.ps1` la descifra solo para su proceso en `CONTROLFARMACIAS_BANCO_F2_DB_URL`, que
+      nunca es variable de usuario ni de sistema; la URL nunca está en claro en un fichero.
+    - Sin ese fichero, o con el flag apagado (la RPC responde `FLAG_APAGADO`): sombra, sin ATENCIÓN.
+    - Con el fichero, si falta cualquiera de las demás condiciones, la RPC rechaza o hay un error: ATENCIÓN
+      `ESCRITURA:<código>`. Del error solo sale un código: el de la RPC, el SQLSTATE o, sin SQLSTATE, la clase de la
+      excepción; nunca el texto del driver.
+    - Un bloqueo del payload da ATENCIÓN `F2:<código>`, también en sombra.
   - Extracto cada decena (F1-1). Cada extracto nuevo se une al registro solo si el tramo solapado coincide
     movimiento a movimiento y por orden (fecha, fecha valor, importe y saldo) y el saldo encadena en la costura
     (obligatorio); sin solape, solape distinto o más de un encaje: no se une (fallo cerrado). El mismo fichero que la
@@ -1989,8 +2025,9 @@ antes con la imitación del `postgres` de Supabase.
   - **Vencimientos de la base en solo lectura con `cf_lectura` (F1-4; DECISIÓN DE PIO 2026-12-19: su contraseña de
     siempre, la de la web, que no cambia).** `src/banco/vencimientos_bd.py`: destino demostrado antes de conectar
     (proyecto de producción y usuario `cf_lectura`), transacción `REPEATABLE READ` de solo lectura, comprueba
-    `current_user` = `cf_lectura` y `transaction_read_only` = on, un solo SELECT de los vencimientos de las facturas de
-    PIO (filtro en la consulta además de la RLS), rollback siempre. Ninguna RPC ni DML. Vencimientos sin fecha, sin
+    `current_user` = `cf_lectura` y `transaction_read_only` = on, solo SELECT (desde la 1.4.0, los vencimientos de las
+    facturas de PIO de `cf_vencimientos_con_abonos`, con los abonos de Dermofarm aplicados, y, si la 55 está en la
+    base, sus casaciones firmes no anuladas; filtro por farmacia en la consulta además de la RLS), rollback siempre. Ninguna RPC ni DML. Vencimientos sin fecha, sin
     importe o sin número: `VENCIMIENTOS_INCOMPLETOS` (ATENCIÓN). Lectura fallida: ATENCIÓN
     `VENCIMIENTOS_BASE:<código>` y no se casa nada. Los errores nunca llevan la contraseña.
   - **Conexión cifrada con DPAPI**, como la del lector IA: la crea Pio con `pruebas/banco/crear_conexion_banco.ps1`
